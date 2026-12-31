@@ -60,6 +60,11 @@ static_assert(int(HardwareTier::LEVEL_ULTRA) == int(RenderQuality::LEVEL_ULTRA))
 // or swap their Environment still follow the current level.
 static constexpr int SYNC_INTERVAL_FRAMES = 30;
 
+// A change of the current scene opens this many frames (2 seconds at 60) in which a change that hitches may be made.
+static constexpr int SCENE_CHANGE_WINDOW_FRAMES = 120;
+
+static const char *const HEADROOM_EFFECT_NAMES = "Shadow filtering,Screen-space AO and IL,Reflections and glow,Volumetric fog,Global illumination,Texture filtering,Mesh detail,Anti-aliasing,Render scale,Shadow map size";
+
 // The BBLight global illumination ladder, from the cheapest rung (0) to the most detailed. A quality level may use
 // the rungs up to its cap, and the time budget picks one of them. Every rung is a bundle of settings that can be
 // changed without rebuilding SDFGI. (The convergence time cannot, so it is fixed by the level.)
@@ -236,7 +241,7 @@ bool RenderQuality::_can_apply() const {
 	return !Engine::get_singleton()->is_editor_hint() && SceneTree::get_singleton() && RenderingServer::get_singleton();
 }
 
-void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) {
+void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset, const Preset *p_previous) {
 	SceneTree *tree = SceneTree::get_singleton();
 	Window *root = tree->get_root();
 	RenderingServer *rs = RenderingServer::get_singleton();
@@ -244,47 +249,90 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 	const String method = rs->get_current_rendering_method();
 	const bool is_compatibility = method == "gl_compatibility";
 
-	root->set_msaa_3d(Viewport::MSAA(p_preset.msaa_3d));
-	root->set_screen_space_aa(Viewport::ScreenSpaceAA(p_preset.screen_space_aa));
-	// TAA exists in the Forward+ renderer only.
-	root->set_use_taa(p_preset.use_taa && method == "forward_plus");
-	root->set_mesh_lod_threshold(p_preset.mesh_lod_threshold);
-	root->set_anisotropic_filtering_level(Viewport::AnisotropicFiltering(p_preset.anisotropic_filtering));
-	root->set_positional_shadow_atlas_size(p_preset.positional_shadow_atlas_size);
+	// With a previous preset only what differs is written, so that a small step (headroom) does not overwrite what a
+	// script or the player's menu has set since the level was applied.
+	const Preset &old = p_previous ? *p_previous : p_preset;
+	const bool all = p_previous == nullptr;
 
-	if (!is_compatibility) {
+	if (all || old.msaa_3d != p_preset.msaa_3d) {
+		root->set_msaa_3d(Viewport::MSAA(p_preset.msaa_3d));
+	}
+	if (all || old.screen_space_aa != p_preset.screen_space_aa) {
+		root->set_screen_space_aa(Viewport::ScreenSpaceAA(p_preset.screen_space_aa));
+	}
+	if (all || old.use_taa != p_preset.use_taa) {
+		// TAA exists in the Forward+ renderer only.
+		root->set_use_taa(p_preset.use_taa && method == "forward_plus");
+	}
+	if (all || old.mesh_lod_threshold != p_preset.mesh_lod_threshold) {
+		root->set_mesh_lod_threshold(p_preset.mesh_lod_threshold);
+	}
+	if (all || old.anisotropic_filtering != p_preset.anisotropic_filtering) {
+		root->set_anisotropic_filtering_level(Viewport::AnisotropicFiltering(p_preset.anisotropic_filtering));
+	}
+	if (all || old.positional_shadow_atlas_size != p_preset.positional_shadow_atlas_size) {
+		root->set_positional_shadow_atlas_size(p_preset.positional_shadow_atlas_size);
+	}
+
+	if (!is_compatibility && (all || old.scaling_3d_mode != p_preset.scaling_3d_mode || old.scaling_3d_scale != p_preset.scaling_3d_scale)) {
 		// The Compatibility renderer can only scale with the bilinear filter and ignores the rest below.
 		root->set_scaling_3d_mode(Viewport::Scaling3DMode(p_preset.scaling_3d_mode));
 		root->set_scaling_3d_scale(p_preset.scaling_3d_scale);
 	}
 
-	rs->directional_shadow_atlas_set_size(p_preset.directional_shadow_size, p_preset.directional_shadow_16_bits);
-	shadow_distance_cap = p_preset.directional_shadow_max_distance;
-	rs->directional_shadow_set_max_distance_cap(shadow_distance_cap);
-	rs->positional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.positional_shadow_filter));
-	rs->directional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.directional_shadow_filter));
+	if (all || old.directional_shadow_size != p_preset.directional_shadow_size || old.directional_shadow_16_bits != p_preset.directional_shadow_16_bits) {
+		rs->directional_shadow_atlas_set_size(p_preset.directional_shadow_size, p_preset.directional_shadow_16_bits);
+	}
+	if (all || old.directional_shadow_max_distance != p_preset.directional_shadow_max_distance) {
+		shadow_distance_cap = p_preset.directional_shadow_max_distance;
+		rs->directional_shadow_set_max_distance_cap(shadow_distance_cap);
+	}
+	if (all || old.positional_shadow_filter != p_preset.positional_shadow_filter) {
+		rs->positional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.positional_shadow_filter));
+	}
+	if (all || old.directional_shadow_filter != p_preset.directional_shadow_filter) {
+		rs->directional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.directional_shadow_filter));
+	}
 
 	if (is_compatibility) {
 		return;
 	}
 
-	const float ssao_adaptive_target = GLOBAL_GET("rendering/environment/ssao/adaptive_target");
-	const float ssao_fadeout_from = GLOBAL_GET("rendering/environment/ssao/fadeout_from");
-	const float ssao_fadeout_to = GLOBAL_GET("rendering/environment/ssao/fadeout_to");
-	rs->environment_set_ssao_quality(RSE::EnvironmentSSAOQuality(p_preset.ssao_quality), p_preset.ssao_half_size, ssao_adaptive_target, p_preset.ssao_blur_passes, ssao_fadeout_from, ssao_fadeout_to);
+	if (all || old.ssao_quality != p_preset.ssao_quality || old.ssao_half_size != p_preset.ssao_half_size || old.ssao_blur_passes != p_preset.ssao_blur_passes) {
+		const float ssao_adaptive_target = GLOBAL_GET("rendering/environment/ssao/adaptive_target");
+		const float ssao_fadeout_from = GLOBAL_GET("rendering/environment/ssao/fadeout_from");
+		const float ssao_fadeout_to = GLOBAL_GET("rendering/environment/ssao/fadeout_to");
+		rs->environment_set_ssao_quality(RSE::EnvironmentSSAOQuality(p_preset.ssao_quality), p_preset.ssao_half_size, ssao_adaptive_target, p_preset.ssao_blur_passes, ssao_fadeout_from, ssao_fadeout_to);
+	}
 
-	const float ssil_adaptive_target = GLOBAL_GET("rendering/environment/ssil/adaptive_target");
-	const float ssil_fadeout_from = GLOBAL_GET("rendering/environment/ssil/fadeout_from");
-	const float ssil_fadeout_to = GLOBAL_GET("rendering/environment/ssil/fadeout_to");
-	rs->environment_set_ssil_quality(RSE::EnvironmentSSILQuality(p_preset.ssil_quality), p_preset.ssil_half_size, ssil_adaptive_target, p_preset.ssil_blur_passes, ssil_fadeout_from, ssil_fadeout_to);
+	if (all || old.ssil_quality != p_preset.ssil_quality || old.ssil_half_size != p_preset.ssil_half_size || old.ssil_blur_passes != p_preset.ssil_blur_passes) {
+		const float ssil_adaptive_target = GLOBAL_GET("rendering/environment/ssil/adaptive_target");
+		const float ssil_fadeout_from = GLOBAL_GET("rendering/environment/ssil/fadeout_from");
+		const float ssil_fadeout_to = GLOBAL_GET("rendering/environment/ssil/fadeout_to");
+		rs->environment_set_ssil_quality(RSE::EnvironmentSSILQuality(p_preset.ssil_quality), p_preset.ssil_half_size, ssil_adaptive_target, p_preset.ssil_blur_passes, ssil_fadeout_from, ssil_fadeout_to);
+	}
 
-	rs->environment_set_ssr_half_size(p_preset.ssr_half_size);
-	rs->sub_surface_scattering_set_quality(RSE::SubSurfaceScatteringQuality(p_preset.sss_quality));
-	rs->environment_set_sdfgi_ray_count(RSE::EnvironmentSDFGIRayCount(p_preset.sdfgi_ray_count));
-	rs->environment_set_sdfgi_frames_to_converge(RSE::EnvironmentSDFGIFramesToConverge(p_preset.sdfgi_frames_to_converge));
-	rs->environment_set_sdfgi_frames_to_update_light(RSE::EnvironmentSDFGIFramesToUpdateLight(p_preset.sdfgi_frames_to_update_light));
-	rs->gi_set_use_half_resolution(p_preset.gi_half_resolution);
-	rs->environment_set_volumetric_fog_volume_size(p_preset.volumetric_fog_size, p_preset.volumetric_fog_depth);
+	if (all || old.ssr_half_size != p_preset.ssr_half_size) {
+		rs->environment_set_ssr_half_size(p_preset.ssr_half_size);
+	}
+	if (all || old.sss_quality != p_preset.sss_quality) {
+		rs->sub_surface_scattering_set_quality(RSE::SubSurfaceScatteringQuality(p_preset.sss_quality));
+	}
+	if (all || old.sdfgi_ray_count != p_preset.sdfgi_ray_count) {
+		rs->environment_set_sdfgi_ray_count(RSE::EnvironmentSDFGIRayCount(p_preset.sdfgi_ray_count));
+	}
+	if (all || old.sdfgi_frames_to_converge != p_preset.sdfgi_frames_to_converge) {
+		rs->environment_set_sdfgi_frames_to_converge(RSE::EnvironmentSDFGIFramesToConverge(p_preset.sdfgi_frames_to_converge));
+	}
+	if (all || old.sdfgi_frames_to_update_light != p_preset.sdfgi_frames_to_update_light) {
+		rs->environment_set_sdfgi_frames_to_update_light(RSE::EnvironmentSDFGIFramesToUpdateLight(p_preset.sdfgi_frames_to_update_light));
+	}
+	if (all || old.gi_half_resolution != p_preset.gi_half_resolution) {
+		rs->gi_set_use_half_resolution(p_preset.gi_half_resolution);
+	}
+	if (all || old.volumetric_fog_size != p_preset.volumetric_fog_size || old.volumetric_fog_depth != p_preset.volumetric_fog_depth) {
+		rs->environment_set_volumetric_fog_volume_size(p_preset.volumetric_fog_size, p_preset.volumetric_fog_depth);
+	}
 }
 
 void RenderQuality::_restore_bblight_settings() {
@@ -417,6 +465,352 @@ void RenderQuality::_update_gi_budget() {
 	}
 }
 
+// ---- Headroom: raising single effects to the next level's values while the machine has room (see headroom.h).
+
+struct RenderQuality::HeadroomRungDef {
+	const char *name;
+	int effect; // HeadroomEffect
+	HeadroomController::Resource resource;
+	bool hitch; // Raised only at a scene change (shader compilation, buffers that are created again).
+	bool also_needs_gpu_room;
+	// Copies this effect's values from the next level into the preset. Returns false when that changes nothing.
+	bool (*apply)(Preset &r_preset, const Preset &p_next);
+	// Video memory the step adds, in bytes (memory steps only).
+	uint64_t (*vram_cost)(const Preset &p_base, const Preset &p_next);
+};
+
+static uint64_t _shadow_map_bytes(const RenderQuality::Preset &p) {
+	const uint64_t directional = uint64_t(p.directional_shadow_size) * p.directional_shadow_size * (p.directional_shadow_16_bits ? 2 : 4);
+	const uint64_t positional = uint64_t(p.positional_shadow_atlas_size) * p.positional_shadow_atlas_size * 2;
+	return directional + positional;
+}
+
+static const RenderQuality::HeadroomRungDef HEADROOM_DEFS[] = {
+	{ "shadow_filter", RenderQuality::HEADROOM_SHADOW_FILTER, HeadroomController::RESOURCE_GPU, false, false,
+			[](RenderQuality::Preset &p, const RenderQuality::Preset &n) {
+				const bool changed = p.directional_shadow_filter != n.directional_shadow_filter || p.positional_shadow_filter != n.positional_shadow_filter;
+				p.directional_shadow_filter = MAX(p.directional_shadow_filter, n.directional_shadow_filter);
+				p.positional_shadow_filter = MAX(p.positional_shadow_filter, n.positional_shadow_filter);
+				return changed;
+			},
+			nullptr },
+	{ "texture_filter", RenderQuality::HEADROOM_TEXTURE_FILTER, HeadroomController::RESOURCE_GPU, false, false,
+			[](RenderQuality::Preset &p, const RenderQuality::Preset &n) {
+				const bool changed = n.anisotropic_filtering > p.anisotropic_filtering;
+				p.anisotropic_filtering = MAX(p.anisotropic_filtering, n.anisotropic_filtering);
+				return changed;
+			},
+			nullptr },
+	{ "mesh_detail", RenderQuality::HEADROOM_MESH_DETAIL, HeadroomController::RESOURCE_GPU, false, false,
+			[](RenderQuality::Preset &p, const RenderQuality::Preset &n) {
+				// A lower threshold means more detail.
+				const bool changed = n.mesh_lod_threshold < p.mesh_lod_threshold;
+				p.mesh_lod_threshold = MIN(p.mesh_lod_threshold, n.mesh_lod_threshold);
+				return changed;
+			},
+			nullptr },
+	{ "screen_space_ao_il", RenderQuality::HEADROOM_SCREEN_SPACE, HeadroomController::RESOURCE_GPU, true, false,
+			[](RenderQuality::Preset &p, const RenderQuality::Preset &n) {
+				const bool changed = (n.allow_ssao && !p.allow_ssao) || (n.allow_ssil && !p.allow_ssil) || n.ssao_quality != p.ssao_quality || n.ssil_quality != p.ssil_quality;
+				p.allow_ssao = p.allow_ssao || n.allow_ssao;
+				p.allow_ssil = p.allow_ssil || n.allow_ssil;
+				p.ssao_quality = n.ssao_quality;
+				p.ssao_half_size = n.ssao_half_size;
+				p.ssao_blur_passes = n.ssao_blur_passes;
+				p.ssil_quality = n.ssil_quality;
+				p.ssil_half_size = n.ssil_half_size;
+				p.ssil_blur_passes = n.ssil_blur_passes;
+				return changed;
+			},
+			nullptr },
+	{ "reflections_and_glow", RenderQuality::HEADROOM_REFLECTIONS_AND_GLOW, HeadroomController::RESOURCE_GPU, true, false,
+			[](RenderQuality::Preset &p, const RenderQuality::Preset &n) {
+				const bool changed = (n.allow_ssr && !p.allow_ssr) || (n.allow_glow && !p.allow_glow) || n.ssr_half_size != p.ssr_half_size;
+				p.allow_ssr = p.allow_ssr || n.allow_ssr;
+				p.allow_glow = p.allow_glow || n.allow_glow;
+				p.ssr_half_size = n.ssr_half_size;
+				return changed;
+			},
+			nullptr },
+	{ "volumetric_fog", RenderQuality::HEADROOM_FOG, HeadroomController::RESOURCE_GPU, true, false,
+			[](RenderQuality::Preset &p, const RenderQuality::Preset &n) {
+				const bool changed = (n.allow_volumetric_fog && !p.allow_volumetric_fog) || n.volumetric_fog_size != p.volumetric_fog_size || n.volumetric_fog_depth != p.volumetric_fog_depth;
+				p.allow_volumetric_fog = p.allow_volumetric_fog || n.allow_volumetric_fog;
+				p.volumetric_fog_size = n.volumetric_fog_size;
+				p.volumetric_fog_depth = n.volumetric_fog_depth;
+				return changed;
+			},
+			nullptr },
+	{ "global_illumination", RenderQuality::HEADROOM_GLOBAL_ILLUMINATION, HeadroomController::RESOURCE_GPU, true, false,
+			[](RenderQuality::Preset &p, const RenderQuality::Preset &n) {
+				const bool changed = n.allow_sdfgi && !p.allow_sdfgi;
+				p.allow_sdfgi = p.allow_sdfgi || n.allow_sdfgi;
+				return changed;
+			},
+			nullptr },
+	{ "anti_aliasing", RenderQuality::HEADROOM_ANTI_ALIASING, HeadroomController::RESOURCE_GPU, true, false,
+			[](RenderQuality::Preset &p, const RenderQuality::Preset &n) {
+				const bool changed = n.msaa_3d != p.msaa_3d || n.screen_space_aa != p.screen_space_aa || n.use_taa != p.use_taa;
+				p.msaa_3d = n.msaa_3d;
+				p.screen_space_aa = n.screen_space_aa;
+				p.use_taa = n.use_taa;
+				return changed;
+			},
+			nullptr },
+	{ "render_scale", RenderQuality::HEADROOM_RENDER_SCALE, HeadroomController::RESOURCE_GPU, true, false,
+			[](RenderQuality::Preset &p, const RenderQuality::Preset &n) {
+				const bool changed = n.scaling_3d_scale > p.scaling_3d_scale;
+				if (changed) {
+					p.scaling_3d_mode = n.scaling_3d_mode;
+					p.scaling_3d_scale = n.scaling_3d_scale;
+				}
+				return changed;
+			},
+			nullptr },
+	{ "shadow_maps", RenderQuality::HEADROOM_SHADOW_MAPS, HeadroomController::RESOURCE_VRAM, true, true,
+			[](RenderQuality::Preset &p, const RenderQuality::Preset &n) {
+				const bool changed = n.directional_shadow_size > p.directional_shadow_size || n.positional_shadow_atlas_size > p.positional_shadow_atlas_size;
+				p.directional_shadow_size = MAX(p.directional_shadow_size, n.directional_shadow_size);
+				p.directional_shadow_16_bits = n.directional_shadow_16_bits;
+				p.positional_shadow_atlas_size = MAX(p.positional_shadow_atlas_size, n.positional_shadow_atlas_size);
+				return changed;
+			},
+			[](const RenderQuality::Preset &b, const RenderQuality::Preset &n) {
+				RenderQuality::Preset to = b;
+				to.directional_shadow_size = MAX(b.directional_shadow_size, n.directional_shadow_size);
+				to.positional_shadow_atlas_size = MAX(b.positional_shadow_atlas_size, n.positional_shadow_atlas_size);
+				const uint64_t before = _shadow_map_bytes(b);
+				const uint64_t after = _shadow_map_bytes(to);
+				return after > before ? after - before : uint64_t(0);
+			} },
+};
+
+static const int HEADROOM_DEF_COUNT = sizeof(HEADROOM_DEFS) / sizeof(HEADROOM_DEFS[0]);
+
+RenderQuality::Preset RenderQuality::_get_effective_preset(int p_toggle_rung) const {
+	Preset p = _get_preset(level);
+	if (headroom_defs.is_empty() || level < LEVEL_LOW || level >= LEVEL_ULTRA) {
+		return p;
+	}
+	const Preset next = _get_preset(Level(level + 1));
+	for (uint32_t i = 0; i < headroom_defs.size(); i++) {
+		const bool on = headroom.is_applied(i) != (int(i) == p_toggle_rung);
+		if (on) {
+			headroom_defs[i]->apply(p, next);
+		}
+	}
+	return p;
+}
+
+// The ladder for a level: every effect that the developer allows and that the next level changes.
+void RenderQuality::_build_headroom_ladder(Level p_level, int p_effects, LocalVector<const HeadroomRungDef *> &r_defs, LocalVector<HeadroomController::Rung> &r_rungs) {
+	r_defs.clear();
+	r_rungs.clear();
+	if (p_level < LEVEL_LOW || p_level >= LEVEL_ULTRA) {
+		return;
+	}
+	Preset scratch = _get_preset(p_level);
+	const Preset next = _get_preset(Level(p_level + 1));
+	for (int i = 0; i < HEADROOM_DEF_COUNT; i++) {
+		const HeadroomRungDef &def = HEADROOM_DEFS[i];
+		if (!(p_effects & def.effect)) {
+			continue;
+		}
+		Preset trial = scratch;
+		if (!def.apply(trial, next)) {
+			continue;
+		}
+		HeadroomController::Rung rung;
+		rung.resource = def.resource;
+		rung.needs_scene_change = def.hitch;
+		rung.also_needs_gpu_room = def.also_needs_gpu_room;
+		rung.vram_cost_bytes = def.vram_cost ? def.vram_cost(scratch, next) : 0;
+		scratch = trial;
+		r_rungs.push_back(rung);
+		r_defs.push_back(&def);
+	}
+}
+
+PackedStringArray RenderQuality::get_headroom_ladder(Level p_level, int p_effects) {
+	LocalVector<const HeadroomRungDef *> defs;
+	LocalVector<HeadroomController::Rung> rungs;
+	_build_headroom_ladder(p_level, p_effects, defs, rungs);
+	PackedStringArray names;
+	for (const HeadroomRungDef *def : defs) {
+		names.push_back(def->name);
+	}
+	return names;
+}
+
+RenderQuality::Preset RenderQuality::get_preset_with_headroom_steps(Level p_level, int p_effects, int p_count) {
+	LocalVector<const HeadroomRungDef *> defs;
+	LocalVector<HeadroomController::Rung> rungs;
+	_build_headroom_ladder(p_level, p_effects, defs, rungs);
+	Preset p = _get_preset(p_level);
+	if (p_level < LEVEL_LOW || p_level >= LEVEL_ULTRA) {
+		return p;
+	}
+	const Preset next = _get_preset(Level(p_level + 1));
+	for (int i = 0; i < p_count && i < int(defs.size()); i++) {
+		defs[i]->apply(p, next);
+	}
+	return p;
+}
+
+void RenderQuality::_rebuild_headroom() {
+	headroom_defs.clear();
+	LocalVector<HeadroomController::Rung> rungs;
+	RenderingServer *rs = RenderingServer::get_singleton();
+	if (headroom_enabled && auto_active && _can_apply() && rs->get_current_rendering_method() != "gl_compatibility") {
+		_build_headroom_ladder(level, headroom_effects, headroom_defs, rungs);
+	}
+	headroom.set_config(headroom_config);
+	headroom.set_rungs(rungs);
+	headroom.set_ceiling(headroom_max_steps);
+	headroom_last_ticks = OS::get_singleton()->get_ticks_usec();
+	if (!headroom_defs.is_empty() && _can_apply()) {
+		rs->viewport_set_measure_render_time(SceneTree::get_singleton()->get_root()->get_viewport_rid(), true);
+		headroom_measuring = true;
+	}
+}
+
+void RenderQuality::_get_vram_info(int64_t &r_free, int64_t &r_total) const {
+	r_free = -1;
+	r_total = -1;
+#ifdef RD_ENABLED
+	RenderingServer *rs = RenderingServer::get_singleton();
+	// Only a card with its own memory: on integrated graphics the "video memory" is the system memory that every
+	// other program uses as well, and nothing tells how much of it is free.
+	if (rs->get_video_adapter_type() != RenderingDeviceEnums::DEVICE_TYPE_DISCRETE_GPU) {
+		return;
+	}
+	RenderingDevice *rd = rs->get_rendering_device();
+	if (!rd) {
+		return;
+	}
+	const uint64_t size = rd->get_device_memory_size();
+	if (size == 0) {
+		return;
+	}
+	// This is what this game uses. Memory that other programs hold is not seen here, which is why a generous part
+	// always stays free (see HeadroomController::Config).
+	const uint64_t used = rd->get_memory_usage(RenderingDevice::MEMORY_TOTAL);
+	r_total = int64_t(size);
+	r_free = used < size ? int64_t(size - used) : 0;
+#endif
+}
+
+void RenderQuality::_update_headroom() {
+	if (headroom_defs.is_empty() || !auto_active || !_can_apply()) {
+		return;
+	}
+	SceneTree *tree = SceneTree::get_singleton();
+	RenderingServer *rs = RenderingServer::get_singleton();
+	const RID vp = tree->get_root()->get_viewport_rid();
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	const float delta = float(now - headroom_last_ticks) / 1000000.0f;
+	headroom_last_ticks = now;
+	const uint64_t compilations = FrameTiming::get_pipeline_compilations();
+	const bool compiling = compilations != headroom_last_compilations;
+	headroom_last_compilations = compilations;
+
+	Node *scene = tree->get_current_scene();
+	const ObjectID scene_id = scene ? scene->get_instance_id() : ObjectID();
+	if (scene_id != headroom_last_scene) {
+		headroom_last_scene = scene_id;
+		headroom_scene_change_frames = SCENE_CHANGE_WINDOW_FRAMES;
+	}
+
+	HeadroomController::Sample sample;
+	sample.delta = delta;
+	sample.wall_ms = delta * 1000.0f;
+	sample.cpu_ms = FrameTiming::get_cpu_ms(vp);
+	sample.gpu_ms = float(rs->viewport_get_measured_render_time_gpu(vp));
+	_get_vram_info(sample.vram_free, sample.vram_total);
+	sample.scene_change = headroom_scene_change_frames > 0;
+	sample.judged = FrameTiming::is_window_active() && !compiling;
+	// Testing aid for machines without a real GPU time (software Vulkan): GODOT_NOA_FAKE_HEADROOM="<gpu base ms>,
+	// <ms per step>,<cpu ms>" makes the frame take the base time plus the cost of every step that is on.
+	static const String fake_name = "GODOT_NOA_FAKE_HEADROOM";
+	const String fake = OS::get_singleton()->get_environment(fake_name);
+	if (!fake.is_empty()) {
+		const PackedStringArray parts = fake.split(",");
+		const float base = parts.size() > 0 ? parts[0].to_float() : 8.0f;
+		const float cost = parts.size() > 1 ? parts[1].to_float() : 2.0f;
+		const float cpu = parts.size() > 2 ? parts[2].to_float() : 3.0f;
+		sample.gpu_ms = base + cost * headroom.get_applied_count();
+		sample.cpu_ms = cpu;
+		sample.wall_ms = MAX(sample.gpu_ms, cpu);
+		sample.judged = true;
+	}
+	if (headroom_scene_change_frames > 0) {
+		headroom_scene_change_frames--;
+	}
+	const float target_ms = FrameTiming::get_target_ms(target_fps);
+	if (Math::abs(target_ms - headroom_config.target_ms) > 0.01f) {
+		headroom_config.target_ms = target_ms;
+		headroom.set_config(headroom_config);
+	}
+
+	HeadroomController::Change change;
+	if (!headroom.update(sample, change)) {
+		return;
+	}
+	const Preset before = _get_effective_preset(change.rung);
+	const Preset after = _get_effective_preset();
+	_apply_viewport_and_server_settings(after, &before);
+	_sync_environments(after);
+	print_verbose(vformat("RenderQuality: headroom step \"%s\" %s (%d of %d on).", headroom_defs[change.rung]->name, change.raised ? "raised" : "taken back", headroom.get_applied_count(), headroom.get_rung_count()));
+	emit_signal(SNAME("headroom_changed"), String(headroom_defs[change.rung]->name), change.raised);
+}
+
+void RenderQuality::set_auto_headroom(bool p_enabled) {
+	headroom_enabled = p_enabled;
+	_rebuild_headroom();
+}
+
+bool RenderQuality::get_auto_headroom() const {
+	return headroom_enabled;
+}
+
+void RenderQuality::set_headroom_effects(int p_effects) {
+	headroom_effects = p_effects & HEADROOM_ALL;
+	// Steps that are on and no longer allowed go back with the new ladder.
+	const bool had_steps = headroom.get_applied_count() > 0;
+	_rebuild_headroom();
+	if (had_steps && _can_apply() && level != LEVEL_CUSTOM) {
+		const Preset base = _get_preset(level);
+		_sync_environments(base);
+	}
+}
+
+int RenderQuality::get_headroom_effects() const {
+	return headroom_effects;
+}
+
+void RenderQuality::set_headroom_max_steps(int p_steps) {
+	headroom_max_steps = p_steps;
+	headroom.set_ceiling(headroom_max_steps);
+}
+
+int RenderQuality::get_headroom_max_steps() const {
+	return headroom_max_steps;
+}
+
+PackedStringArray RenderQuality::get_headroom_steps() const {
+	PackedStringArray steps;
+	for (uint32_t i = 0; i < headroom_defs.size(); i++) {
+		if (headroom.is_applied(i)) {
+			steps.push_back(headroom_defs[i]->name);
+		}
+	}
+	return steps;
+}
+
+void RenderQuality::notify_scene_change() {
+	headroom_scene_change_frames = SCENE_CHANGE_WINDOW_FRAMES;
+}
+
 void RenderQuality::set_shadow_distance_cap(float p_distance) {
 	shadow_distance_cap = MAX(p_distance, 0.0f);
 	if (RenderingServer::get_singleton()) {
@@ -521,7 +915,7 @@ void RenderQuality::sync_environments() {
 	if (!_can_apply() || level == LEVEL_CUSTOM) {
 		return;
 	}
-	_sync_environments(_get_preset(level));
+	_sync_environments(_get_effective_preset());
 }
 
 HardwareTier::Info RenderQuality::_get_hardware_info() {
@@ -659,6 +1053,9 @@ void RenderQuality::_start() {
 	target_fps = GLOBAL_GET("rendering/quality/target_fps");
 	step_down_enabled = GLOBAL_GET("rendering/quality/auto_level_step_down");
 	remember_level = GLOBAL_GET("rendering/quality/auto_level_remember");
+	headroom_enabled = GLOBAL_GET("rendering/quality/auto_headroom");
+	headroom_effects = int(GLOBAL_GET("rendering/quality/auto_headroom_effects")) & HEADROOM_ALL;
+	headroom_max_steps = GLOBAL_GET("rendering/quality/auto_headroom_max_steps");
 	if (GLOBAL_GET("rendering/quality/auto_level")) {
 		// The developer asked for the level to follow the hardware. A script that calls set_level() before the first
 		// frame wins, because that sets `started`.
@@ -675,6 +1072,7 @@ void RenderQuality::_start() {
 		_set_level(chosen);
 		auto_active = true;
 		step_down.reset();
+		_rebuild_headroom();
 		return;
 	}
 	const int project_level = GLOBAL_GET("rendering/quality/level");
@@ -691,6 +1089,7 @@ void RenderQuality::idle_callback() {
 	}
 	singleton->_update_gi_budget();
 	singleton->_update_step_down();
+	singleton->_update_headroom();
 	if (singleton->level == LEVEL_CUSTOM) {
 		return;
 	}
@@ -776,6 +1175,7 @@ void RenderQuality::_set_level(Level p_level) {
 			_sync_environments(preset);
 			sync_countdown = SYNC_INTERVAL_FRAMES;
 		}
+		_rebuild_headroom();
 		_restart_gi_budget();
 	}
 
@@ -823,9 +1223,21 @@ void RenderQuality::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_gi_budget_ms", "budget_ms"), &RenderQuality::set_gi_budget_ms);
 	ClassDB::bind_method(D_METHOD("get_gi_budget_ms"), &RenderQuality::get_gi_budget_ms);
 	ClassDB::bind_method(D_METHOD("get_gi_tier"), &RenderQuality::get_gi_tier);
+	ClassDB::bind_method(D_METHOD("set_auto_headroom", "enabled"), &RenderQuality::set_auto_headroom);
+	ClassDB::bind_method(D_METHOD("get_auto_headroom"), &RenderQuality::get_auto_headroom);
+	ClassDB::bind_method(D_METHOD("set_headroom_effects", "effects"), &RenderQuality::set_headroom_effects);
+	ClassDB::bind_method(D_METHOD("get_headroom_effects"), &RenderQuality::get_headroom_effects);
+	ClassDB::bind_method(D_METHOD("set_headroom_max_steps", "steps"), &RenderQuality::set_headroom_max_steps);
+	ClassDB::bind_method(D_METHOD("get_headroom_max_steps"), &RenderQuality::get_headroom_max_steps);
+	ClassDB::bind_method(D_METHOD("get_headroom_steps"), &RenderQuality::get_headroom_steps);
+	ClassDB::bind_method(D_METHOD("notify_scene_change"), &RenderQuality::notify_scene_change);
+	ClassDB::bind_static_method("RenderQuality", D_METHOD("get_headroom_ladder", "level", "effects"), &RenderQuality::get_headroom_ladder, DEFVAL(int(HEADROOM_ALL)));
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "level", PROPERTY_HINT_ENUM, "Custom,Low,Medium,High,Ultra"), "set_level", "get_level");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "auto_step_down"), "set_auto_step_down", "get_auto_step_down");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "auto_headroom"), "set_auto_headroom", "get_auto_headroom");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "headroom_effects", PROPERTY_HINT_FLAGS, HEADROOM_EFFECT_NAMES), "set_headroom_effects", "get_headroom_effects");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "headroom_max_steps", PROPERTY_HINT_RANGE, "-1,32,1"), "set_headroom_max_steps", "get_headroom_max_steps");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "target_fps", PROPERTY_HINT_RANGE, "10,1000,0.1,or_greater"), "set_target_fps", "get_target_fps");
 
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shadow_distance_cap", PROPERTY_HINT_RANGE, "0,10000,0.1,or_greater,suffix:m"), "set_shadow_distance_cap", "get_shadow_distance_cap");
@@ -833,6 +1245,7 @@ void RenderQuality::_bind_methods() {
 
 	ADD_SIGNAL(MethodInfo("level_changed", PropertyInfo(Variant::INT, "level")));
 	ADD_SIGNAL(MethodInfo("gi_tier_changed", PropertyInfo(Variant::INT, "tier")));
+	ADD_SIGNAL(MethodInfo("headroom_changed", PropertyInfo(Variant::STRING, "step"), PropertyInfo(Variant::BOOL, "raised")));
 
 	BIND_ENUM_CONSTANT(LEVEL_CUSTOM);
 	BIND_ENUM_CONSTANT(LEVEL_LOW);
@@ -849,6 +1262,9 @@ RenderQuality::RenderQuality() {
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/quality/auto_level"), false);
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/quality/auto_level_step_down"), false);
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/quality/auto_level_remember"), true);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/quality/auto_headroom"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/quality/auto_headroom_effects", PROPERTY_HINT_FLAGS, HEADROOM_EFFECT_NAMES), int(HEADROOM_ALL));
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/quality/auto_headroom_max_steps", PROPERTY_HINT_RANGE, "-1,32,1"), -1);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/quality/target_fps", PROPERTY_HINT_RANGE, "10,1000,0.1,or_greater"), 60.0);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "rendering/quality/level", PROPERTY_HINT_ENUM, "Custom (Project Settings),Low,Medium,High,Ultra"), LEVEL_CUSTOM);
 }

@@ -1599,6 +1599,10 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 					own->set_collision_layer(ps.layer);
 					own->set_collision_mask(ps.mask);
 					ps.body->add_child(own, true);
+					if (Node *ignore = Object::cast_to<Node>(ClassDB::instantiate("UnityCollisionIgnore"))) {
+						// Unity ignores contacts between the colliders of one Rigidbody.
+						own->add_child(ignore, true);
+					}
 					own_bodies[key] = own;
 					UnityImportReport::count("physics:child collider on another layer than its Rigidbody keeps its own layer and mask (kinematic child body)");
 				}

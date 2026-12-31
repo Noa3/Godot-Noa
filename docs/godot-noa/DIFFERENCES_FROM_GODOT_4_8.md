@@ -688,6 +688,12 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 - Export: pack method 5 puts small text-like files into shared blocks; optional GDScript string obfuscation (`gdscript/obfuscate_strings`).
 - Puppeteer 0.28.5: own chain physics, speech cues, lip track and calm idle.
 
+## Merged on 2026-12-31 (test bundle 99)
+
+- Shadows: optional far directional split reuse (`reuse_far_splits`, off by default, works next to the static shadow cache); the static shadow cache now keys on the triangle count of static casters (limit 100000 per 512x512 pass), so cheap scenes stay off and heavy ones turn on.
+- Light budget for many lights (off by default; at hundreds of small-range lights it can cost time on real GPUs), area light texture filter setting `accurate_texture`, God Rays and ambient occlusion post-process effects.
+- Radiance cache probes up to 8 slots, which removes the empty cells seen on integrated GPUs.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

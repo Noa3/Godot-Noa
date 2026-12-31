@@ -110,10 +110,17 @@ void ProjectChecker::_check_large_world(Context &p_ctx) {
 	if (!p_ctx.enabled("large_world_origin") || !ClassDB::class_exists("FloatingOrigin")) {
 		return;
 	}
-	// A script that names the node (or WorldPosition) means the project already deals with it.
+	// A script that names the node (or WorldPosition) in its code means the project already deals with it.
+	// A mention in a comment or in a text does not count.
 	for (const KeyValue<String, String> &kv : p_ctx.scripts) {
-		if (kv.value.contains("FloatingOrigin") || kv.value.contains("WorldPosition")) {
-			return;
+		if (!kv.value.contains("FloatingOrigin") && !kv.value.contains("WorldPosition")) {
+			continue;
+		}
+		for (const String &line : kv.value.split("\n")) {
+			const String code = ProjectCheckerUtil::strip_gdscript_line(line, true);
+			if (code.contains("FloatingOrigin") || code.contains("WorldPosition")) {
+				return;
+			}
 		}
 	}
 

@@ -151,7 +151,7 @@ GodotNoaVramCompressPlugin::Error GodotNoaVramCompressPlugin::measure(const Ref<
 	return result;
 }
 
-Vector<uint8_t> GodotNoaVramCompressPlugin::compress_ctex(const Vector<uint8_t> &p_data, Kind p_kind, float p_limit, Error &r_error, String &r_reason, int64_t &r_vram_before, int64_t &r_vram_after) {
+Vector<uint8_t> GodotNoaVramCompressPlugin::compress_ctex(const Vector<uint8_t> &p_data, Kind p_kind, Codec p_codec, float p_limit, Error &r_error, String &r_reason, int64_t &r_vram_before, int64_t &r_vram_after) {
 	GodotNoaTextureScalePlugin::CtexInfo info;
 	if (!GodotNoaTextureScalePlugin::read_ctex_info(p_data, info)) {
 		r_reason = "not a texture file";
@@ -161,7 +161,13 @@ Vector<uint8_t> GodotNoaVramCompressPlugin::compress_ctex(const Vector<uint8_t> 
 		// What the picture takes now and as BC7 / BC6H, for the report of what could be saved.
 		const Image::Format format = Image::Format(info.format);
 		r_vram_before = Image::get_image_data_size(info.width, info.height, format == Image::FORMAT_RGB8 ? Image::FORMAT_RGBA8 : format, info.mipmaps > 0);
-		r_vram_after = Image::get_image_data_size((info.width + 3) & ~3, (info.height + 3) & ~3, Image::FORMAT_BPTC_RGBA, info.mipmaps > 0);
+		Image::Format estimate = Image::FORMAT_BPTC_RGBA;
+		if (p_codec == CODEC_ASTC) {
+			estimate = Image::FORMAT_ASTC_4x4;
+		} else if (p_codec == CODEC_ETC2) {
+			estimate = format == Image::FORMAT_RGB8 ? Image::FORMAT_ETC2_RGB8 : Image::FORMAT_ETC2_RGBA8;
+		}
+		r_vram_after = Image::get_image_data_size((info.width + 3) & ~3, (info.height + 3) & ~3, estimate, info.mipmaps > 0);
 	}
 	if (info.width % 4 != 0 || info.height % 4 != 0) {
 		// The compressors stretch such a picture to the next multiple of 4, which is more than a compression error.
@@ -179,7 +185,22 @@ Vector<uint8_t> GodotNoaVramCompressPlugin::compress_ctex(const Vector<uint8_t> 
 	} else if (p_kind == KIND_COLOUR) {
 		source = Image::COMPRESS_SOURCE_SRGB;
 	}
-	if (work->compress(Image::COMPRESS_BPTC, source) != OK || !work->is_compressed()) {
+	::Error compress_result = ERR_UNAVAILABLE;
+	switch (p_codec) {
+		case CODEC_BC:
+			compress_result = work->compress(Image::COMPRESS_BPTC, source);
+			break;
+		case CODEC_ASTC:
+			// The maximum quality profile is ASTC 4x4; the automatic one picks other block sizes and, for normal maps, a HDR format.
+			compress_result = work->compress(Image::COMPRESS_ASTC, source, Image::COMPRESS_PROFILE_MAX_QUALITY);
+			break;
+		case CODEC_ETC2:
+			compress_result = work->compress(Image::COMPRESS_ETC2, source);
+			break;
+		default:
+			break;
+	}
+	if (compress_result != OK || !work->is_compressed()) {
 		r_reason = "the compressor failed";
 		return Vector<uint8_t>();
 	}
@@ -220,12 +241,13 @@ void GodotNoaVramCompressPlugin::_get_export_options(const Ref<EditorExportPlatf
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::FLOAT, OPTION_DATA_LIMIT, PROPERTY_HINT_RANGE, "1,64,1"), 4.0));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::FLOAT, OPTION_HDR_LIMIT, PROPERTY_HINT_RANGE, "0.02,2,0.01"), 0.25));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_EXCLUDE, PROPERTY_HINT_MULTILINE_TEXT), ""));
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, OPTION_MOBILE_FORMAT, PROPERTY_HINT_ENUM, "ASTC 4x4,ETC2"), MOBILE_ASTC));
 }
 
 String GodotNoaVramCompressPlugin::_get_export_option_warning(const Ref<EditorExportPlatform> &p_platform, const String &p_option) const {
 	const Ref<EditorExportPreset> preset = get_export_preset();
 	if (preset.is_valid() && p_option == OPTION_ENABLE && bool(preset->get(OPTION_ENABLE))) {
-		return TTR("Lossless textures of 3D materials and HDR skies are stored VRAM compressed in this export (BC7 / BC6H, desktop platforms). This is not exact: each texture is measured against the original and kept lossless when its error is above the limit set here. Texture2D.get_image() on a converted texture returns a decompressed image. Compressing takes time (every export, nothing is cached yet).");
+		return TTR("Lossless textures of 3D materials and HDR skies are stored VRAM compressed in this export (BC7 / BC6H on desktop, ASTC 4x4 or ETC2 on phones). This is not exact: each texture is measured against the original and kept lossless when its error is above the limit set here. Texture2D.get_image() on a converted texture returns a decompressed image. Compressing takes time (every export, nothing is cached yet).");
 	}
 	return String();
 }
@@ -254,7 +276,19 @@ void GodotNoaVramCompressPlugin::_export_begin(const HashSet<String> &p_features
 		return;
 	}
 	enabled = true;
-	platform_ok = p_features.has("s3tc") || p_features.has("bptc");
+	codec = CODEC_NONE;
+	if (p_features.has("s3tc") || p_features.has("bptc")) {
+		codec = CODEC_BC;
+	} else if (p_features.has("astc") || p_features.has("etc2")) {
+		const bool want_etc2 = int(preset->get(OPTION_MOBILE_FORMAT)) == MOBILE_ETC2;
+		if (want_etc2 && p_features.has("etc2")) {
+			codec = CODEC_ETC2;
+		} else if (p_features.has("astc")) {
+			codec = CODEC_ASTC;
+		} else {
+			codec = CODEC_ETC2;
+		}
+	}
 	limits[KIND_COLOUR] = float(preset->get(OPTION_COLOUR_LIMIT));
 	limits[KIND_NORMAL] = float(preset->get(OPTION_NORMAL_LIMIT));
 	limits[KIND_DATA] = float(preset->get(OPTION_DATA_LIMIT));
@@ -266,13 +300,13 @@ void GodotNoaVramCompressPlugin::_export_begin(const HashSet<String> &p_features
 			exclude.push_back(s);
 		}
 	}
-	if (platform_ok) {
+	if (codec != CODEC_NONE) {
 		GodotNoaGreyTexturesPlugin::scan_project("res://", 0, usage);
 	}
 }
 
 Vector<uint8_t> GodotNoaVramCompressPlugin::_convert_imported_file(const String &p_source_path, const String &p_imported_path, const Ref<ConfigFile> &p_import_config, const Vector<uint8_t> &p_data, const HashSet<String> &p_features) {
-	if (!enabled || !platform_ok || p_imported_path.get_extension() != "ctex") {
+	if (!enabled || codec == CODEC_NONE || p_imported_path.get_extension() != "ctex") {
 		return p_data;
 	}
 	GodotNoaTextureScalePlugin::CtexInfo info;
@@ -296,6 +330,10 @@ Vector<uint8_t> GodotNoaVramCompressPlugin::_convert_imported_file(const String 
 		return p_data;
 	}
 
+	if (hdr && codec != CODEC_BC) {
+		stats.skipped["HDR (BC6H only, phones need ASTC HDR)"]++;
+		return p_data;
+	}
 	Kind kind = KIND_HDR;
 	String held_reason;
 	if (!hdr) {
@@ -331,7 +369,7 @@ Vector<uint8_t> GodotNoaVramCompressPlugin::_convert_imported_file(const String 
 	Error error;
 	int64_t vram_before = 0;
 	int64_t vram_after = 0;
-	Vector<uint8_t> out = compress_ctex(p_data, kind, limits[kind], error, reason, vram_before, vram_after);
+	Vector<uint8_t> out = compress_ctex(p_data, kind, codec, limits[kind], error, reason, vram_before, vram_after);
 
 	Item item;
 	item.path = p_source_path;
@@ -376,8 +414,8 @@ void GodotNoaVramCompressPlugin::_export_end() {
 	enabled = false;
 
 	String report;
-	if (!platform_ok) {
-		report = TTR("This platform does not use BC7/BC6H textures (ETC2 and ASTC are not supported yet): no texture was compressed.");
+	if (codec == CODEC_NONE) {
+		report = TTR("This platform has no texture format this option can write: no texture was compressed.");
 	} else if (stats.items.is_empty()) {
 		report = TTR("No lossless texture was compressed.");
 	} else {
@@ -391,7 +429,8 @@ void GodotNoaVramCompressPlugin::_export_end() {
 			vram_before += item.vram_before;
 			vram_after += item.vram_after;
 		}
-		report = vformat(TTR("%d lossless textures stored VRAM compressed: graphics memory %s -> %s, file size %s -> %s."), stats.items.size(), _format_size_vram(vram_before), _format_size_vram(vram_after), _format_size_vram(file_before), _format_size_vram(file_after));
+		const String codec_name = codec == CODEC_BC ? "BC7/BC6H" : (codec == CODEC_ASTC ? "ASTC 4x4" : "ETC2");
+		report = vformat(TTR("%d lossless textures stored VRAM compressed (%s): graphics memory %s -> %s, file size %s -> %s."), stats.items.size(), codec_name, _format_size_vram(vram_before), _format_size_vram(vram_after), _format_size_vram(file_before), _format_size_vram(file_after));
 		struct BiggestSaving {
 			bool operator()(const Item &a, const Item &b) const { return (a.vram_before - a.vram_after) > (b.vram_before - b.vram_after); }
 		};

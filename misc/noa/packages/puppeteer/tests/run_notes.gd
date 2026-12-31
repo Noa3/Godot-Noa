@@ -21,6 +21,7 @@ func _initialize() -> void:
 	await process_frame
 	DirAccess.make_dir_recursive_absolute(DIR)
 	test_data()
+	test_span_and_arrow()
 	test_document()
 	test_import()
 	await test_studio()
@@ -56,6 +57,34 @@ func test_data() -> void:
 	check(PuppeteerNotes.brief(doc, "pomi", false).contains("(done)"), "all notes on request")
 	check(PuppeteerNotes.remove_note(doc, id) and PuppeteerNotes.remove_note(doc, id2) and not PuppeteerNotes.remove_note(doc, id2), "remove")
 	check(PuppeteerNotes.brief(doc, "pomi").contains("There are no open notes."), "empty brief says so")
+
+
+func test_span_and_arrow() -> void:
+	var doc := pomi().document.duplicate(true)
+	var a := PuppeteerNotes.add_note(doc, "Blink sticks", Vector2(0, -30), "lash_l", {}, {"id": "nod", "time": 0.4})
+	var b := PuppeteerNotes.add_note(doc, "Smile too low", Vector2(0, 30), "", {})
+	check(PuppeteerNotes.set_until(doc, a, 0.9) and is_equal_approx(PuppeteerNotes.find(doc, a)["motion"]["until"], 0.9), "a note on a motion covers a stretch")
+	check(not PuppeteerNotes.set_until(doc, a, 0.9), "the same end again changes nothing")
+	check(not PuppeteerNotes.set_until(doc, b, 2.0), "a note without a motion has no stretch")
+	check(PuppeteerNotes.set_until(doc, a, 0.3) and not PuppeteerNotes.find(doc, a)["motion"].has("until"), "an end before the start takes it away")
+	PuppeteerNotes.set_until(doc, a, 1.25)
+	check(PuppeteerNotes.set_arrow(doc, b, Vector2(0, 10)) and PuppeteerNotes.find(doc, b)["arrow"] == [0.0, 10.0], "an arrow")
+	check(not PuppeteerNotes.set_arrow(doc, b, Vector2(0, 10)) and not PuppeteerNotes.set_arrow(doc, b, Vector2(0.2, 30.2)) and not PuppeteerNotes.set_arrow(doc, b, Vector2(INF, 0)), "the same, a tiny and a non-finite arrow are refused")
+	var text := PuppeteerNotes.brief(doc, "pomi")
+	check(text.contains("`nod` from 0.4 s to 1.25 s") and text.contains("Direction: the arrow ends at (0.0, 10.0), that is 0.0 units right and 20.0 units up"), "the brief says the stretch and the direction: %s" % text)
+	check(PuppeteerNotes.set_arrow(doc, b, Vector2.INF) and not PuppeteerNotes.find(doc, b).has("arrow") and not PuppeteerNotes.set_arrow(doc, b, Vector2.INF), "the arrow can be taken away")
+	check(PuppeteerNotes.fixed_lines(doc).is_empty(), "no fixed notes, no fixed section")
+	PuppeteerNotes.set_done(doc, a, true)
+	var fixed := "\n".join(PuppeteerNotes.fixed_lines(doc))
+	check(fixed.contains("## Notes that are fixed") and fixed.contains("Note 1: Blink sticks") and fixed.contains("Keep that result"), "a done note becomes a keep-it line for the next request: %s" % fixed)
+	# through the document: one undo step each
+	var d := pomi()
+	var id := d.add_note("x", Vector2(5, 5), "", {}, {"id": "nod", "time": 0.2})
+	check(d.set_note_until(id, 0.8) and d.set_note_arrow(id, Vector2(30, 5)), "document edits")
+	d.undo()
+	check(not d.document["notes"][0].has("arrow") and d.document["notes"][0]["motion"].has("until"), "one undo takes the arrow back")
+	d.undo()
+	check(not d.document["notes"][0]["motion"].has("until"), "and one the stretch")
 
 
 func test_document() -> void:
@@ -136,6 +165,14 @@ func test_studio() -> void:
 	studio.view.pin_mode = false
 	np._done.button_pressed = true
 	check(doc.document["notes"][0]["done"] == true and studio.view.pins[0]["done"] == true, "done is shown on the pin")
+	# arrow mode: the next click sets the arrow of the selected note
+	np._arrow_button.button_pressed = true
+	check(studio.view.arrow_mode, "the Draw arrow button turns arrow mode on")
+	click.position = studio.view.figure_to_screen(Vector2(40, -20))
+	studio.view._gui_input(click)
+	check(doc.document["notes"][0].has("arrow") and not studio.view.arrow_mode and not np._arrow_button.button_pressed, "a click in arrow mode sets the arrow and ends the mode")
+	check(studio.view.pins[0]["arrow"] is Vector2 and studio.view.pins[0]["arrow"] != Vector2.INF, "the view draws it")
+	check(not np._until.editable, "no stretch for a note without a motion")
 	var path := DIR + "/brief.md"
 	check(np.write_brief(path), "write the brief")
 	check(FileAccess.get_file_as_string(path).contains("There are no open notes."), "a done note is not in the brief")

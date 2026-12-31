@@ -17,22 +17,29 @@ var _sliders := {} # id -> HSlider
 var _expression: OptionButton
 var _motion: OptionButton
 var _accept: Button
+var _left_choices: Array = [] # [{title, doc} or {title, path}]: what the left view can hold
+var _left_title: Label
+var _left_pick: OptionButton
 var _only_current := {}
 var _only_result := {}
 
 
 ## [param take_name] is shown above the result; [param can_accept] shows or hides the Accept button. Call it when the preview is
 ## already in the scene tree (the figures start their backends there).
-func setup(current: PuppeteerDocument, result: PuppeteerDocument, take_name: String, can_accept := true) -> void:
+func setup(current: PuppeteerDocument, result: PuppeteerDocument, take_name: String, can_accept := true, other_takes := {}) -> void:
 	for c in get_children():
 		c.queue_free()
 	_sliders.clear()
+	_left_choices = [{"title": tr("Current"), "doc": current}]
+	for name: String in other_takes:
+		_left_choices.append({"title": name, "path": String(other_takes[name])})
 	var root := VBoxContainer.new()
 	add_child(root)
 	var views := HBoxContainer.new()
 	views.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(views)
 	left = _add_view(views, tr("Current"), current)
+	_left_title = left.get_parent().get_parent().get_child(0) as Label
 	right = _add_view(views, take_name, result)
 	var controls := HBoxContainer.new()
 	root.add_child(controls)
@@ -77,6 +84,13 @@ func setup(current: PuppeteerDocument, result: PuppeteerDocument, take_name: Str
 		_sliders[id] = slider
 	var side := VBoxContainer.new()
 	controls.add_child(side)
+	if _left_choices.size() > 1:
+		_left_pick = OptionButton.new()
+		_left_pick.tooltip_text = tr("What the left view shows: the current figure or an earlier result, to compare two results with the same sliders")
+		for c: Dictionary in _left_choices:
+			_left_pick.add_item(tr("Left: %s") % c["title"])
+		_left_pick.item_selected.connect(show_on_left)
+		side.add_child(_left_pick)
 	_expression = OptionButton.new()
 	_expression.add_item(tr("(no expression)"))
 	_expression.set_item_metadata(0, "")
@@ -129,6 +143,31 @@ func _add_view(parent: Control, title: String, doc: PuppeteerDocument) -> Puppet
 	return view
 
 
+## Puts another figure into the left view (0 = the current figure, then the other results): it follows the same sliders, expression and motion.
+## Returns false if that result cannot be read.
+func show_on_left(index: int) -> bool:
+	if index < 0 or index >= _left_choices.size():
+		return false
+	var choice: Dictionary = _left_choices[index]
+	if not choice.has("doc"):
+		var errors := []
+		var loaded := PuppeteerDocument.load_file(String(choice["path"]), errors)
+		if loaded == null:
+			return false
+		choice["doc"] = loaded
+	var doc: PuppeteerDocument = choice["doc"]
+	left.figure.data = doc.make_figure_data()
+	_left_title.text = String(choice["title"])
+	if _left_pick != null:
+		_left_pick.select(index)
+	for id: String in _sliders:
+		left.figure.set_parameter(id, (_sliders[id] as HSlider).value)
+	set_expression(String(_expression.get_item_metadata(_expression.selected)) if _expression != null and _expression.selected >= 0 else "")
+	if _motion != null and _motion.selected > 0:
+		play(String(_motion.get_item_metadata(_motion.selected)))
+	return true
+
+
 func _union(a: PackedStringArray, b: PackedStringArray) -> PackedStringArray:
 	var out := a.duplicate()
 	for x in b:
@@ -173,7 +212,7 @@ func reset_sliders() -> void:
 
 
 ## Opens a preview in its own window (a child of [param host]); returns the preview.
-static func open_window(host: Node, current: PuppeteerDocument, result: PuppeteerDocument, take_name: String, can_accept: bool) -> PuppeteerTakePreview:
+static func open_window(host: Node, current: PuppeteerDocument, result: PuppeteerDocument, take_name: String, can_accept: bool, other_takes := {}) -> PuppeteerTakePreview:
 	var window := Window.new()
 	window.title = tr_static("Compare with the result")
 	window.size = Vector2i(900, 640)
@@ -182,7 +221,7 @@ static func open_window(host: Node, current: PuppeteerDocument, result: Puppetee
 	preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	host.add_child(window)
 	window.add_child(preview)
-	preview.setup(current, result, take_name, can_accept)
+	preview.setup(current, result, take_name, can_accept, other_takes)
 	window.close_requested.connect(window.queue_free)
 	preview.close_requested_by_user.connect(window.queue_free)
 	if DisplayServer.get_name() == "headless":

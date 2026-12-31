@@ -256,6 +256,14 @@ static void _set_async_shader_defaults(ProjectSettings::CustomMap &r_settings) {
 	}
 }
 
+// New Forward+ and Mobile projects turn ubershaders off on Adreno 6xx phones, where they make 3D scenes load very slowly
+// (docs/godot-noa/ADRENO.md). Existing projects keep the upstream rule. A template can set its own value.
+static void _set_driver_quirk_defaults(ProjectSettings::CustomMap &r_settings) {
+	if (!r_settings.has("rendering/rendering_device/driver_quirks/ubershaders")) {
+		r_settings["rendering/rendering_device/driver_quirks/ubershaders"] = 3; // Auto.
+	}
+}
+
 Error ProjectOperations::create_project(const String &p_path, const HashMap<String, Variant> &p_settings, EditorVCSInterface::VCSMetadata p_vcs_metadata) {
 	PackedStringArray project_features = ProjectSettings::get_required_features();
 	ProjectSettings::CustomMap initial_settings;
@@ -269,12 +277,14 @@ Error ProjectOperations::create_project(const String &p_path, const HashMap<Stri
 		initial_settings["rendering/pathtracing/denoiser_stable_history"] = true;
 		// New projects do not stall on shader compilation, objects show a plain placeholder until their shader is ready. Existing projects keep waiting.
 		_set_async_shader_defaults(initial_settings);
+		_set_driver_quirk_defaults(initial_settings);
 		// New projects can show 16 lightmaps at once; the engine default stays at 8 like Godot 4.8. A template can set its own value.
 		if (!initial_settings.has("rendering/lightmapping/lightmap_gi/max_visible_lightmaps")) {
 			initial_settings["rendering/lightmapping/lightmap_gi/max_visible_lightmaps"] = 16;
 		}
 	} else if (renderer_type == "mobile") {
 		project_features.push_back("Mobile");
+		_set_driver_quirk_defaults(initial_settings);
 		if (!initial_settings.has("rendering/lightmapping/lightmap_gi/max_visible_lightmaps")) {
 			initial_settings["rendering/lightmapping/lightmap_gi/max_visible_lightmaps"] = 16;
 		}

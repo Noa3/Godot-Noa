@@ -11,6 +11,8 @@ signal picked(node_id: String)
 signal pin_placed(point: Vector2, node_id: String)
 ## A click on an existing pin.
 signal pin_clicked(note_id: String)
+## In arrow mode the next click on the view says where the selected note's arrow ends (figure units).
+signal arrow_placed(point: Vector2)
 ## The selected handles were dragged by [param delta] (in figure units). [param drag_id] is the same for one drag.
 signal handles_dragged(indices: PackedInt32Array, delta: Vector2, drag_id: int)
 
@@ -22,6 +24,8 @@ var figure: PuppeteerFigure
 var document: PuppeteerDocument
 var selected := ""
 var zoom := 1.0
+## True once the person zoomed or panned: then a change of the control's size no longer fits the figure again.
+var user_view := false
 var pan := Vector2.ZERO # where the figure's origin is, in this control's pixels
 
 ## Handles: the vertices of a mesh or the control points of a warp, to move them with the mouse. Set [member handle_node] to the
@@ -40,6 +44,7 @@ var pins: Array = []:
 		pins = value
 		_redraw_all()
 var pin_mode := false
+var arrow_mode := false
 
 var _overlay: Control
 var _dragging := false
@@ -69,10 +74,17 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	resized.connect(_redraw_all)
+	resized.connect(_on_resized)
 	if pan == Vector2.ZERO:
 		pan = size * 0.5
 	_apply_view()
+
+
+func _on_resized() -> void:
+	if not user_view and is_inside_tree():
+		frame_figure()
+	else:
+		_redraw_all()
 
 
 func _process(_delta: float) -> void:
@@ -141,6 +153,7 @@ func set_selected(id: String) -> void:
 
 ## Fits the figure into the control.
 func frame_figure() -> void:
+	user_view = false
 	var r := figure.get_figure_rect()
 	if r.size.x <= 0.0 or r.size.y <= 0.0:
 		zoom = 1.0
@@ -173,6 +186,7 @@ func _gui_input(event: InputEvent) -> void:
 			var new_zoom := clampf(zoom * factor, MIN_ZOOM, MAX_ZOOM)
 			var f := screen_to_figure(mb.position) # the point under the pointer stays under it
 			zoom = new_zoom
+			user_view = true
 			pan = mb.position - f * zoom
 			_apply_view()
 			accept_event()
@@ -182,7 +196,9 @@ func _gui_input(event: InputEvent) -> void:
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			grab_focus()
 			var hit_pin := _pin_at(mb.position)
-			if hit_pin != "":
+			if arrow_mode:
+				arrow_placed.emit(screen_to_figure(mb.position))
+			elif hit_pin != "":
 				pin_clicked.emit(hit_pin)
 			elif pin_mode and handle_node == "":
 				pin_placed.emit(screen_to_figure(mb.position), pick_at(mb.position))
@@ -201,6 +217,7 @@ func _gui_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		if _dragging:
 			pan += mm.relative
+			user_view = true
 			_apply_view()
 			accept_event()
 		elif _handle_drag and not handle_selection.is_empty():
@@ -325,6 +342,13 @@ func _draw_pins() -> void:
 		var c := figure_to_screen(p["point"])
 		var done: bool = p.get("done", false)
 		var fill := Color(0.45, 0.8, 0.5) if done else Color(1.0, 0.78, 0.3)
+		if p.get("arrow", Vector2.INF) != Vector2.INF:
+			var tip := figure_to_screen(p["arrow"])
+			var dir := (tip - c).normalized()
+			var side := Vector2(-dir.y, dir.x)
+			_overlay.draw_line(c + dir * PIN_RADIUS, tip - dir * 8.0, Color(0, 0, 0, 0.5), 5.0)
+			_overlay.draw_line(c + dir * PIN_RADIUS, tip - dir * 8.0, Color(1.0, 0.78, 0.3), 2.5)
+			_overlay.draw_colored_polygon(PackedVector2Array([tip, tip - dir * 13.0 + side * 7.0, tip - dir * 13.0 - side * 7.0]), Color(1.0, 0.78, 0.3))
 		_overlay.draw_circle(c, PIN_RADIUS + (3.0 if p.get("selected", false) else 0.0), Color(0, 0, 0, 0.45))
 		_overlay.draw_circle(c, PIN_RADIUS - 1.0, fill)
 		var text := str(p["number"])

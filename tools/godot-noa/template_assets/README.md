@@ -9,6 +9,9 @@ work: no photos, no downloaded assets and nothing from other engines. The genera
 | `textures.py <dir>` | Tileable PBR textures (floor tiles, brick, wood planks, plaster): albedo, normal and roughness PNGs, made from FFT-filtered noise and simple patterns (Python with numpy and Pillow) |
 | `gen3d.py <dir> high\|light` | `main.tscn` and `default_env.tres` of the courtyard scene for `3d_high` / `3d_light` |
 | `gen2d.py <dir>` | `main.tscn` and `scripts/player.gd` of the 2D scene |
+| `gen_genre.py <dir> third\|first` | `main.tscn` and `default_env.tres` of the `3d_third_person` / `3d_first_person` starters (the scripts next to them are written by hand); uses `scenelib.py` |
+| `gen_platformer.py <dir>` | `main.tscn` of the `2d_platformer` starter (scripts are written by hand) |
+| `mkinput.py <template.json> third\|first\|platformer` | Writes the Input Map (`input/...` project settings) of a starter into its `template.json` |
 | `mkimport.py <dir>` | `.import` files for the textures (mipmaps on, lossless, normal map flag), so that textures filter well in 3D from the first start |
 
 `3d_light` uses the same textures downscaled to 512 px (Pillow, Lanczos). After changing anything under

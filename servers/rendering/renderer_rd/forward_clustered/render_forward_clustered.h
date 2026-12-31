@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/templates/paged_allocator.h"
+#include "core/templates/safe_refcount.h"
 #include "servers/rendering/multi_uma_buffer.h"
 #include "servers/rendering/render_list_sort.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
@@ -368,6 +369,11 @@ protected:
 		SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS = (1 << 5),
 	};
 
+	// Godot-Noa: bits of UBO::shadow_flags, must match SHADOW_FLAGS_* in scene_forward_clustered_inc.glsl.
+	enum {
+		SHADOW_FLAGS_RECEIVER_PLANE_BIAS = (1 << 0),
+	};
+
 	// Godot-Noa: shapes of moving objects for the SDF far shadows (SDFProxyRegistry), read by the scene shader.
 	RID sdf_proxy_buffer;
 	void _update_sdf_proxy_buffer(const RenderDataRD *p_render_data, bool p_enabled);
@@ -396,7 +402,7 @@ protected:
 			uint32_t volumetric_fog_enabled;
 			float volumetric_fog_inv_length;
 			float volumetric_fog_detail_spread;
-			uint32_t volumetric_fog_pad;
+			uint32_t shadow_flags;
 
 			float depth_pyramid_from_view[16];
 			uint32_t depth_pyramid_valid;
@@ -530,6 +536,10 @@ protected:
 			bool use_depth_clamp = false;
 
 			uint32_t uniform_buffer_index;
+
+			// Static shadow cache: a copy to run before drawing (put the kept depth back) and one after (keep what was drawn).
+			ShadowCacheCopy cache_before;
+			ShadowCacheCopy cache_after;
 		};
 
 		LocalVector<ShadowPass> shadow_passes;
@@ -573,7 +583,92 @@ protected:
 	void _render_list_with_draw_list(RenderListParameters *p_params, RID p_framebuffer, BitField<RD::DrawFlags> p_draw_flags = RD::DRAW_DEFAULT_ALL, const Vector<Color> &p_clear_color_values = Vector<Color>(), float p_clear_depth_value = 0.0, uint32_t p_clear_stencil_value = 0, const Rect2 &p_region = Rect2());
 
 	void _fill_instance_data(RenderListType p_render_list, int *p_render_info = nullptr, uint32_t p_offset = 0, int32_t p_max_elements = -1, bool p_update_buffer = true);
+
+	enum {
+		FILL_INSTANCE_DATA_CHUNK = 1024, // Elements per chunk.
+		FILL_INSTANCE_DATA_PARALLEL_MIN = 10240, // Below this the worker pool and the cache lines that move between cores cost more than they save.
+	};
+
+	// What part 2 of _fill_instance_data needs to know about an element to join it with its neighbors.
+	struct FillInstanceDataRun {
+		enum {
+			CANT_REPEAT = 1,
+			MIRROR = 2,
+			LIGHTMAP_SPECULAR = 4,
+		};
+		uint64_t key1 = 0;
+		uint64_t key2 = 0;
+		uint32_t flags = 0;
+	};
+
+	struct FillInstanceDataTask {
+		RenderListType render_list = RENDER_LIST_OPAQUE;
+		uint32_t offset = 0;
+		uint32_t element_total = 0;
+		FillInstanceDataRun *runs = nullptr;
+		int *render_info = nullptr;
+		SafeFlag needs_serial;
+		// State of the join of equal neighbors.
+		uint32_t repeats = 0;
+		FillInstanceDataRun prev_run;
+		bool prev_can_repeat = false;
+	};
+
+	LocalVector<FillInstanceDataRun> fill_instance_runs;
+
+	void _fill_instance_data_join(FillInstanceDataTask &t, uint32_t i, const FillInstanceDataRun &run);
+	template <bool FUSED>
+	void _fill_instance_data_range(FillInstanceDataTask &t, uint32_t p_from, uint32_t p_to);
+	void _fill_instance_data_task(uint32_t p_chunk, FillInstanceDataTask *p_task);
 	void _fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_using_sdfgi = false, bool p_using_opaque_gi = false, bool p_using_motion_pass = false, bool p_append = false, bool p_alpha_only = false, bool p_overlay_only = false);
+
+	// Filling a render list is split into chunks of instances that run on the worker pool in big scenes.
+	// Each chunk collects its own lists and flags; the chunks are joined in order, so the result is the same
+	// as with one thread.
+	enum {
+		FILL_RENDER_LIST_CHUNK = 1024, // Instances per chunk.
+		FILL_RENDER_LIST_PARALLEL_MIN = 10240, // Below this many instances the worker pool and the cache lines that move between cores cost more than they save.
+	};
+
+	struct FillRenderListParams {
+		const RenderDataRD *render_data = nullptr;
+		RenderListType render_list = RENDER_LIST_OPAQUE;
+		PassMode pass_mode = PASS_MODE_COLOR;
+		bool using_sdfgi = false;
+		bool using_opaque_gi = false;
+		bool using_motion_pass = false;
+		bool alpha_only = false;
+		bool overlay_only = false;
+		Plane near_plane;
+		float z_max = 0.0;
+		// Lightmap captures take slots in list order, so only the single threaded path may use them.
+		uint32_t *lightmap_captures_used = nullptr;
+	};
+
+	struct FillRenderListChunk {
+		// The elements of a chunk that runs on the worker pool; they are joined in order afterwards.
+		LocalVector<GeometryInstanceSurfaceDataCache *> storage[RENDER_LIST_MAX];
+		bool used_sss = false;
+		bool used_screen_texture = false;
+		bool used_normal_texture = false;
+		bool used_depth_texture = false;
+		bool used_lightmap = false;
+		bool used_opaque_stencil = false;
+		bool needs_serial = false;
+		int visible_primitives = 0;
+		int shadow_primitives = 0;
+	};
+
+	struct FillRenderListTask {
+		FillRenderListParams params;
+		uint32_t instance_count = 0;
+		FillRenderListChunk *chunks = nullptr;
+	};
+
+	template <bool DIRECT>
+	void _fill_render_list_range(const FillRenderListParams &p_params, uint32_t p_from, uint32_t p_to, FillRenderListChunk &r_chunk);
+	void _fill_render_list_task(uint32_t p_chunk, FillRenderListTask *p_task);
+	void _fill_render_list_merge(const RenderDataRD *p_render_data, const FillRenderListChunk &p_chunk);
 
 	HashMap<Size2i, RID> sdfgi_framebuffer_size_cache;
 
@@ -952,7 +1047,8 @@ protected:
 
 	/* Render shadows */
 
-	void _render_shadow_pass(RID p_light, RID p_shadow_atlas, int p_pass, const PagedArray<RenderGeometryInstance *> &p_instances, float p_lod_distance_multiplier = 0, float p_screen_mesh_lod_threshold = 0.0, bool p_open_pass = true, bool p_close_pass = true, bool p_clear_region = true, RenderingServerTypes::RenderInfo *p_render_info = nullptr, const Size2i &p_viewport_size = Size2i(1, 1), const Transform3D &p_main_cam_transform = Transform3D());
+	virtual uint64_t _shadow_lod_signature(const PagedArray<RenderGeometryInstance *> &p_instances, float p_lod_distance_multiplier, float p_screen_mesh_lod_threshold, const Transform3D &p_main_cam_transform) override;
+	void _render_shadow_pass(RID p_light, RID p_shadow_atlas, int p_pass, const PagedArray<RenderGeometryInstance *> &p_instances, float p_lod_distance_multiplier = 0, float p_screen_mesh_lod_threshold = 0.0, bool p_open_pass = true, bool p_close_pass = true, bool p_clear_region = true, RenderingServerTypes::RenderInfo *p_render_info = nullptr, const Size2i &p_viewport_size = Size2i(1, 1), const Transform3D &p_main_cam_transform = Transform3D(), const RenderShadowData *p_shadow_data = nullptr);
 	void _render_shadow_begin();
 	void _render_shadow_append(RID p_framebuffer, const PagedArray<RenderGeometryInstance *> &p_instances, const Projection &p_projection, const Transform3D &p_transform, float p_zfar, float p_bias, float p_normal_bias, bool p_reverse_cull_face, bool p_use_dp, bool p_use_dp_flip, bool p_use_pancake, float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, const Rect2i &p_rect = Rect2i(), bool p_flip_y = false, bool p_clear_region = true, bool p_begin = true, bool p_end = true, RenderingServerTypes::RenderInfo *p_render_info = nullptr, const Size2i &p_viewport_size = Size2i(1, 1), const Transform3D &p_main_cam_transform = Transform3D());
 	void _render_shadow_process();

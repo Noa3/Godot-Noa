@@ -1,0 +1,10 @@
+; Engine configuration file.
+; Test and demo project of the Terrain Layers package. Only addons/terrain_layers/ is shipped.
+
+config_version=5
+
+[application]
+
+config/name="Terrain Layers"
+run/main_scene="res://addons/terrain_layers/demo/terrain_demo.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")

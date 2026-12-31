@@ -376,7 +376,7 @@ _FORCE_INLINE_ static uint32_t _indices_to_primitives(RSE::PrimitiveType p_primi
 	return (p_indices - subtractor[p_primitive]) / divisor[p_primitive];
 }
 
-RID RendererCanvasRenderRD::_create_base_uniform_set(RID p_to_render_target, bool p_backbuffer) {
+RID RendererCanvasRenderRD::_create_base_uniform_set(RID p_to_render_target, bool p_backbuffer, int p_screen_level) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
 
@@ -429,7 +429,10 @@ RID RendererCanvasRenderRD::_create_base_uniform_set(RID p_to_render_target, boo
 		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
 		u.binding = 6;
 		RID screen;
-		if (p_backbuffer) {
+		if (p_backbuffer && p_screen_level > 0) {
+			// A canvas group inside a canvas group is drawn into the back buffer of the group around it and reads its own back buffer.
+			screen = texture_storage->render_target_get_rd_backbuffer(p_to_render_target, p_screen_level);
+		} else if (p_backbuffer) {
 			screen = texture_storage->render_target_get_rd_texture(p_to_render_target);
 		} else {
 			screen = texture_storage->render_target_get_rd_backbuffer(p_to_render_target);
@@ -461,7 +464,9 @@ RID RendererCanvasRenderRD::_create_base_uniform_set(RID p_to_render_target, boo
 	material_storage->samplers_rd_get_default().append_uniforms(uniforms, SAMPLERS_BINDING_FIRST_INDEX);
 
 	RID uniform_set = RD::get_singleton()->uniform_set_create(uniforms, shader.default_version_rd_shader, BASE_UNIFORM_SET);
-	if (p_backbuffer) {
+	if (p_backbuffer && p_screen_level > 0) {
+		texture_storage->render_target_set_backbuffer_level_uniform_set(p_to_render_target, p_screen_level, uniform_set);
+	} else if (p_backbuffer) {
 		texture_storage->render_target_set_backbuffer_uniform_set(p_to_render_target, uniform_set);
 	} else {
 		texture_storage->render_target_set_framebuffer_uniform_set(p_to_render_target, uniform_set);
@@ -747,20 +752,21 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, Item *p
 	bool backbuffer_copy = false;
 	bool backbuffer_gen_mipmaps = false;
 
-	Item *canvas_group_owner = nullptr;
+	// The canvas groups that are open, the outermost first. A group at depth d draws its children into the back buffer of level d, and when it
+	// is closed it is drawn to the level below it (the render target for depth 0), seeing the back buffer of level d as its screen texture.
+	Item *group_stack[MAX_CANVAS_GROUP_DEPTH];
+	int group_depth = 0;
 	bool skip_item = false;
 
 	bool update_skeletons = false;
 	bool time_used = false;
-
-	bool backbuffer_cleared = false;
 
 	RenderTarget to_render_target;
 	to_render_target.render_target = p_to_render_target;
 	to_render_target.use_linear_colors = use_linear_colors;
 
 	while (ci) {
-		if (ci->copy_back_buffer && canvas_group_owner == nullptr) {
+		if (ci->copy_back_buffer && group_depth == 0) {
 			backbuffer_copy = true;
 
 			if (ci->copy_back_buffer->full) {
@@ -775,7 +781,7 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, Item *p
 		if (material.is_valid()) {
 			CanvasMaterialData *md = static_cast<CanvasMaterialData *>(material_storage->material_get_data(material, RendererRD::MaterialStorage::SHADER_TYPE_2D));
 			if (md && md->shader_data->is_valid()) {
-				if (md->shader_data->uses_screen_texture && canvas_group_owner == nullptr) {
+				if (md->shader_data->uses_screen_texture && group_depth == 0) {
 					if (!material_screen_texture_cached) {
 						backbuffer_copy = true;
 						back_buffer_rect = Rect2();
@@ -810,64 +816,78 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, Item *p
 			}
 		}
 
-		if (ci->canvas_group_owner != nullptr) {
-			if (canvas_group_owner == nullptr) {
-				// Canvas group begins here, render until before this item
-				if (update_skeletons) {
-					mesh_storage->update_mesh_instances();
-					update_skeletons = false;
-				}
-				_render_batch_items(to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, false, r_render_info);
-				item_count = 0;
+		// Groups that begin with this item (the outermost first).
+		Item *begin_group = ci->canvas_group_owner;
+		ci->canvas_group_owner = nullptr; //must be cleared
+		while (begin_group != nullptr) {
+			Item *group = begin_group;
+			begin_group = group->canvas_group_next_owner;
+			group->canvas_group_next_owner = nullptr; //must be cleared
 
-				if (ci->canvas_group_owner->canvas_group->mode != RSE::CANVAS_GROUP_MODE_TRANSPARENT) {
-					Rect2i group_rect = ci->canvas_group_owner->global_rect_cache;
-					texture_storage->render_target_copy_to_back_buffer(p_to_render_target, group_rect, false);
-					if (ci->canvas_group_owner->canvas_group->mode == RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
-						ci->canvas_group_owner->use_canvas_group = false;
-						items[item_count++] = ci->canvas_group_owner;
-					}
-				} else if (!backbuffer_cleared) {
-					// Only the group's own area is read back when the group is drawn, so only that area is cleared (not the whole screen).
-					// A margin covers the rounding of the rectangle to pixels.
-					Rect2i group_rect = Rect2(ci->canvas_group_owner->global_rect_cache).grow(2.0);
-					texture_storage->render_target_clear_back_buffer(p_to_render_target, group_rect, Color(0, 0, 0, 0));
-					backbuffer_cleared = true;
-				}
-
-				backbuffer_copy = false;
-				canvas_group_owner = ci->canvas_group_owner; //continue until owner found
+			if (group_depth >= MAX_CANVAS_GROUP_DEPTH) {
+				WARN_PRINT_ONCE(vformat("CanvasGroups inside CanvasGroups are supported to a depth of %d. Deeper groups are drawn as part of the group around them.", MAX_CANVAS_GROUP_DEPTH));
+				continue; // Not on the stack: its item is skipped below.
 			}
 
-			ci->canvas_group_owner = nullptr; //must be cleared
-		}
-
-		// A canvas group item is only a shape for its group's composite. Without an active group it has nothing to composite, and inside another
-		// group (a nested one) there is no second back buffer to composite it from: its children are drawn as part of the outer group and the
-		// shape is left out (drawn as an ordinary item it would be an opaque patch the size of the group's rectangle).
-		if (ci != canvas_group_owner && ci->canvas_group != nullptr && ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
-			skip_item = true;
-		}
-
-		if (ci == canvas_group_owner) {
+			// Canvas group begins here, render until before this item (into the group around it, if there is one).
 			if (update_skeletons) {
 				mesh_storage->update_mesh_instances();
 				update_skeletons = false;
 			}
+			_render_batch_items(to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, group_depth - 1, group_depth == 0 ? 0 : -1, r_render_info);
+			item_count = 0;
 
-			_render_batch_items(to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, true, r_render_info);
+			if (group->canvas_group->mode != RSE::CANVAS_GROUP_MODE_TRANSPARENT) {
+				Rect2i group_rect = group->global_rect_cache;
+				texture_storage->render_target_copy_to_back_buffer(p_to_render_target, group_rect, false, group_depth);
+				if (group->canvas_group->mode == RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+					group->use_canvas_group = false;
+					items[item_count++] = group;
+				}
+			} else {
+				// Only the group's own area is read back when the group is drawn, so only that area is cleared (not the whole screen).
+				// A margin covers the rounding of the rectangle to pixels.
+				Rect2i group_rect = Rect2(group->global_rect_cache).grow(2.0);
+				texture_storage->render_target_clear_back_buffer(p_to_render_target, group_rect, Color(0, 0, 0, 0), group_depth);
+			}
+
+			backbuffer_copy = false;
+			group_stack[group_depth++] = group; //continue until owner found
+		}
+
+		// A canvas group item is only a shape for its group's composite. Without an open group it has nothing to composite, and a group that is
+		// not on the stack (deeper than the limit) is drawn as part of the group around it: the shape is left out (drawn as an ordinary item it
+		// would be an opaque patch the size of the group's rectangle).
+		const bool closes_group = group_depth > 0 && ci == group_stack[group_depth - 1];
+		if (!closes_group && ci->canvas_group != nullptr && ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+			skip_item = true;
+		}
+
+		if (closes_group) {
+			if (update_skeletons) {
+				mesh_storage->update_mesh_instances();
+				update_skeletons = false;
+			}
+			const int level = group_depth - 1;
+			_render_batch_items(to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, level, -1, r_render_info);
 			item_count = 0;
 
 			if (ci->canvas_group->blur_mipmaps) {
-				texture_storage->render_target_gen_back_buffer_mipmaps(p_to_render_target, ci->global_rect_cache);
+				texture_storage->render_target_gen_back_buffer_mipmaps(p_to_render_target, ci->global_rect_cache, level);
 			}
 
-			canvas_group_owner = nullptr;
-			// Backbuffer is dirty now and needs to be re-cleared if another CanvasGroup needs it.
-			backbuffer_cleared = false;
+			group_depth--;
 
 			// Tell the renderer to paint this as a canvas group
 			ci->use_canvas_group = true;
+
+			if (group_depth > 0) {
+				// Inside another group: draw it into the back buffer of the group around it now, while the buffer it reads is not yet reused.
+				items[item_count++] = ci;
+				_render_batch_items(to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, group_depth - 1, level, r_render_info);
+				item_count = 0;
+				skip_item = true; // Already drawn.
+			}
 		} else {
 			ci->use_canvas_group = false;
 		}
@@ -879,7 +899,7 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, Item *p
 				update_skeletons = false;
 			}
 
-			_render_batch_items(to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, false, r_render_info);
+			_render_batch_items(to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, -1, 0, r_render_info);
 			item_count = 0;
 
 			texture_storage->render_target_copy_to_back_buffer(p_to_render_target, back_buffer_rect, backbuffer_gen_mipmaps);
@@ -909,7 +929,7 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, Item *p
 				update_skeletons = false;
 			}
 
-			_render_batch_items(to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, canvas_group_owner != nullptr, r_render_info);
+			_render_batch_items(to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, group_depth - 1, group_depth == 0 ? 0 : -1, r_render_info);
 			//then reset
 			item_count = 0;
 		}
@@ -2190,7 +2210,7 @@ uint32_t RendererCanvasRenderRD::get_pipeline_compilations(RSE::PipelineSource p
 	return shader.pipeline_compilations[p_source];
 }
 
-void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target, int p_item_count, const Transform2D &p_canvas_transform_inverse, Light *p_lights, bool &r_sdf_used, bool p_to_backbuffer, RenderingServerTypes::RenderInfo *r_render_info) {
+void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target, int p_item_count, const Transform2D &p_canvas_transform_inverse, Light *p_lights, bool &r_sdf_used, int p_to_level, int p_screen_level, RenderingServerTypes::RenderInfo *r_render_info) {
 	// Record batches
 	{
 		RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
@@ -2274,9 +2294,13 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 	bool clear = false;
 	Color clear_color;
 
-	if (p_to_backbuffer) {
-		framebuffer = texture_storage->render_target_get_rd_backbuffer_framebuffer(p_to_render_target.render_target);
-		fb_uniform_set = texture_storage->render_target_get_backbuffer_uniform_set(p_to_render_target.render_target);
+	if (p_to_level >= 0) {
+		framebuffer = texture_storage->render_target_get_rd_backbuffer_framebuffer(p_to_render_target.render_target, p_to_level);
+		if (p_screen_level > 0) {
+			fb_uniform_set = texture_storage->render_target_get_backbuffer_level_uniform_set(p_to_render_target.render_target, p_screen_level);
+		} else {
+			fb_uniform_set = texture_storage->render_target_get_backbuffer_uniform_set(p_to_render_target.render_target);
+		}
 	} else {
 		framebuffer = texture_storage->render_target_get_rd_framebuffer(p_to_render_target.render_target);
 		texture_storage->render_target_set_msaa_needs_resolve(p_to_render_target.render_target, false); // If MSAA is enabled, our framebuffer will be resolved!
@@ -2294,7 +2318,7 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 	}
 
 	if (fb_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(fb_uniform_set)) {
-		fb_uniform_set = _create_base_uniform_set(p_to_render_target.render_target, p_to_backbuffer);
+		fb_uniform_set = _create_base_uniform_set(p_to_render_target.render_target, p_to_level >= 0, p_screen_level);
 	}
 
 	RD::FramebufferFormatID fb_format = RD::get_singleton()->framebuffer_get_format(framebuffer);

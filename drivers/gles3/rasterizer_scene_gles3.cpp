@@ -2649,6 +2649,7 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 	bool draw_sky = false;
 	bool draw_sky_fog_only = false;
 	bool keep_color = false;
+	bool keep_clear_alpha = false;
 	bool draw_canvas = false;
 	bool draw_feed = false;
 	float sky_energy_multiplier = 1.0;
@@ -2673,6 +2674,8 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 			case RSE::ENV_BG_COLOR: {
 				if (bg_mode == RSE::ENV_BG_COLOR) {
 					clear_color = environment_get_bg_color(render_data.environment);
+					// Environment.background_use_alpha: the alpha of the colour reaches a transparent viewport.
+					keep_clear_alpha = render_data.transparent_bg && environment_get_bg_alpha(render_data.environment);
 				}
 
 				if (!render_data.transparent_bg && environment_get_fog_enabled(render_data.environment)) {
@@ -2882,7 +2885,7 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 		// a) We explicitly request not to (i.e. ENV_BG_KEEP).
 		// b) We are rendering to a non-intermediate framebuffer with ENV_BG_CANVAS (shared between 2D and 3D).
 		if (!keep_color && (!draw_canvas || (rt && fbo != rt->fbo))) {
-			clear_color.a = render_data.transparent_bg ? 0.0f : 1.0f;
+			clear_color.a = render_data.transparent_bg ? (keep_clear_alpha ? clear_color.a : 0.0f) : 1.0f;
 			glClearBufferfv(GL_COLOR, 0, clear_color.as_float4_buffer());
 		}
 		if ((keep_color || draw_canvas) && rt && fbo != rt->fbo) {

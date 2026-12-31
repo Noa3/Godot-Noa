@@ -194,7 +194,40 @@ namespace UnityEngine
 
     public class Camera : Behaviour
     {
-        public CameraClearFlags clearFlags { get; set; } = CameraClearFlags.Skybox;
+        // What the camera shows where it sees nothing. Drives Camera3D/Camera2D.background_mode and background_color of the node behind
+        // this camera. Depth only and Nothing cannot be drawn over another base camera here (one camera is current per view), so they
+        // leave the node as it is; the flag is still kept for scripts that read it.
+        CameraClearFlags? clearFlagsSet;
+        public CameraClearFlags clearFlags
+        {
+            get => clearFlagsSet ?? (Info.ContainsKey("clear_flags") ? (CameraClearFlags)Info["clear_flags"].AsInt32() : CameraClearFlags.Skybox);
+            set { clearFlagsSet = value; ApplyBackground(); }
+        }
+        Color? backgroundColorSet;
+        Color ImportedBackground()
+        {
+            if (!Info.ContainsKey("background")) return new Color(0.19f, 0.30f, 0.47f, 1f);
+            var b = Info["background"].AsColor();
+            return new Color(b.R, b.G, b.B, b.A);
+        }
+        void ApplyBackground()
+        {
+            if (gameObject == null || gameObject.node == null) return;
+            var flags = clearFlags;
+            var c = backgroundColorSet ?? ImportedBackground();
+            var gc = new Godot.Color(c.r, c.g, c.b, c.a);
+            if (cam != null)
+            {
+                cam.BackgroundColor = gc;
+                if (flags == CameraClearFlags.Skybox) cam.BackgroundMode = Godot.Camera3D.BackgroundModeEnum.Sky;
+                else if (flags == CameraClearFlags.SolidColor) cam.BackgroundMode = Godot.Camera3D.BackgroundModeEnum.Color;
+            }
+            else if (cam2 != null)
+            {
+                cam2.BackgroundColor = gc;
+                if (flags == CameraClearFlags.Skybox || flags == CameraClearFlags.SolidColor) cam2.BackgroundMode = Godot.Camera2D.BackgroundModeEnum.Color;
+            }
+        }
         public bool allowHDR { get; set; } = true;
         public bool allowMSAA { get; set; } = true;
         public bool allowDynamicResolution { get; set; }
@@ -223,8 +256,20 @@ namespace UnityEngine
         static Color clearColor = new Color(0.19f, 0.30f, 0.47f, 0f);
         public Color backgroundColor
         {
-            get { var c = Godot.RenderingServer.GetDefaultClearColor(); return new Color(c.R, c.G, c.B, c.A); }
-            set { clearColor = value; Godot.RenderingServer.SetDefaultClearColor(new Godot.Color(value.r, value.g, value.b, value.a)); }
+            get
+            {
+                if (backgroundColorSet.HasValue) return backgroundColorSet.Value;
+                if (cam != null) { var b = cam.BackgroundColor; return new Color(b.R, b.G, b.B, b.A); }
+                if (cam2 != null) { var b = cam2.BackgroundColor; return new Color(b.R, b.G, b.B, b.A); }
+                var c = Godot.RenderingServer.GetDefaultClearColor(); return new Color(c.R, c.G, c.B, c.A);
+            }
+            set
+            {
+                backgroundColorSet = value; clearColor = value;
+                // A camera node of its own: the colour belongs to this camera. A detached one has no view, so the project's clear colour is what scripts always changed.
+                if (cam != null || cam2 != null) ApplyBackground();
+                else Godot.RenderingServer.SetDefaultClearColor(new Godot.Color(value.r, value.g, value.b, value.a));
+            }
         }
         public static Camera current => main;
         public int pixelWidth => is2D ? (int)ViewSize.X : (int)(UnityRuntime.Tree?.Root.Size.X ?? 0);
@@ -287,7 +332,32 @@ namespace UnityEngine
                 return go.GetComponent<Camera>();
             }
         }
-        public RenderTexture targetTexture { get; set; }
+        RenderTexture target;
+        Godot.SubViewport targetView;
+        // Drawing into a texture: the camera node stays where it is but is no longer the view of the window; a copy of it inside a SubViewport (that
+        // follows it) draws the picture that RawImages and materials showing the texture receive.
+        public RenderTexture targetTexture
+        {
+            get => target;
+            set
+            {
+                if (value == target) return;
+                target = value;
+                if (cam == null) return;
+                if (targetView != null && Godot.GodotObject.IsInstanceValid(targetView)) { targetView.QueueFree(); targetView = null; cam.Current = true; }
+                if (value == null) return;
+                targetView = new Godot.SubViewport { Name = "RenderTexture", Size = new Godot.Vector2I(System.Math.Max(1, value.width), System.Math.Max(1, value.height)), TransparentBg = true, RenderTargetUpdateMode = Godot.SubViewport.UpdateMode.Always };
+                var inner = (Godot.Camera3D)cam.Duplicate();
+                inner.Name = "Camera";
+                targetView.AddChild(inner);
+                cam.AddChild(targetView);
+                inner.Current = true;
+                var link = new Godot.RemoteTransform3D { Name = "CameraLink", RemotePath = new Godot.NodePath("../RenderTexture/Camera") };
+                cam.AddChild(link);
+                cam.Current = false;
+                value.Attach(targetView);
+            }
+        }
         public Rect rect { get; set; } = new Rect(0, 0, 1, 1);
         public float depth { get => gameObject.node.GetMeta("unity_depth", 0f).AsSingle(); set => gameObject.node.SetMeta("unity_depth", value); }
         int detachedMask = int.MinValue;

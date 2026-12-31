@@ -121,6 +121,7 @@ private:
 	TextureRect *destination_status_rect = nullptr;
 
 	OptionButton *vcs_metadata_selection = nullptr;
+	CheckBox *agent_guide_check_box = nullptr;
 
 	CheckBox *edit_check_box = nullptr;
 

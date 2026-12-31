@@ -102,6 +102,12 @@
 		<member name="anchor_mode" type="int" setter="set_anchor_mode" getter="get_anchor_mode" enum="Camera2D.AnchorMode" default="1">
 			The Camera2D's anchor point.
 		</member>
+		<member name="background_color" type="Color" setter="set_background_color" getter="get_background_color" default="Color(0.19, 0.3, 0.47, 1)">
+			The colour the view is cleared with where nothing is drawn, used when [member background_mode] is [constant BACKGROUND_COLOR] or [constant BACKGROUND_SKY]. Alpha is kept, so a [Viewport] with [member Viewport.transparent_bg] receives the colour with its transparency.
+		</member>
+		<member name="background_mode" type="int" setter="set_background_mode" getter="get_background_mode" enum="Camera2D.BackgroundMode" default="0">
+			What the view shows where nothing is drawn, while this camera is the current camera of its [Viewport]. When the camera stops being current or leaves the tree, the viewport is cleared as before. This is the counterpart of Unity's camera [i]Clear Flags[/i] / [i]Background Type[/i].
+		</member>
 		<member name="custom_viewport" type="Node" setter="set_custom_viewport" getter="get_custom_viewport">
 			The custom [Viewport] node attached to the [Camera2D]. If [code]null[/code] or not a [Viewport], uses the default viewport instead.
 		</member>
@@ -203,6 +209,18 @@
 		</constant>
 		<constant name="CAMERA2D_PROCESS_IDLE" value="1" enum="Camera2DProcessCallback">
 			The camera updates during process frames (see [constant Node.NOTIFICATION_INTERNAL_PROCESS]).
+		</constant>
+		<constant name="BACKGROUND_INHERIT" value="0" enum="BackgroundMode">
+			The view is cleared as the project and the viewport say (the project's default clear colour, or transparent for a [member Viewport.transparent_bg] viewport, or the [member SubViewport.render_target_clear_mode]). This is the behaviour before this option existed.
+		</constant>
+		<constant name="BACKGROUND_SKY" value="1" enum="BackgroundMode">
+			Same as [constant BACKGROUND_COLOR]: 2D has no sky.
+		</constant>
+		<constant name="BACKGROUND_COLOR" value="2" enum="BackgroundMode">
+			The view is cleared with [member background_color], alpha included.
+		</constant>
+		<constant name="BACKGROUND_KEEP" value="3" enum="BackgroundMode">
+			The view is not cleared: what it held at the end of the last frame stays (Unity's [i]Don't Clear[/i]). Anything drawn leaves a trail, use it only when the camera draws every pixel or for effects that want the trail.
 		</constant>
 	</constants>
 </class>

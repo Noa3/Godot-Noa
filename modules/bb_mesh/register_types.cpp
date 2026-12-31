@@ -32,6 +32,7 @@
 
 #include "bb_mesh_budget.h"
 #include "bb_mesh_data.h"
+#include "bb_mesh_gpu.h"
 #include "bb_mesh_instance.h"
 
 #include "core/config/project_settings.h"
@@ -44,6 +45,9 @@ void initialize_bb_mesh_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(BBMeshData);
 	GDREGISTER_CLASS(BBMeshInstance);
 	BBMeshBudget::create();
+#ifdef RD_ENABLED
+	GDREGISTER_CLASS(BBMeshGPU);
+#endif
 
 	// Project settings. Users can turn BBMesh off here.
 	GLOBAL_DEF("rendering/bb_mesh/enabled", true);

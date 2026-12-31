@@ -33,15 +33,21 @@
 #include "shader_warmup.h"
 
 #include "core/config/engine.h"
+#include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/center_container.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/label.h"
 #include "scene/gui/progress_bar.h"
+#include "scene/main/canvas_layer.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
+#include "servers/rendering/renderer_geometry_instance.h"
+#include "servers/rendering/rendering_server.h"
 
 void ShaderWarmupScreen::set_title(const String &p_title) {
 	title = p_title;
@@ -60,6 +66,11 @@ void ShaderWarmupScreen::_on_finished(bool p_skipped) {
 	if (next_scene.is_empty() || !get_tree()) {
 		return;
 	}
+	if (hold_timeout > 0.0f && RenderShaderCompile::is_async_possible()) {
+		// Moving the screen out of its parent is done between frames, not from inside the warm-up's own update.
+		callable_mp(this, &ShaderWarmupScreen::_switch_scene).call_deferred();
+		return;
+	}
 	// The next scene was read ahead with the rest, so this usually does not wait.
 	Ref<PackedScene> scene;
 	if (warmup) {
@@ -69,6 +80,94 @@ void ShaderWarmupScreen::_on_finished(bool p_skipped) {
 		get_tree()->change_scene_to_packed(scene);
 	} else {
 		get_tree()->change_scene_to_file(next_scene);
+	}
+}
+
+// Shaders of the new scene's objects need pipelines for one or two frames, so the first picture of the level would show
+// placeholders (asynchronous shader compilation). Opening the scene and keeping this screen on top until they are gone
+// hides that. The level itself already runs underneath: its scripts, physics and animations see nothing unusual.
+static constexpr uint64_t HOLD_MIN_FRAMES = 2; // Objects become pending in the first drawn frame of the new scene.
+
+void ShaderWarmupScreen::_set_urgent(bool p_urgent) {
+	if (p_urgent == urgent_held) {
+		return;
+	}
+	urgent_held = p_urgent;
+	// The player waits for this, so shaders compile with full priority even in the asynchronous shader modes.
+	if (p_urgent) {
+		RenderShaderCompile::urgent_requests.increment();
+	} else {
+		RenderShaderCompile::urgent_requests.decrement();
+	}
+}
+
+void ShaderWarmupScreen::_begin_hold() {
+	SceneTree *tree = get_tree();
+	Window *root = tree->get_root();
+	Node *old_parent = get_parent();
+
+	CanvasLayer *layer = memnew(CanvasLayer);
+	layer->set_name("ShaderWarmupHold");
+	layer->set_layer(128);
+	layer->set_process_mode(PROCESS_MODE_ALWAYS);
+
+	if (old_parent) {
+		old_parent->remove_child(this);
+	}
+	if (tree->get_current_scene() == this) {
+		// The screen must not be freed with the old scene.
+		tree->set_current_scene(nullptr);
+	}
+	set_process_mode(PROCESS_MODE_ALWAYS);
+	layer->add_child(this);
+	root->add_child(layer);
+
+	holding = true;
+	hold_start_msec = OS::get_singleton()->get_ticks_msec();
+	hold_start_frame = Engine::get_singleton()->get_frames_drawn();
+	_set_urgent(true);
+	if (status_label) {
+		status_label->set_text(RTR("Preparing materials..."));
+	}
+	set_process(true);
+}
+
+void ShaderWarmupScreen::_end_hold() {
+	holding = false;
+	set_process(false);
+	_set_urgent(false);
+	Node *layer = get_parent();
+	if (layer && layer->get_name() == StringName("ShaderWarmupHold")) {
+		layer->queue_free();
+	} else {
+		queue_free();
+	}
+}
+
+void ShaderWarmupScreen::_switch_scene() {
+	SceneTree *tree = get_tree();
+	if (!tree || !is_inside_tree()) {
+		return;
+	}
+	// The next scene was read ahead with the rest, so this usually does not wait.
+	Ref<PackedScene> scene;
+	if (warmup) {
+		scene = warmup->get_loaded(next_scene);
+	}
+	if (scene.is_null()) {
+		scene = ResourceLoader::load_scene(next_scene);
+	}
+	if (scene.is_null()) {
+		// Cannot be opened: no hold, the error comes from the loader like without it.
+		tree->change_scene_to_file(next_scene);
+		return;
+	}
+	_begin_hold();
+	if (tree->change_scene_to_packed(scene) != OK) {
+		// Nothing to wait for, but also nothing else to show: stay like a screen without hold does.
+		holding = false;
+		set_process(false);
+		_set_urgent(false);
 	}
 }
 
@@ -121,6 +220,22 @@ void ShaderWarmupScreen::_notification(int p_what) {
 			add_child(warmup);
 			warmup->start();
 		} break;
+		case NOTIFICATION_PROCESS: {
+			if (!holding) {
+				return;
+			}
+			// Only drawn frames advance the shaders, so a window that is not drawn (minimized, covered) is covered by the time limit.
+			// There is no frame limit: at a high frame rate any number of frames passes in a fraction of the time limit.
+			const uint64_t frames = Engine::get_singleton()->get_frames_drawn() - hold_start_frame;
+			const uint64_t elapsed = OS::get_singleton()->get_ticks_msec() - hold_start_msec;
+			const bool ready = frames >= HOLD_MIN_FRAMES && RenderingServer::get_singleton()->get_pending_shader_compilations() == 0;
+			if (ready || elapsed >= (uint64_t)(hold_timeout * 1000.0f)) {
+				_end_hold();
+			}
+		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			_set_urgent(false);
+		} break;
 	}
 }
 
@@ -134,11 +249,14 @@ void ShaderWarmupScreen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_title", "title"), &ShaderWarmupScreen::set_title);
 	ClassDB::bind_method(D_METHOD("get_title"), &ShaderWarmupScreen::get_title);
 	ClassDB::bind_method(D_METHOD("get_warmup"), &ShaderWarmupScreen::get_warmup);
+	ClassDB::bind_method(D_METHOD("set_hold_timeout", "seconds"), &ShaderWarmupScreen::set_hold_timeout);
+	ClassDB::bind_method(D_METHOD("get_hold_timeout"), &ShaderWarmupScreen::get_hold_timeout);
 
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "warm_up_paths", PROPERTY_HINT_TYPE_STRING, itos(Variant::STRING) + "/" + itos(PROPERTY_HINT_FILE) + ":*.tscn,*.scn,*.tres,*.res,*.material,*.mesh"), "set_warm_up_paths", "get_warm_up_paths");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "preload_paths", PROPERTY_HINT_TYPE_STRING, itos(Variant::STRING) + "/" + itos(PROPERTY_HINT_FILE) + ":"), "set_preload_paths", "get_preload_paths");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "next_scene", PROPERTY_HINT_FILE, "*.tscn,*.scn"), "set_next_scene", "get_next_scene");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "title"), "set_title", "get_title");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "hold_timeout", PROPERTY_HINT_RANGE, "0,30,0.1,or_greater,suffix:s"), "set_hold_timeout", "get_hold_timeout");
 }
 
 ShaderWarmupScreen::ShaderWarmupScreen() {

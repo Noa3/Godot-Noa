@@ -135,10 +135,11 @@ def main():
         run([editor, "--headless", "--path", project, "--import"], env=env)
         before = tree_hash(project)
 
-        def export(name, enabled, limit_scale=1.0):
+        def export(name, enabled, limit_scale=1.0, platform="Linux", mobile_format=0):
             (project / "export_presets.cfg").write_text(
-                '[preset.0]\n\nname="Pack"\nplatform="Linux"\nrunnable=false\nexport_filter="all_resources"\n'
+                f'[preset.0]\n\nname="Pack"\nplatform="{platform}"\nrunnable=false\nexport_filter="all_resources"\n'
                 'include_filter=""\nexclude_filter=""\nexport_path=""\nscript_export_mode=0\n\n[preset.0.options]\n\n'
+                f"godot_noa/vram_compress_mobile_format={mobile_format}\n"
                 f'godot_noa/vram_compress={"true" if enabled else "false"}\n'
                 f"godot_noa/vram_compress_colour_limit={8.0 * limit_scale}\n"
                 f"godot_noa/vram_compress_normal_limit={8.0 * limit_scale}\n"
@@ -160,8 +161,12 @@ def main():
         off, _, r_off = export("off", False)
         on, report, r_on = export("on", True)
         tight, report_tight, r_tight = export("tight", True, 0.01)
+        astc, report_astc, r_astc = export("astc", True, platform="Android", mobile_format=0)
+        etc2, report_etc2, r_etc2 = export("etc2", True, platform="Android", mobile_format=1)
         print(report)
         print(report_tight)
+        print(report_astc)
+        print(report_etc2)
 
         names = ["colour.png", "noisy.png", "odd.png", "normal.png", "rough.png", "excluded.png", "node_use.png", "sky.hdr"]
         for label, got, r in (("off", off, r_off), ("on", on, r_on), ("tight", tight, r_tight)):
@@ -181,6 +186,18 @@ def main():
         check("node_use.png" in report and "not known" in report, "report does not list the texture used by a node:\n" + report)
         check("odd.png" in report, "report does not list the odd sized picture:\n" + report)
         check("colour.png" in report_tight and "error above the limit" in report_tight, "tight report does not list the held back picture:\n" + report_tight)
+        # Phones: ASTC 4x4 or ETC2 instead of BC; HDR has no phone format here and stays as it is.
+        for label, got, fmt_range, rep in (("ASTC", astc, "ASTC 4x4", report_astc), ("ETC2", etc2, "ETC2", report_etc2)):
+            if len(got) == len(names):
+                for n in ("colour.png", "normal.png", "rough.png"):
+                    check(got[n]["compressed"] == "true", f"{label}: {n} should be VRAM compressed: {got[n]}")
+                for n in ("noisy.png", "odd.png", "excluded.png", "node_use.png", "sky.hdr"):
+                    check(got[n]["compressed"] == "false", f"{label}: {n} must stay lossless: {got[n]}")
+            else:
+                check(False, f"{label}: not every texture could be read")
+            check(fmt_range in rep, f"{label}: report does not name the format:\n{rep}")
+        if len(astc) == len(names) and len(etc2) == len(names):
+            check(astc["colour.png"]["format"] != etc2["colour.png"]["format"], "ASTC and ETC2 give the same image format")
         check(tree_hash(project) == before, "project files changed during the export")
 
     if failures:

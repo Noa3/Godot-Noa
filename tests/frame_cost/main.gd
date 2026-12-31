@@ -321,7 +321,7 @@ func _finish() -> void:
 	var c := _stat(cpu)
 	var w := _stat(wall.slice(int(cfg["warmup"])))
 	# Some drivers (for example RADV on an integrated GPU) report no GPU timestamps: every sample is 0.
-	var gpu_ok := g.max > 0.0
+	var gpu_ok: bool = g.max > 0.0
 	var gpu_text := "gpu avg=%.3f p95=%.3f max=%.3f" % [g.avg, g.p95, g.max] if gpu_ok else "gpu unavailable (GPU timestamps unavailable)"
 	print("FRAMECOST scene=%s motion=%s upscale=%s off=%s frames=%d | %s | cpu avg=%.3f p95=%.3f | wall avg=%.3f p95=%.3f max=%.3f" % [
 		cfg["scene"], cfg["motion"], cfg["upscale"], cfg["off"], gpu.size(),

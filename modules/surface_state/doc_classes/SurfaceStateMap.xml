@@ -6,7 +6,7 @@
 	<description>
 		The node keeps two windows of cells around its [member target]: a coarse one (default 1024 x 1024 cells of 4 cm) and a fine one (default 512 x 512 cells of 1 cm) for the details of boots and tyres. Events change the cells ([method stamp], [method stamp_line], [method wet], rain); materials, terrain, weather and decals read them. Where the renderer has compute shaders (Forward+, Mobile) the events run on the GPU, elsewhere the same operations run on the CPU in smaller windows.
 		Materials read the map with the shader include from [method save_shader_include]. Without a [SurfaceStateMap] in the scene the include changes nothing, and nothing else in the engine depends on the node.
-		Every cell holds: displacement in metres (negative = pressed in), moisture, standing water in metres, snow in metres, compaction, mud, plant stand (1 = upright) and the age of the last print in seconds. The displacement is stored as 16 bit floats, which resolves well below a millimetre for prints up to a few centimetres deep.
+		Every cell holds: displacement in metres (negative = pressed in), moisture, standing water in metres, snow in metres, compaction, mud, plant stand (1 = upright) and the direction plants lie in (radians in the x-z plane, 0 = +x: the direction of the movement that flattened them). The displacement is stored as 16 bit floats, which resolves well below a millimetre for prints up to a few centimetres deep.
 		All events are plain values. With [member record_events] on, [method get_recorded_events] returns them in order; [method apply_event] plays them back, so a game can send them over the network or replay them.
 	</description>
 	<tutorials>
@@ -30,6 +30,12 @@
 			<return type="void" />
 			<description>
 				Forgets the recorded events.
+			</description>
+		</method>
+		<method name="compact_recorded_events">
+			<return type="void" />
+			<description>
+				Shortens the recorded events now (it also happens by itself when the list is a quarter over [member max_events]). Prints, lines and wet spots older than [member event_lifetime] seconds are dropped, because the ground has filled them, dried, or the plants stood up by then. The time that passed and the last [member rain], [member snowfall] and [member temperature] before them stay, as one [code]advance[/code] and one event per setting. Over [member max_events] the oldest prints, lines and wet spots go first. Neighbouring [code]advance[/code] events (one per frame) are merged all the time while recording, so a long session does not grow the list by frames.
 			</description>
 		</method>
 		<method name="flush">
@@ -82,13 +88,26 @@
 			<param index="0" name="level" type="int" />
 			<param index="1" name="layer" type="int" />
 			<description>
-				Reads a level back as an [Image] of float RGBA (slow, meant for tests and tools). Layer 0 is displacement, moisture, water, snow; layer 1 is compaction, mud, plant stand, age. The image is indexed by cell number modulo the window size.
+				Reads a level back as an [Image] of float RGBA (slow, meant for tests and tools). Layer 0 is displacement, moisture (0 to 1 wet surface, 1 to 2 soil soaking full), water, snow; layer 1 is compaction, mud, plant stand, lean direction. The image is indexed by cell number modulo the window size.
 			</description>
 		</method>
 		<method name="is_ready" qualifiers="const">
 			<return type="bool" />
 			<description>
 				[code]true[/code] when the device is set up and the window has been placed.
+			</description>
+		</method>
+		<method name="request_state_bytes">
+			<return type="void" />
+			<description>
+				Starts saving the state of the map into bytes (for the save system). Nothing waits: on the GPU the textures are read back by the device a frame or two later and packed (zstd) on a worker thread, and then [signal state_bytes_ready] is emitted with the bytes (empty if reading failed). The CPU backend only copies its arrays and packs them on a worker thread too. Only the two windows around the target are in the bytes; for a world that must remember more, save the recorded events instead ([method get_recorded_events]) and replay them with [method apply_event]. Replaying an old [code]advance[/code] is done in steps of half a second, so a long replay costs one step per half second of game time.
+			</description>
+		</method>
+		<method name="restore_state_bytes">
+			<return type="int" enum="Error" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<description>
+				Puts a state saved with [method request_state_bytes] back: both windows, their position, [member rain], [member snowfall], [member temperature] and the time. The map must be ready ([method is_ready]) and have the same window sizes as when it was saved. It unpacks on the calling thread (a few tens of milliseconds), so call it while loading. Returns [constant OK], or an error code if the bytes are not a saved state, are damaged, or do not fit this map.
 			</description>
 		</method>
 		<method name="save_shader_include" qualifiers="static">
@@ -108,7 +127,7 @@
 			<param index="5" name="pattern" type="int" enum="SurfaceStateMap.Pattern" default="0" />
 			<param index="6" name="options" type="Dictionary" default="{}" />
 			<description>
-				Presses a shape into the ground. [param yaw] turns the length axis in the x-z plane (0 = along +x). Options: [code]compaction[/code] (0.6), [code]mud[/code] (0, forms where the ground was wet), [code]flatten[/code] (0, plants lie down), [code]moisture[/code] (0), [code]lip[/code] (0.25, ridge pushed up around the print), [code]softness[/code] (0.12, edge), [code]tread_period[/code] (0.02 m), [code]tread_depth[/code] (0, share of the depth the tread bars are shallower by), [code]tread_phase[/code] (0, metres). Tread finer than two cells of a level is left out of that level.
+				Presses a shape into the ground. [param yaw] turns the length axis in the x-z plane (0 = along +x). Options: [code]compaction[/code] (0.6), [code]mud[/code] (0, forms where the ground was wet), [code]flatten[/code] (0, plants lie down), [code]moisture[/code] (0), [code]lip[/code] (0.25, ridge pushed up around the print), [code]softness[/code] (0.12, edge), [code]roughness[/code] (0.5 for [constant PATTERN_BOOT] and for lines, 0 otherwise: crumbling edge, rim and depth that vary along the print), [code]tread_period[/code] (0.02 m), [code]tread_depth[/code] (0, share of the depth the tread bars are shallower by), [code]tread_phase[/code] (0, metres). Tread finer than two cells of a level is left out of that level.
 			</description>
 		</method>
 		<method name="stamp_line">
@@ -119,7 +138,7 @@
 			<param index="3" name="depth" type="float" />
 			<param index="4" name="options" type="Dictionary" default="{}" />
 			<description>
-				Presses a track (a tyre) along a line, as a chain of overlapping rectangles. The tread phase follows the distance travelled so the pattern is continuous.
+				Presses a track (a tyre) along a line, as a chain of overlapping rectangles. The tread phase follows the distance travelled so the pattern is continuous. The track fades in and out over [code]fade[/code] metres (default: 0.4 of its length, at most 0.3 m, so many short lines make no beads; 0 turns it off). Options as for [method stamp]; [code]roughness[/code] is 0.5 here.
 			</description>
 		</method>
 		<method name="wet">
@@ -148,8 +167,14 @@
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
 			When off, nothing is kept and the global shader parameters are cleared.
 		</member>
-		<member name="evaporation" type="float" setter="set_evaporation" getter="get_evaporation" default="0.0002">
+		<member name="event_lifetime" type="float" setter="set_event_lifetime" getter="get_event_lifetime" default="1800.0">
+			How long in seconds a recorded print, line or wet spot is kept when events are compacted. [code]0[/code] keeps them until [member max_events] is reached.
+		</member>
+		<member name="evaporation" type="float" setter="set_evaporation" getter="get_evaporation" default="0.00004">
 			Standing water lost per second, in metres.
+		</member>
+		<member name="infiltration" type="float" setter="set_infiltration" getter="get_infiltration" default="0.0004">
+			Metres of water per second that dry soil takes in. Standing water soaks the soil full (about 2 cm of water) and a full soil takes in nothing, so puddles on soaked ground stay; trodden ground (compaction) lets less through, so prints keep their water longest. One value for the whole map (sand takes in much more than clay); a terrain hook can change it per ground layer later.
 		</member>
 		<member name="fine_cell" type="float" setter="set_fine_cell" getter="get_fine_cell" default="0.01">
 			Size of a cell of the fine window in metres.
@@ -159,6 +184,12 @@
 		</member>
 		<member name="flow" type="float" setter="set_flow" getter="get_flow" default="0.2">
 			Share of a height difference that standing water moves per step.
+		</member>
+		<member name="max_events" type="int" setter="set_max_events" getter="get_max_events" default="20000">
+			The most events the recorded list keeps (see [method compact_recorded_events]). [code]0[/code] means no limit.
+		</member>
+		<member name="melt_rate" type="float" setter="set_melt_rate" getter="get_melt_rate" default="3e-06">
+			Metres of snow depth that melt per second and per degree above zero ([member temperature]). Trodden snow melts 40 % slower. Melted snow becomes a quarter of its depth in water, which wets the ground and fills hollows.
 		</member>
 		<member name="prefer_gpu" type="bool" setter="set_prefer_gpu" getter="get_prefer_gpu" default="true">
 			Use compute shaders when the renderer has them.
@@ -178,13 +209,30 @@
 		<member name="regrow" type="float" setter="set_regrow" getter="get_regrow" default="0.02">
 			How fast trampled plants stand up, per second.
 		</member>
+		<member name="snow_rate" type="float" setter="set_snow_rate" getter="get_snow_rate" default="5e-05">
+			Metres of snow depth that fall per second at [member snowfall] [code]1.0[/code] (the default is 18 cm per hour).
+		</member>
+		<member name="snowfall" type="float" setter="set_snowfall" getter="get_snowfall" default="0.0">
+			How hard it snows, from [code]0.0[/code] to [code]1.0[/code]. Snow settles on ground that is not under water and where [member temperature] is below [code]2[/code] degrees (fading out from [code]0[/code]); trodden snow takes 30 % less. New snow also softens prints in it (30 % of their depth per centimetre). Set by [member SurfaceWeather.snowfall] when that node is used.
+		</member>
 		<member name="step_rate" type="float" setter="set_step_rate" getter="get_step_rate" default="4.0">
 			Time steps per second.
+		</member>
+		<member name="temperature" type="float" setter="set_temperature" getter="get_temperature" default="0.0">
+			Air temperature in degrees Celsius. Above [code]0[/code] the snow in the map melts ([member melt_rate]); below [code]2[/code] snow can settle ([member snowfall]).
 		</member>
 		<member name="target" type="NodePath" setter="set_target" getter="get_target" default="NodePath(&quot;..&quot;)">
 			The [Node3D] the windows follow (usually the player or the camera). The windows move in steps of 16 cells.
 		</member>
 	</members>
+	<signals>
+		<signal name="state_bytes_ready">
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<description>
+				Emitted when [method request_state_bytes] has the bytes, or with an empty array if reading the textures failed.
+			</description>
+		</signal>
+	</signals>
 	<constants>
 		<constant name="PATTERN_ELLIPSE" value="0" enum="Pattern">
 			An ellipse (a paw, a stick pushed in).

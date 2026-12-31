@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NodePool" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Reuses nodes of one scene instead of freeing and instantiating them again.
+	</brief_description>
+	<description>
+		A [NodePool] keeps finished nodes (bullets, hit effects, enemies, list entries) so [method acquire] can hand them out again. Nothing is freed while the game runs, so there are no frame spikes from freeing and no garbage for the C# garbage collector.
+		If the node (or its script) has a method [code]_pool_acquire()[/code], it is called by [method acquire] after the node was added to its parent. Put the start state there: position, health, particles, timers. If it has [code]_pool_release()[/code], it is called by [method release] before the node leaves the tree. Use it to stop sounds, particles and tweens.
+		[codeblock]
+		var pool := NodePool.new()
+		pool.scene = preload("res://bullet.tscn")
+		pool.prewarm(50)
+
+		func shoot():
+		    var bullet = pool.acquire(self)
+		    bullet.global_position = muzzle.global_position
+
+		# In bullet.gd:
+		func hit():
+		    pool.release(self) # or emit a signal the shooter listens to
+		[/codeblock]
+		Idle nodes are not part of the scene tree. The pool frees them when it is freed itself, or when [method clear] is called. Can only be used from the main thread.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="acquire">
+			<return type="Node" />
+			<param index="0" name="parent" type="Node" default="null" />
+			<description>
+				Returns an idle node, or a new instance of [member scene] if there is none. If [param parent] is given, the node is added as its child. Then [code]_pool_acquire()[/code] is called on the node if it exists.
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Frees all idle nodes. Big ones are taken apart over several frames, see [method SceneTree.free_gradually].
+			</description>
+		</method>
+		<method name="get_created_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many nodes this pool has instantiated so far.
+			</description>
+		</method>
+		<method name="get_idle_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many nodes wait in the pool.
+			</description>
+		</method>
+		<method name="get_reused_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how often [method acquire] could reuse an idle node.
+			</description>
+		</method>
+		<method name="prewarm">
+			<return type="void" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Instantiates nodes until [param count] (at most [member max_idle]) are idle. Call it while a loading screen is shown.
+			</description>
+		</method>
+		<method name="release">
+			<return type="void" />
+			<param index="0" name="node" type="Node" />
+			<description>
+				Gives [param node] back. [code]_pool_release()[/code] is called on it if it exists, then it is removed from its parent. If [member max_idle] nodes are already waiting, the node is freed instead.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="max_idle" type="int" setter="set_max_idle" getter="get_max_idle" default="64">
+			How many nodes the pool keeps. Nodes released beyond this are freed.
+		</member>
+		<member name="scene" type="PackedScene" setter="set_scene" getter="get_scene">
+			The scene the pool instantiates. Setting another scene frees the idle nodes of the old one.
+		</member>
+	</members>
+</class>

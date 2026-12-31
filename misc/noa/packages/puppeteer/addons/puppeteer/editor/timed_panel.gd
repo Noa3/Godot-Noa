@@ -84,11 +84,13 @@ func _spin(min_v: float, max_v: float, step: float, suffix := "") -> SpinBox:
 	return s
 
 
-func _list(min_height := 80) -> ItemList:
+func _list(min_height := 80, parent: Control = null, fit_content := false) -> ItemList:
 	var l := ItemList.new()
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.custom_minimum_size = Vector2(0, min_height)
-	add_child(l)
+	if fit_content:
+		l.auto_height = true # as high as its items: the page has one scroll area, not one per list
+	(parent if parent != null else self).add_child(l)
 	return l
 
 

@@ -41,6 +41,11 @@ Tested with a PSD the test writes itself (`tests/run_psd.gd`); the file dialogs 
 
 ## Studio (stage 2b, part 1)
 
+Navigation (0.18.0): `editor/step_nav.gd` (`PuppeteerStepNav`) is the side panel's navigation: four steps (Layers, Rig, Motion, Test) with sections, and Notes and AI helper
+as side buttons; the pages stay in a `TabContainer` with its tab bar hidden. The start screen, the folded rig groups (nodes with a `preset` key) and the Advanced switch
+are in `studio.gd` (the layer list shows in the Layers and Rig steps, the motion panel's `timeline_box` is moved below the figure, the Test step switches on
+`PuppeteerFigure.preview_life` so blink, breath, calm idle, mouse look and a `PuppeteerSpeaker` sample run inside the editor); `tests/run_studio_ux.gd` checks them and `tests/shot_studio_ux.gd` takes pictures of every page.
+
 `editor/figure_document.gd` (`PuppeteerDocument`) holds the open figure, its pictures and the undo history; every edit is one
 `apply()` call (one undoable step, drags merge by key) and nothing in it knows about windows, so scripts or the editor's MCP
 server can call the same functions. `editor/studio.gd` is the main-screen tab (tree, sliders, toolbar, PSD watcher),
@@ -92,16 +97,18 @@ description and auto-rig values are the starting points for own presets later; c
 
 `editor/deformer_tools.gd` (`PuppeteerDeformers`) puts layers under a new lattice (`warp`), `curve` or group (`part`) and takes them out
 again; the new node takes the layers' place, so nothing changes until key shapes move it. `PuppeteerDocument.add_lattice()`,
-`add_curve()`, `add_group()`, `remove_deformer()` make each one undoable step; the Studio's **Rig** menu calls them for the selected
+`add_curve()`, `add_group()`, `remove_deformer()` make each one undoable step; `add_fan()` (0.25.0, `PuppeteerDeformers.add_fan`) fans layers out about a pivot on a slider (a wing: one group per feather, each turning a bit more than the one before; the pivot in figure units or in pixels of the source picture), also `puppet_cli call <figure> add_fan ...`, and `puppet_cli render --same-frame` draws all pose tiles in one frame so a wing that opens does not look like a head that moves; the Studio's **Rig** menu calls them for the selected
 layer and then selects the new node so its points can be dragged (Key shapes tab). The `curve` node type is a warp for the runtime
 (`PuppeteerRuntime.curve_points()`: Catmull-Rom centre line, points keep their place along the line and their distance to it).
 
 `editor/presets.gd` (`PuppeteerPresets`) recognises layers by role from their names ("Eye L", `eyeR`, `iris_L`, `Brow R`, `HairFront`,
 `hair back`, `Hair Side L`, `lip lower`, `Mouth open`, `Nose`, `Face`, `Body`, ... camelCase, spaces and underscores all work) and adds:
 head tilt, turn and nod (`ParamAngleZ/X/Y`: features slide over the face, the nose most, hair in front a little and hair at the back
-the other way for depth; the tilt turns the whole head about the chin), blink per eye (`ParamEyeLOpen/ROpen`, an eye with its
-iris and lashes; a layer named like "Eye closed L" is the drawn shut eye and fades in at the end of the blink, without one a 8x14 lattice bends the upper
-lash line down onto the lower lid as one curve and squeezes the white and iris away), gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
+the other way for depth; the tilt turns the whole head about the chin), blink per eye (`ParamEyeLOpen/ROpen`: the upper lid comes down while the lower lid stays; a layer named like "Eye closed L" is the drawn shut eye, without one
+the preset generates a closed eye of its own: a tapered stroke along the lower contour of the eye, with the thickness and colour sampled from the
+upper lash, plus a lash tip on the outer side. A copy of the lash is drawn in front of the iris so it stays visible while the eye is half shut. There is no
+cross-fade, so no ghost of both is seen: at about 12 % open the closed eye takes over, first flatter and thinner, and grows into its full
+thickness and curve as the eye shuts, so the lash does not jump). The iris is not squeezed: it keeps its round shape, is clipped by the eye layer of its side (a mask), and is hidden when the closed eye takes over, gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
 (`ParamHairSway`: lattices for back and front hair, curves for side locks, plus a spring that follows `ParamAngleX`). All of it is
 one undoable step; a preset whose slider already exists is skipped, so running it twice changes nothing. The numbers (how far
 things slide, in head heights) are own choices written for anime style figures, with the proportions of the Iki project's auto-rig
@@ -143,7 +150,15 @@ side hair curves; everything else exact), checks that the report names each loss
 empty figure) and the checker, and the file round trip through the Studio (231 checks). With a path after `--` it re-saves any `.iki`
 file and prints the report (local: several of the Iki example files re-save with one or two approximated items, spring
 normalisation and a lattice or two). Not checked: that Iki's own web player shows a saved file the same way (no reference render
-here); that the Iki project's own validator accepts it (the validator was read, not run: its rules are rebuilt in `check()`).
+here). **Checked against Iki's own validator (0.26.0):** the published `@ikijs/format` 0.18.0 (MIT, still format version 1) was unpacked from
+npm and its `parseIkiModel` run over our re-saves of the 14 current Iki example models, Hana and Pomi: all accepted.
+
+**Update to Iki 0.18.0 (0.26.0).** Since the first review only new standard parameter ids were added to the format. The importer reads
+all 14 current example models (the report lists only what it did before: a matrix under a warp, spring approximations) and files from older
+versions of the format open as before. New: the standard ids `ParamMouthWidth`, `ParamMouthX` and `ParamMouthCorner` are recognised on import
+and written on export (`mouth_width`, `mouth_x`, `mouth_corner`), and the preset set has a ninth preset, **mouth width** (pursed to wide: the
+mouth and lips scale about the mouth's centre, linear so the `.iki` export stays exact). The vowels of the voice box drive it (`u`/`o` narrow,
+`i`/`e` wide). The Hana demo has it.
 
 ## Physics, expressions and motions in the Studio (stage 2e)
 
@@ -189,7 +204,13 @@ unchanged): number, text, place, layer, pose, motion and time. It is the text th
 request (`revision-N.md`), and it works as well for a human artist. The helper adds a picture of each note (see "AI helper, stage 2").
 Not done: moving a pin by dragging.
 
-`tests/run_notes.gd` (40 checks): the data functions (only moved sliders kept, refused points, numbering, done notes out of the brief),
+**Stretch, arrow and fixed notes (0.26.0, ideas from Kanadeus' note tools; own code).** A note on a motion can have an **Until** time (the
+change is wanted from the pinned time to that time; stored as `motion.until`, `PuppeteerNotes.set_until`) and an **arrow** (**Draw arrow**:
+click where the pinned part should go; stored as `arrow: [x, y]`, `set_arrow`; drawn in the view and in the note pictures; the brief says how
+many units right/left and up/down). Notes marked done are not forgotten: a revision request ends with a section "Notes that are fixed" that
+tells the agent to keep those results as they are (`PuppeteerNotes.fixed_lines`).
+
+`tests/run_notes.gd` (57 checks): the data functions (only moved sliders kept, refused points, numbering, done notes out of the brief),
 undo and merging, saving and loading keep the notes, the game's figure data has none, and the Studio tab with a mouse click on the view
 (pin, text, pose comes back, click on a pin makes no new note, done, brief file, remove and undo). Picture: `tests/shot_panels.gd -- x.png notes`.
 
@@ -227,6 +248,8 @@ undo, and the tab. Picture: `tests/shot_panels.gd -- x.png helper`. Stage 2 (bel
 - **Comparison** (`editor/take_preview.gd`, `PuppeteerTakePreview`, button "Compare..."): the open figure and a result side by side in a
   window, one set of sliders drives both, plus one expression and one motion (applied where a figure has them; sliders that only one has are
   marked "(new)" or "(removed)"). "Accept this result" there is the same one-undo-step accept. Nothing in the open figure changes.
+  With more than one result in the commission the left view can also hold an earlier result instead of the open figure ("Left: ..."), so two
+  results can be compared with the same sliders, expression and motion (0.26.0, idea from Kanadeus' compare view).
 
 `tests/run_helper.gd` now has 129 checks (revisions, pictures, the preview's sliders/expression/motion, the panel flow). `tests/shot_frame.gd`
 (needs xvfb and GL Compatibility) checks that the note picture is really drawn with its ring and saves it and a picture of the preview.
@@ -328,7 +351,18 @@ helper layer that should hide others without showing itself (a hidden layer, by 
 shape on the property `occlusion` in the Key shapes tab. Saved as `.iki`, an occluder that is hidden is reported: Iki saves it with opacity 0
 and so it covers nothing there.
 
+### Figures inside a CanvasGroup
+
+A figure (or a node that holds one) can sit inside a `CanvasGroup`, also inside two or three nested ones: since the engine supports
+nested groups (up to 4 levels, see `DIFFERENCES_FROM_GODOT_4_8.md`), the occlusion groups of the figure are drawn into the buffer of the
+group around them and come out the same as outside (`tests/run_occlusion.gd`, `test_in_canvas_groups`: 0, 1 and 2 levels). Beyond
+4 levels the engine warns and draws the deeper groups as part of the group around them.
+
 ## Motions preview
+
+**Pace and section (0.26.0, idea from Kanadeus' preview controls).** Next to Play the Motions tab has a speed (full, 1/2, 1/4), "Section from
+here" / "Section to here" (the playhead sets the start or end), "Repeat" (loops the section) and "Clear". The section is only for looking: it
+is not saved and the motion itself is not changed; it is reset when another motion is chosen. The timeline shades the section.
 
 Playing a motion in the Motions tab stops when another tab is opened or another figure is loaded (it used to go on in the hidden tab).
 
@@ -409,6 +443,41 @@ mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (
 `tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
 need a vowel file with `vol` (only WAV can be measured).
 
+### Vowel detector (0.21.0)
+
+A voice without a vowel file gets its vowels from the sound itself: `speech/puppeteer_vowel_detector.gd`
+(`PuppeteerVowelDetector`) is a GDScript port of the vowel detector of mesh-avatar-studio (MIT, Yuki Shindo; notice in
+`THIRD_PARTY_NOTICES.md`). It is plain signal processing, no model: the frame (about 64 ms) is reduced to ~8 kHz, a pitch is
+looked for (normalised autocorrelation, 55-425 Hz), a smooth envelope is made by linear prediction (order 10), and the formant
+peaks and the energy in a few bands, scaled to the speaker's pitch, are compared with the thresholds of the original. A frame that is
+not a voiced sound (silence, noise, a pure tone, a hiss) gives no vowel; where a frame gives none, the last vowel is kept for 0.12 s.
+
+- `PuppeteerVowelDetector.new().analyze(samples, rate)` -> `{level, vowel ("a","i","u","e","o" or ""), confidence}`, for live use.
+- `PuppeteerVowelDetector.analyze_pcm(pcm, rate, {fps, gain, progress})` -> a vowel file (version 1) for a whole sound;
+  `PuppeteerLipTrack.from_pcm_vowels(...)` makes the track from it.
+- `PuppeteerSpeaker.detect_vowels` (off by default): without a vowel file, the analysis runs on a worker thread while the sound
+  plays; the mouth follows the loudness until it is ready, then takes the vowel shapes.
+- Command line: `puppet_cli.gd -- vowels voice.wav` writes `voice.vowels.json` beside the sound; do this once for sounds played often.
+
+Profiles: `japanese` (default, the original thresholds; its "e" is a close-mid vowel) and `european`, which also finds the open "e"
+of German, English or French ("bed", "Bett") that the original reads as "a". Set `PuppeteerVowelDetector.new(1.0, "european")`, the option
+`profile` of `analyze_pcm` / `from_pcm_vowels`, `PuppeteerSpeaker.vowel_profile` or `vowels --profile european`. The open "e" is told from "a" by
+the back resonance: in "a" it leads the front one by 18 dB or more, in the open "e" by less than 10 dB (measured on espeak-ng voices and on
+made-up ones). `european` found 160 of 178 voiced frames of an open "e" (the rest read as "o"), and "a", "i", "o" and the close "e" came out as
+with `japanese`. The vowels "ö" and "ü" of German are not among the five and map to whichever shape is closest.
+
+In the Studio: the **Voice** box in the Test step (0.23.0, `editor/voice_box.gd`). *Open a voice (WAV)* loads a sound, *Find the vowels* runs the
+detector in the background (progress bar; language of the vowels: German/English/French or Japanese), *Speak the voice* plays it through the
+figure on screen (with the vowels once found, else with the loudness), *Save the vowel file* writes `voice.vowels.json` beside the sound, which a
+game's speaker finds without setup. A vowel file beside a voice is read when the voice is opened; an unusable one is ignored. `tests/run_voice_box.gd`, 29 checks.
+
+Cost: about 6-11 ms of script time per frame (50 frames per second by default, so about 0.4 s of work per second of sound;
+`fps` can be lowered). Tested (`tests/run_vowels.gd`) with made-up voices (a pulse train through formant filters, pitches
+100-260 Hz, 16/44.1/48 kHz): every vowel is found in at least 90 % of its frames; silence, noise, a tone and a voice under the noise gate give
+none. Also tried by hand with espeak-ng's formant voice (male and female, several pitches): a, i, o and u are found, "e" as a
+close-mid sound is found, an open "e" (as in English "bed") is read as "a" with the japanese profile and as "e" with the european one. The japanese thresholds are those of the original, tuned for Japanese vowels.
+Not tested on recordings of real people, whose voices are rougher: expect gaps and some mix-ups, and judge by looking at the mouth.
+
 ## Chain physics (0.14.0)
 
 Hair, skirts and tails need more than one spring: they are a row of parts that swing one after the other. `chains` in the figure
@@ -425,8 +494,11 @@ nothing differs below that).
   particle moves at most a quarter of the chain per step (a jump of the input slides instead of tearing the rods). Tested: 30 and
   144 fps follow 60 fps within 0.08 of the full range over 10 s with wind and a moving root; irregular frame times give the motion of
   a steady run; frames of 5 s, 100 s, 0, negative, INF and NAN leave the chain sane; the rods keep their length under hard shaking.
-- Document edits (`add_chain`, `set_chain_value`, `remove_chain`, undo, cleanup when a slider is deleted) and validation. Not done: a
-  Studio panel for chains (the Physics tab shows springs only); chains are made by script or by hand in the file for now.
+- Document edits (`add_chain`, `set_chain_value`, `remove_chain`, undo, cleanup when a slider is deleted) and validation. Studio (0.24.0,
+  `editor/chains_panel.gd`): the **Chains** tab in the Rig step lists the chains, edits stiffness, length, drag, wind, intensity, reach, tilt,
+  the output scale and the inputs (each drag is one undo step; `set_chain_stiffness`, `add_chain_input`, `set_chain_input`,
+  `remove_chain_input` are the matching document edits), makes a chain that bends a curve or writes a slider, and *Try* swings its first
+  input. Refusals say why. `tests/run_chains_panel.gd`, 42 checks. The number of rods of an existing chain is not editable (add a new one).
 - `.iki`: an Iki angular-pendulum chain is imported as a chain (inputs from the rotation and horizontal key shapes of its anchor deformer,
   outputs in degrees as in Iki, frequency and drag from the first segment). The two solvers differ, so it is reported as approximated, and
   the direction of the output is not checked against Iki's own player. Saving a figure with chains as `.iki` reports them as not saved.
@@ -480,6 +552,39 @@ runs in the developer's own tools and account.
   updates the figure and keeps the rig, as with a PSD.
 - The editor's MCP server (`--enable-mcp`) needs nothing new: the skill uses it only to look at the editor (`wait_for_idle`, `editor_get_errors`,
   `reimport_files`, `editor_ui_screenshot`). Building runs on the command line, so no second interface and no code evaluation in the editor is needed.
+
+## When the layers are not enough (0.27.0)
+
+Found with a hard test figure (a winged character cut out of one picture, kept out of the repository): the rig and the tools worked on what
+they were given, but only about 40 % of the character was in a layer, and nothing said so. Three helps, all optional:
+
+- **Coverage check** (`editor/coverage.gd`, `PuppeteerCoverage`): compares the layers with the picture they were cut from and says how much of
+  the character is in a layer, where the biggest gaps are (as rectangles in canvas pixels), and how much of the layers lies on plain page
+  background (a halo, a fill that reached outside). The character is what differs from the page colour (the median of the picture's border)
+  or what is not transparent; page-coloured parts that an outline closes around (white feathers, a white dress) count as character, because
+  only background connected to the border is background. It works on a grid of at most 640 cells along the long side (about a second for a
+  2000 px picture). Where it appears: `layers.json` can name the picture (`"picture": "art.png"`, inside the folder); the import then adds a
+  warning when less than 90 % is covered or more than 3 % lies on background; the command `coverage <layers.json|art.psd> [picture] [--out
+  overlay.png]` prints the result and writes a picture (gaps red, layers on background blue); the Studio's Layers step has **Check the layers
+  against the picture** (asks for the picture when the layers.json names none; writes `<name>.coverage.png` next to the source). Not
+  possible without a picture; a PSD's own merged picture is not read yet.
+- **Notes in the preset report** (`PuppeteerPresets.missing_notes`): after the presets the report says what the layer names left out: no
+  brow layer, no body layer (breathing has nothing to move), only one eye or one side lock, and layers on the head that have no role and so
+  stay where they are when the head turns (listed by name with the advice to give them a role name).
+- **Edge clean-up** (`editor/edge_clean.gd`, `PuppeteerEdgeClean`), off unless asked, because it changes the artist's pixels: takes the page
+  colour out of partly transparent edge pixels and makes up to N pixels of rim that have the page colour and touch the edge transparent
+  (it stops at an outline of another colour). `clean-edges <layers.json> <folder|-> [--width N] [--background RRGGBB] [--preview file.png]` shows
+  original and result side by side or writes cleaned copies into a new folder (the originals are never changed), and `import-layers
+  --clean-edges [RRGGBB] [--edge-width N]` applies it while importing (the report says how many pixels changed). On the hard test figure it
+  was not the cure: the white band around the torso and feathers lay on the character's own white clothing, not on the page, and the clean-up
+  would have eaten real white; the coverage check said so (3 % of the layers on background). The preview is how a person finds that out.
+
+`tests/run_coverage.gd` (59 checks) draws its own picture in code (a round head, a body, a wing): full and partial coverage with the gap in
+the right place, a transparent page, a halo, the refusals, the layers.json key and the import report, the clean-up (rim, white inside kept,
+outline stops it, a pixel mixed with white), the notes, the three commands and the Studio button.
+
+Not done (ideas): a tool that extends a layer under its neighbours so a turn shows no gap, an AI-helper commission "paint the hidden part
+of layer X", and cutting missing parts from the picture with a segmentation tool.
 
 ## Not done yet
 

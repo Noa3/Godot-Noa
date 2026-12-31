@@ -230,7 +230,17 @@ int OS_LinuxBSD::get_physical_processor_count() const {
 		if (!FileAccess::exists(path)) {
 			continue;
 		}
-		const String siblings = FileAccess::get_file_as_string(path).strip_edges();
+		// Files in /sys report a size of 4096 but hold a few bytes: read only what the file returns (get_file_as_string
+		// would parse the rest of the buffer too, which is not text and prints "Unicode parsing error" at start).
+		Ref<FileAccess> list_file = FileAccess::open(path, FileAccess::READ);
+		if (list_file.is_null()) {
+			continue;
+		}
+		uint8_t buffer[256];
+		const uint64_t read_bytes = list_file->get_buffer(buffer, sizeof(buffer));
+		String siblings;
+		siblings.append_utf8(reinterpret_cast<const char *>(buffer), read_bytes);
+		siblings = siblings.strip_edges();
 		if (!siblings.is_empty()) {
 			cores.insert(siblings);
 		}

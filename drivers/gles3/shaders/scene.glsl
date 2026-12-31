@@ -1776,6 +1776,7 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 	vec3 area_specular = vec3(1.0);
 	vec3 area_diffuse_tex_color = vec3(1.0);
 	vec3 area_specular_tex_color = vec3(1.0);
+	float area_solid_angle = 0.0;
 
 	/* clang-format off */
 
@@ -2064,6 +2065,11 @@ void light_process_area(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 	vec3 area_diffuse = vec3(ltc_diffuse);
 	vec3 area_specular = ltc_specular * fresnel_color;
 	float attenuation = light_attenuation_ltc;
+#ifdef AREA_SOLID_ANGLE_USED
+	float area_solid_angle = quad_solid_angle(points);
+#else
+	float area_solid_angle = 0.0;
+#endif
 
 	/* clang-format off */
 

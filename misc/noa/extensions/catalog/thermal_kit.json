@@ -1,8 +1,8 @@
 {
 	"id": "thermal_kit",
 	"name": "Thermal Kit",
-	"version": "1.0.1",
-	"description": "Catch overheating in the game: reads the device's heat state (Android thermal status and headroom, Linux sensors), falls back openly to frame-time pressure where a platform reports nothing, and lets the developer decide with rules when what reacts (3D resolution, frame rate cap, quality level, any property, groups of nodes, own code). Includes a simulated heat state and a debug overlay for testing without a phone. GDScript only, runs in every build of Godot-Noa.",
+	"version": "1.1.3",
+	"description": "Catch overheating in the game: reads the device's heat state (Android thermal status and headroom, Linux sensors), falls back openly to frame-time pressure where a platform reports nothing, and lets the developer decide with rules when what reacts (3D resolution (works with DynamicResolution), frame rate cap, quality level, any property, groups of nodes, own code). Includes a simulated heat state and a debug overlay for testing without a phone. GDScript only, runs in every build of Godot-Noa.",
 	"license": "Noa Additions, see LICENSE-NOA.md",
 	"install_to": "res://addons/thermal_kit",
 	"notes": [
@@ -11,6 +11,6 @@
 		"Where a platform reports no heat state (Windows, macOS, iOS in this version) the kit says so and can use frame-time pressure instead.",
 		"Own work, no third-party code. Modelled on the idea of Unity's Adaptive Performance (public documentation only)."
 	],
-	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/thermal_kit-1.0.1.zip",
-	"sha256": "d266228dc2061013b9fb6094b669f9eefd843e7fe19beec0d7e6cf00fe220d93"
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/thermal_kit-1.1.3.zip",
+	"sha256": "e0ad301356f1689ce9b2a6aa09c15702e6a7b8b4d06370cc0ca9a02ffc295d92"
 }

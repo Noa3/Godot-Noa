@@ -103,8 +103,11 @@ single mesh with several rows under the curve bends smoothly, like a lock of hai
   {"name": "Hair back", "file": "hair_back.png", "x": 180, "y": 40},
   {"name": "Face", "file": "face.png", "x": 300, "y": 220, "group": "Head"},
   {"name": "Eye L", "file": "eye_l.png", "x": 380, "y": 420, "group": "Head", "visible": true, "opacity": 1.0}
-]}
+], "picture": "art.png"}
 ```
+
+`picture` is optional: the whole picture the layers were cut from (PNG, JPG or WebP, same size as the canvas, inside the folder). It is not part of
+the figure; the import uses it to say how much of the character is in a layer (`PuppeteerCoverage`).
 
 Layers are listed from the back-most to the front-most. `x`, `y` place the picture's top left corner on the canvas (default 0, 0); `group` is a
 path (`"Head"` or `"Head/Hair"`) and becomes a part; names (with the group) must be unique, because the names are how the figure is kept in step
@@ -115,11 +118,12 @@ The figure's origin is the middle of the canvas, y points down.
 
 `hit_areas`: `{"id", "node"}`, a mesh that counts as a clickable region. `standard` maps the usual names to this figure's
 slider ids so blinking, breathing, looking at the mouse and lip sync work without setup: `eye_open_left`, `eye_open_right`,
-`look_x`, `look_y`, `mouth_open`, `mouth_smile`, `breath`, `angle_x`, `angle_y`, `angle_z`.
+`look_x`, `look_y`, `mouth_open`, `mouth_smile`, `mouth_width`, `mouth_x`, `mouth_corner`, `mouth_round`, `breath`, `angle_x`, `angle_y`, `angle_z`.
+`mouth_width` (-1 pursed to a small "o", 1 pulled wide) is driven from the vowels of a voice; `mouth_x` and `mouth_corner` (a mouth to one side, one corner up) are only recognised (Iki's `ParamMouthX`, `ParamMouthCorner`).
 
 ## notes
 
-`{"id", "text", "point": [x, y], "node", "pose": {slider id: value}, "done", "motion": {"id", "time"}?}`: remarks pinned in the Studio
+`{"id", "text", "point": [x, y], "node", "pose": {slider id: value}, "done", "motion": {"id", "time", "until"?}?, "arrow": [x, y]?}`: remarks pinned in the Studio
 (see `editor/notes.gd`). Not part of the figure: the import for games leaves them out, nothing reads them at run time.
 
 ## Results of the AI helper (takes)

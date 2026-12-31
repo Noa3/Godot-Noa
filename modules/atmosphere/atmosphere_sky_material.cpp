@@ -251,8 +251,11 @@ RID AtmosphereSkyMaterial::_get_shader(int p_variant) {
 	// The Compatibility renderer treats the colour of a sky shader as sRGB and converts it to linear afterwards,
 	// the other renderers expect linear values. Encode it there so that all renderers show the same sky.
 	String fixup;
+	String night_fixup;
 	if (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
 		fixup = "COLOR = max(vec3(1.055) * pow(max(COLOR, vec3(0.0)), vec3(0.416666667)) - vec3(0.055), vec3(0.0));";
+		// The night sky texture is read as an sRGB value there, the radiance is worked out in linear light.
+		night_fixup = "night = mix(pow((night + vec3(0.055)) / 1.055, vec3(2.4)), night / 12.92, lessThan(night, vec3(0.04045)));";
 	}
 
 	String code = R"(
@@ -321,6 +324,7 @@ void sky() {
 	// CLOUD_BEGIN
 	vec3 dir = normalize(EYEDIR);
 	vec3 night = texture(night_sky, SKY_COORDS).rgb;
+	// NIGHT_FIXUP
 
 	if (!LIGHT0_ENABLED) {
 		// There is no sun: only the night sky.
@@ -427,7 +431,7 @@ void sky() {
 			code = code.replace("// CLOUD_END", String("if (LIGHT0_ENABLED) {") + CLOUD_SUN_SETUP + "\t\tvec4 clouds = render_clouds(normalize(EYEDIR), cloud_sun_dir, cloud_sun_radiance, cloud_jitter, AT_CUBEMAP_PASS);\n\t\tCOLOR = COLOR * (1.0 - clouds.a) + clouds.rgb * render_params.y;\n\t}");
 		}
 	}
-	RS::get_singleton()->shader_set_code(shader, code.replace("// RENDERER_FIXUP", fixup));
+	RS::get_singleton()->shader_set_code(shader, code.replace("// RENDERER_FIXUP", fixup).replace("// NIGHT_FIXUP", night_fixup));
 	return shader;
 }
 

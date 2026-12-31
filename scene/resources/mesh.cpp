@@ -1540,6 +1540,11 @@ PackedStringArray ArrayMesh::_get_blend_shape_names() const {
 	return sarr;
 }
 
+ArrayMesh::SurfaceCodec ArrayMesh::surface_codec;
+#ifdef TOOLS_ENABLED
+bool ArrayMesh::encode_surfaces_when_saving = false;
+#endif
+
 Array ArrayMesh::_get_surfaces() const {
 	if (mesh.is_null()) {
 		return Array();
@@ -1600,6 +1605,12 @@ Array ArrayMesh::_get_surfaces() const {
 			data["2d"] = true;
 		}
 
+#ifdef TOOLS_ENABLED
+		if (encode_surfaces_when_saving && surface_codec.encode) {
+			surface_codec.encode(data);
+		}
+#endif
+
 		ret.push_back(data);
 	}
 
@@ -1624,6 +1635,13 @@ void ArrayMesh::_set_surfaces(const Array &p_surfaces) {
 	for (int i = 0; i < p_surfaces.size(); i++) {
 		RenderingServerTypes::SurfaceData surface;
 		Dictionary d = p_surfaces[i];
+		if (d.has("noa_codec")) {
+			// Saved by a GodotN export with the mesh codec: unpack the arrays (on this loading thread).
+			ERR_FAIL_NULL_MSG(surface_codec.decode, vformat("The mesh '%s' was packed with the GodotN mesh codec, which this build does not contain (it needs a build with the mesh_codec module).", get_path()));
+			d = d.duplicate(false);
+			String codec_error;
+			ERR_FAIL_COND_MSG(surface_codec.decode(d, codec_error) != OK, vformat("The mesh '%s' could not be unpacked: %s", get_path(), codec_error));
+		}
 		ERR_FAIL_COND(!d.has("format"));
 		ERR_FAIL_COND(!d.has("primitive"));
 		ERR_FAIL_COND(!d.has("vertex_data"));

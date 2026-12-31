@@ -38,6 +38,15 @@ The plugin adds a main-screen tab **Puppeteer** (next to 2D, 3D, Script). **Open
 the mesh under the pointer), the sliders of all parameters by group on the right (double-click a name to reset). Changes are
 undoable (Undo/Redo) and written by **Save** together with the pictures.
 
+With no figure open the Studio shows a start screen: open a figure, make one from a layered PSD, or try the Hana demo (a flat picture cannot be
+rigged as it is: it needs its parts on separate layers). The side panel is a path of four steps, **Layers, Rig, Motion, Test**; Rig has the
+sections Start (add the rig from layer names, check the deformation), Key shapes and Physics, Motion has Faces (expressions) and Motions, Test lets the
+figure live at once (blinking, breathing, the calm idle, eyes that follow the mouse, a spoken sample) above the sliders. **Notes** and **AI helper** are buttons at the side.
+The groups the presets make (Head turn, Blink, ...) and groups around a single layer are folded away in the layer list; the list is shown in the Layers and Rig steps
+only (the **Layer list** button hides it), the motion timeline sits below the figure over its full width, and **Maximise** gives the Studio the whole editor window.
+The **Advanced** switch (remembered in the Editor Settings, `puppeteer/studio/advanced`) shows the expert controls: rig groups, deformers and masks,
+PSD watching, the `.iki` export and the names (ids) of layers.
+
 **Update from PSD** merges the painting program's PSD into the open figure, and **Watch PSD** does that by itself when the PSD
 is saved (it waits until the file is completely written). If the figure has unsaved changes the Studio asks first; the merge
 keeps them and can be undone.
@@ -128,9 +137,12 @@ $Speaker.speak(preload("res://voice/hello.wav"), "res://voice/hello.vowels.json"
 - **The mouth.** Without a vowel file the mouth opens and closes with the loudness of the sound (a WAV file; 8 or 16 bit).
   With a vowel file (`vowels.json`, version 1: `rate`, `w` = the weights of a, i, u, e, o per frame, `vol` = the loudness,
   optional `close` = frames where a consonant shuts the mouth) it takes the shape of each vowel: `mouth_open`, and `mouth_smile`
-  (wide to pursed). A standard parameter `mouth_round` is driven too if the figure has one. The whole track is known before the
+  (wide to pursed). A standard parameter `mouth_width` (-1 pursed to 1 wide) is driven from the same value, and `mouth_round` too, if the figure has them (the `mouth_width` preset makes the slider from the mouth layers). The whole track is known before the
   sound starts, so smoothing adds no delay, and the mouth runs 20 ms ahead of the sound (`lead`).
   `PuppeteerLipTrack` is the same without the node (`from_file`, `from_stream`, `sample(t)`), for your own playback.
+  **No vowel file?** Set `detect_vowels` on the speaker: the vowels are then found in the sound itself (approximate, on a worker thread,
+  the mouth follows the loudness until it is ready; `vowel_profile` "european" also finds the open "e" of German and English). In the Studio's Test step the Voice box does the same for a WAV you open: find the vowels, hear them on the figure, save the file. For a sound you play often, write the file once:
+  `godot --headless --path <project> -s res://addons/puppeteer/editor/puppet_cli.gd -- vowels voice.wav` makes `voice.vowels.json`.
 - **Cues.** `[{"t": 0.0, "expression": "smile"}, {"t": 1.2, "motion": "nod"}, {"t": 2.5, "expression": "neutral"}]`: expressions
   and motions at points in time. A cue with a name the figure does not have is dropped with a warning (signal `warning`), the
   others still play. The expression before the line comes back when it ends.
@@ -164,7 +176,7 @@ For parts that swing one after the other add `chains` to the figure file (see `F
 your sliders (head angle, body angle ...) and writes the angle of every rod (and of the tip) to sliders that your key shapes turn into rotations
 or lattice shapes. It is opt-in, runs the same at 30, 60 and 144 frames per second and is not thrown by a long frame. From a script:
 `document.add_chain("hair", [{"param": "head_angle_x", "kind": "x"}, {"param": "head_angle_z", "kind": "angle"}], [{"segment": 0, "param": "hair_1", "relative": true}, ...], {"segments": 3, "length": 160, "stiffness": "low"})`.
-The demo `pomi_swing.puppet` (made by `demo/make_pomi_swing.gd`) has two locks and a frill on chains. To bend ONE drawn strand smoothly, put its mesh under a `curve` node and name that node in the chain (`"bend"`, see `FORMAT.md`); a chain with `bend` needs no output slider. Iki chains are imported (approximately).
+In the Studio the **Chains** tab (Rig step) lists, edits, adds and removes them without a script. The demo `pomi_swing.puppet` (made by `demo/make_pomi_swing.gd`) has two locks and a frill on chains. To bend ONE drawn strand smoothly, put its mesh under a `curve` node and name that node in the chain (`"bend"`, see `FORMAT.md`); a chain with `bend` needs no output slider. Iki chains are imported (approximately).
 
 ## Demo
 

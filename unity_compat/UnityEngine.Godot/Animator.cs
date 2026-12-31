@@ -165,8 +165,24 @@ namespace UnityEngine
         public float GetFloat(string name) => Tree != null ? (float)Godot.Animators.GetFloat(Tree, name) : 0f;
         public void SetInteger(string name, int value) { scriptKeys.Add(name); if (Tree != null) Godot.Animators.SetInteger(Tree, name, value); }
         public int GetInteger(string name) => Tree != null ? (int)Godot.Animators.GetInteger(Tree, name) : 0;
-        public void SetTrigger(string name) { scriptKeys.Add(name); if (Tree != null) Godot.Animators.SetTrigger(Tree, name); }
-        public void ResetTrigger(string name) { if (Tree != null) Godot.Animators.ResetTrigger(Tree, name); }
+        public void SetTrigger(string name)
+        {
+            scriptKeys.Add(name);
+            if (UnityTrace.Animator) TriggerTrace("SetTrigger", name);
+            if (Tree != null) Godot.Animators.SetTrigger(Tree, name);
+        }
+        public void ResetTrigger(string name)
+        {
+            if (UnityTrace.Animator) TriggerTrace("ResetTrigger", name);
+            if (Tree != null) Godot.Animators.ResetTrigger(Tree, name);
+        }
+        void TriggerTrace(string call, string name)
+        {
+            string state = "no playback";
+            try { var pb = Tree != null ? Playback() : null; if (pb != null) state = "'" + pb.GetCurrentNode() + "'"; } catch (System.Exception) { }
+            UnityTrace.Log($"[trigger] {call}('{name}') on {UnityTrace.PathOf(this)}: tree={(Tree == null ? "none" : "yes")} tree_active={(Tree != null && Tree.Active)} in_tree={(Tree != null && Tree.IsInsideTree())} " +
+                $"active_in_hierarchy={gameObject.activeInHierarchy} parameter_known={(Tree != null && Godot.Animators.HasParameter(Tree, name))} state={state}");
+        }
 
         public void SetBool(int id, bool value) { var n = NameOf(id); if (n != null) SetBool(n, value); }
         public bool GetBool(int id) { var n = NameOf(id); return n != null && GetBool(n); }

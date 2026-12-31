@@ -12,6 +12,11 @@ var time := 0.0:
 	set(v):
 		time = v
 		queue_redraw()
+## A section of the motion marked for repeating, in seconds (x = from, y = to); Vector2(-1, -1) = none. Only a mark for the preview.
+var section := Vector2(-1.0, -1.0):
+	set(v):
+		section = v
+		queue_redraw()
 var selected_param := "":
 	set(v):
 		selected_param = v
@@ -23,6 +28,11 @@ const MARGIN := 6.0
 func _init() -> void:
 	custom_minimum_size = Vector2(0, 110)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+## The colour of the curve of slider [param pid] (the lists of the motion panel use it for their dots).
+static func color_of(pid: String, alpha := 1.0) -> Color:
+	return Color.from_hsv(float(pid.hash() % 360) / 360.0, 0.55, 1.0, alpha)
 
 
 func set_motion(m: Dictionary, slider_ranges: Dictionary) -> void:
@@ -50,6 +60,10 @@ func _draw() -> void:
 	if motion.is_empty():
 		return
 	var dur := _duration()
+	if section.y > section.x and section.x >= 0.0:
+		draw_rect(Rect2(_x_of(section.x), 0.0, _x_of(minf(section.y, dur)) - _x_of(section.x), size.y), Color(1.0, 0.78, 0.3, 0.14))
+		draw_line(Vector2(_x_of(section.x), 0.0), Vector2(_x_of(section.x), size.y), Color(1.0, 0.78, 0.3, 0.6), 1.0)
+		draw_line(Vector2(_x_of(minf(section.y, dur)), 0.0), Vector2(_x_of(minf(section.y, dur)), size.y), Color(1.0, 0.78, 0.3, 0.6), 1.0)
 	var step := 0.5 if dur <= 5.0 else 1.0
 	var t := 0.0
 	while t <= dur + 0.0001:
@@ -59,15 +73,16 @@ func _draw() -> void:
 	for c: Dictionary in motion.get("curves", []):
 		var pid := String(c["param"])
 		var r: Vector2 = ranges.get(pid, Vector2(-1, 1))
-		var col := Color.from_hsv(float(pid.hash() % 360) / 360.0, 0.55, 1.0, 1.0 if pid == selected_param or selected_param == "" else 0.35)
+		var chosen := pid == selected_param
+		var col := color_of(pid, 1.0 if chosen or selected_param == "" else 0.3)
 		var pts := PackedVector2Array()
 		var n := 48
 		for i in n + 1:
 			var tt := dur * i / n
 			pts.append(Vector2(_x_of(tt), _y_of(PuppeteerAnimEdits.sample(motion, pid, tt), r)))
-		draw_polyline(pts, col, 1.5)
+		draw_polyline(pts, col, 3.0 if chosen else 1.5)
 		for k: Array in c["keys"]:
-			draw_circle(Vector2(_x_of(float(k[0])), _y_of(float(k[1]), r)), 3.0, col)
+			draw_circle(Vector2(_x_of(float(k[0])), _y_of(float(k[1]), r)), 4.5 if chosen else 3.0, col)
 	var px := _x_of(time)
 	draw_line(Vector2(px, 0), Vector2(px, size.y), Color(1.0, 0.78, 0.3), 2.0)
 

@@ -1,0 +1,12 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+
+common_externalstub = [
+    "os_externalstub.cpp",
+    "godot_externalstub.cpp",
+]
+
+# A real port may support other library types. The stub builds the program only.
+prog = env.add_program("#bin/godot", common_externalstub)

@@ -47,7 +47,8 @@ If the game has a multiplayer server open and nobody is connected, the frame rat
 
 - Windows is written but not built or tested. Reading a Windows console cannot be woken; at shutdown the reading thread then stays until the process ends.
 - Remote commands (over the network) do not exist yet.
-- Slim server template, leaving content out and example files (start script, systemd, Dockerfile) are in `SERVER_EXPORT.md`.
+- Slim server template, leaving content out and example files (start script, systemd) are in `SERVER_EXPORT.md`; the container image is in `SERVER_DOCKER.md`.
+- `--health-file=<path>` / `SERVER_HEALTH_FILE`: writes the time and the player count to this file every 5 seconds while the main loop runs (for container health checks). Stdout is flushed every frame, so a pipe, a file or `docker logs` shows lines at once.
 
 ## Testing
 

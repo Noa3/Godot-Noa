@@ -326,6 +326,21 @@ func add_group(ids: Array, display_name := "Group", origin := Vector2.ZERO) -> S
 	return _make("Add group", func(doc: Dictionary) -> String: return PuppeteerDeformers.group(doc, ids, "group", display_name, origin))
 
 
+## Fans layers out about a pivot on a slider, see [method PuppeteerDeformers.add_fan] (a wing, the ribs of a fan, a tail of ribbons). One
+## undoable step. [param pivot] is in figure units (the middle of the canvas is 0, 0) or, with [param pivot_in_picture], in pixels of the
+## picture the figure was made from (the point of the layers.json or PSD canvas). Returns the ids of the groups ([] if refused).
+func add_fan(ids: Array, pivot: Vector2, param: String, deg_min: float, deg_max: float, spread := 0.0, display_name := "Fan", pivot_in_picture := false) -> Array:
+	var made := []
+	_edit("Add fan", "", func(doc: Dictionary) -> bool:
+		var at := pivot
+		if pivot_in_picture:
+			var origin: Array = doc.get("source", {}).get("origin", [0, 0])
+			at = pivot - Vector2(float(origin[0]), float(origin[1]))
+		made.assign(PuppeteerDeformers.add_fan(doc, ids, at, param, deg_min, deg_max, spread, display_name))
+		return not made.is_empty())
+	return made
+
+
 ## Takes a lattice, curve or group out again; its children keep their place.
 func remove_deformer(id: String) -> bool:
 	return _edit("Remove %s" % id, "", func(doc: Dictionary) -> bool: return PuppeteerDeformers.remove_deformer(doc, id))
@@ -336,7 +351,7 @@ func remove_deformer(id: String) -> bool:
 func apply_presets(kinds: Array = []) -> Dictionary:
 	var report := [{}]
 	_edit("Add presets", "", func(doc: Dictionary) -> bool:
-		report[0] = PuppeteerPresets.apply(doc, kinds)
+		report[0] = PuppeteerPresets.apply(doc, kinds, images)
 		return not (report[0]["applied"] as Array).is_empty())
 	return report[0]
 
@@ -366,6 +381,22 @@ func add_chain(id: String, inputs: Array, outputs: Array, config: Dictionary) ->
 ## Fields: "length", "frequency", "drag", "wind", "intensity", "reach", "tilt", "scale" (of all outputs).
 func set_chain_value(id: String, field: String, value: float, merge_key := "") -> bool:
 	return _edit("Change chain", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_chain_value(doc, id, field, value))
+
+
+func set_chain_stiffness(id: String, stiffness: String) -> bool:
+	return _edit("Change chain", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_chain_stiffness(doc, id, stiffness))
+
+
+func add_chain_input(id: String, param: String, weight: float, kind: String) -> bool:
+	return _edit("Add chain input", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.add_chain_input(doc, id, param, weight, kind))
+
+
+func set_chain_input(id: String, param: String, weight: float, kind := "", merge_key := "") -> bool:
+	return _edit("Change chain input", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_chain_input(doc, id, param, weight, kind))
+
+
+func remove_chain_input(id: String, param: String) -> bool:
+	return _edit("Remove chain input", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.remove_chain_input(doc, id, param))
 
 
 func remove_chain(id: String) -> bool:
@@ -454,6 +485,16 @@ func set_note_text(id: String, text: String, merge_key := "") -> bool:
 
 func set_note_done(id: String, done: bool) -> bool:
 	return _edit("Mark note done" if done else "Reopen note", "", func(doc: Dictionary) -> bool: return PuppeteerNotes.set_done(doc, id, done))
+
+
+## The end of the stretch of its motion a note covers (seconds; at or before the note's time = one moment again).
+func set_note_until(id: String, until: float, merge_key := "") -> bool:
+	return _edit("Change note time", merge_key, func(doc: Dictionary) -> bool: return PuppeteerNotes.set_until(doc, id, until))
+
+
+## The place a note's arrow ends at (Vector2.INF takes the arrow away).
+func set_note_arrow(id: String, to: Vector2) -> bool:
+	return _edit("Change note arrow" if to != Vector2.INF else "Remove note arrow", "", func(doc: Dictionary) -> bool: return PuppeteerNotes.set_arrow(doc, id, to))
 
 
 func move_note(id: String, point: Vector2, node_id: String) -> bool:

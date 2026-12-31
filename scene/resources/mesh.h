@@ -400,6 +400,21 @@ public:
 	void set_shadow_mesh(const Ref<ArrayMesh> &p_mesh);
 	Ref<ArrayMesh> get_shadow_mesh() const;
 
+	// GodotN: optional codec for the byte arrays of the surfaces in exported resources (modules/mesh_codec). A surface
+	// that was saved with it carries the key "noa_codec" and no plain arrays, so engines without the codec refuse it
+	// instead of loading wrong data. Both hooks stay empty in a build without the module.
+	struct SurfaceCodec {
+		Error (*decode)(Dictionary &p_surface, String &r_error) = nullptr;
+#ifdef TOOLS_ENABLED
+		void (*encode)(Dictionary &p_surface) = nullptr;
+#endif
+	};
+	static SurfaceCodec surface_codec;
+#ifdef TOOLS_ENABLED
+	// Set by the export while it saves a copy of a resource: surfaces are then written through surface_codec.encode.
+	static bool encode_surfaces_when_saving;
+#endif
+
 	ArrayMesh();
 
 	~ArrayMesh();

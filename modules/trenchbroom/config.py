@@ -1,5 +1,7 @@
 def can_build(env, platform):
-    # fgd/blazium_fgd_model_point_class.cpp uses GLTFDocument.
+    # Quake maps are 3D, and fgd/blazium_fgd_model_point_class.cpp uses GLTFDocument (the gltf module needs 3D).
+    if env["disable_3d"]:
+        return False
     env.module_add_dependencies("trenchbroom", ["gltf"])
 
     # Mold and gold both fail once this module is linked into the huge GCC sanitizer

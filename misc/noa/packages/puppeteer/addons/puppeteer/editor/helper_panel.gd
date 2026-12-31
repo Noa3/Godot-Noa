@@ -379,7 +379,11 @@ func _on_compare() -> void:
 		return
 	if is_instance_valid(_preview):
 		_preview.get_parent().queue_free()
-	_preview = PuppeteerTakePreview.open_window(self, document, taken, dir.get_file(), true)
+	var others := {}
+	for other: String in _take_results:
+		if other != dir and _take_results[other]["result"].get("ok", false):
+			others[other.get_file()] = String(_take_results[other]["result"]["figure"])
+	_preview = PuppeteerTakePreview.open_window(self, document, taken, dir.get_file(), true, others)
 	_preview.accept_requested.connect(func() -> void:
 		_on_accept()
 		_preview.get_parent().queue_free())

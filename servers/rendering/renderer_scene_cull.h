@@ -432,6 +432,11 @@ public:
 		Transform3D transform;
 		bool teleported = false;
 
+		// Static shadow cache: frame of the last update (transform, mesh, materials, ...), and an id
+		// that changes with every update.
+		uint64_t last_change_frame = 0;
+		uint64_t shadow_revision = 0;
+
 		float lod_bias;
 		RSE::ShaderCompileMode shader_compile_mode = RSE::SHADER_COMPILE_MODE_DEFAULT;
 
@@ -651,6 +656,10 @@ public:
 		HashSet<Instance *> lights;
 		bool can_cast_shadows;
 		bool material_is_animated;
+		// Static shadow cache: whether the shadow can change without the instance being updated, rechecked from time to time.
+		bool shadow_may_change = true;
+		uint64_t shadow_flags_frame = UINT64_MAX;
+		uint64_t shadow_flags_epoch = 0;
 		uint32_t projector_count = 0;
 		uint32_t softshadow_count = 0;
 
@@ -731,6 +740,13 @@ public:
 		RSE::LightBakeMode bake_mode;
 		uint32_t max_sdfgi_cascade = 2;
 		uint32_t cull_mask = 0xFFFFFFFF;
+
+		// Static shadow cache bookkeeping.
+		uint64_t static_cache_last_redraw_frame = 0;
+		uint32_t static_cache_hot = 0; // Consecutive redraws of the shadow.
+		uint32_t static_cache_build_streak = 0; // Builds in a row that were never reused.
+		uint64_t static_cache_disabled_until = 0;
+		bool static_cache_active = false; // For the current update.
 
 	private:
 		// Instead of a single dirty flag, we maintain a count
@@ -1150,6 +1166,15 @@ public:
 
 	void _light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, real_t p_ground_level, real_t p_fog_length);
 
+	// Static shadow cache, see docs/godot-noa/STATIC_SHADOW_CACHE.md.
+	mutable uint64_t instance_revision_counter = 0;
+	bool shadow_static_cache_allowed = false;
+	uint32_t shadow_static_cache_min_frames = 30;
+	uint32_t shadow_static_cache_min_casters = 8;
+	void _shadow_static_cache_refresh_flags(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
+	bool _shadow_caster_is_static(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
+	void _shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found);
+
 	_FORCE_INLINE_ bool _light_instance_update_shadow(Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, RID p_shadow_atlas, Scenario *p_scenario, float p_screen_mesh_lod_threshold, uint32_t p_visible_layers = 0xFFFFFF);
 
 	RID _render_get_environment(RID p_camera, RID p_scenario);
@@ -1313,6 +1338,7 @@ public:
 	PASS2(environment_set_sky_custom_fov, RID, float)
 	PASS2(environment_set_sky_orientation, RID, const Basis &)
 	PASS2(environment_set_bg_color, RID, const Color &)
+	PASS2(environment_set_bg_alpha, RID, bool)
 	PASS3(environment_set_bg_energy, RID, float, float)
 	PASS2(environment_set_canvas_max_layer, RID, int)
 	PASS6(environment_set_ambient_light, RID, const Color &, RSE::EnvironmentAmbientSource, float, float, RSE::EnvironmentReflectionSource)

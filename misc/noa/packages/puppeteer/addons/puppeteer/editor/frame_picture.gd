@@ -16,6 +16,11 @@ var pin_point := Vector2.INF:
 	set(value):
 		pin_point = value
 		_redraw()
+## Where the note's arrow ends, in figure units; Vector2.INF = none.
+var pin_arrow := Vector2.INF:
+	set(value):
+		pin_arrow = value
+		_redraw()
 var pin_number := 0:
 	set(value):
 		pin_number = value
@@ -96,6 +101,16 @@ func _draw_pin() -> void:
 		return
 	var c := figure_to_picture(pin_point)
 	var radius := maxf(10.0, minf(size.x, size.y) * 0.03)
+	if pin_arrow != Vector2.INF:
+		var tip := figure_to_picture(pin_arrow)
+		var dir := (tip - c).normalized()
+		var side := Vector2(-dir.y, dir.x)
+		var head := radius * 1.1
+		_overlay.draw_line(c + dir * radius, tip - dir * head * 0.6, Color(0, 0, 0, 0.7), 7.0)
+		_overlay.draw_line(c + dir * radius, tip - dir * head * 0.6, RING, 3.0)
+		var tri := PackedVector2Array([tip, tip - dir * head + side * head * 0.5, tip - dir * head - side * head * 0.5])
+		_overlay.draw_colored_polygon(tri, RING)
+		_overlay.draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0, 0, 0, 0.7), 2.0)
 	_overlay.draw_circle(c, radius + 3.0, Color(0, 0, 0, 0.7))
 	_overlay.draw_circle(c, radius, RING)
 	if pin_number > 0:
@@ -116,6 +131,8 @@ static func capture(host: Node, document: PuppeteerDocument, note: Dictionary, p
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	view.pin_point = Vector2(float(note["point"][0]), float(note["point"][1]))
 	view.pin_number = PuppeteerNotes.number_of(document.document, String(note["id"]))
+	if note.has("arrow"):
+		view.pin_arrow = Vector2(float(note["arrow"][0]), float(note["arrow"][1]))
 	host.add_child(view)
 	view.set_pose(PuppeteerNotes.full_pose(document.document, note))
 	for i in 3:

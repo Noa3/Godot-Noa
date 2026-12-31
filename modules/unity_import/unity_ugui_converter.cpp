@@ -187,6 +187,32 @@ Ref<Font> _font_from(const Variant &p_ref) {
 	return ResourceLoader::load(path, "Font");
 }
 
+// A TextMeshPro font asset (.asset) keeps the font file it was made from (m_SourceFontFile_EditorRef); that file is the font used here, so the
+// glyph sizes and line height of the text are close to the original instead of the engine's default font.
+Ref<Font> _tmp_font(const Variant &p_ref) {
+	if (p_ref.get_type() != Variant::DICTIONARY) {
+		return Ref<Font>();
+	}
+	const String guid = Dictionary(p_ref).get("guid", "");
+	const String path = guid.is_empty() ? String() : UnityProject::get_path(guid);
+	if (path.is_empty() || !path.ends_with(".asset")) {
+		return Ref<Font>();
+	}
+	Vector<UnityYAML::Document> docs;
+	if (UnityYAML::parse_file(path, docs) != OK) {
+		return Ref<Font>();
+	}
+	for (const UnityYAML::Document &doc : docs) {
+		for (const char *key : { "m_SourceFontFile_EditorRef", "m_SourceFontFile" }) {
+			Ref<Font> f = _font_from(doc.data.get(key, Variant()));
+			if (f.is_valid()) {
+				return f;
+			}
+		}
+	}
+	return Ref<Font>();
+}
+
 String _rich_text(const String &p_unity) {
 	// The tags both Text and TextMeshPro know: b, i, color, size.
 	String t = p_unity;
@@ -452,7 +478,10 @@ Control *_make_text(Ctx &p_ctx, const UnityYAML::Document &p_doc, bool p_tmp) {
 		if (UnityYAML::to_float(d.get("m_paragraphSpacing", 0)) != 0) {
 			UnityImportReport::count("text:TextMeshPro paragraph spacing is not applied");
 		}
-		UnityImportReport::count("text:TextMeshPro font assets are not imported (default font)");
+		font = _tmp_font(d.get("m_fontAsset", Variant()));
+		if (font.is_null()) {
+			UnityImportReport::count("text:TextMeshPro font asset without a readable source font file (default font)");
+		}
 	} else {
 		text = d.get("m_Text", "");
 		Dictionary fd = d.get("m_FontData", Dictionary());
@@ -660,7 +689,16 @@ Control *_make_raw_image(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	if (d.get("m_Texture", Variant()).get_type() == Variant::DICTIONARY) {
 		const String guid = Dictionary(d["m_Texture"]).get("guid", "");
 		const String path = guid.is_empty() ? String() : UnityProject::get_path(guid);
-		if (!path.is_empty()) {
+		if (!path.is_empty() && path.get_extension().to_lower() == "rendertexture") {
+			// A Render Texture: the camera that fills it is a SubViewport in the scene; the link hands its image to this rectangle.
+			if (ClassDB::class_exists("UnityRenderTextureLink")) {
+				Node *link = Object::cast_to<Node>(ClassDB::instantiate("UnityRenderTextureLink"));
+				link->set("guid", guid);
+				link->set_name("RenderTextureLink");
+				tr->add_child(link, true);
+				UnityImportReport::count("converted:RawImage with a Render Texture -> TextureRect linked to the camera's SubViewport");
+			}
+		} else if (!path.is_empty()) {
 			tr->set_texture(ResourceLoader::load(path, "Texture2D"));
 		}
 	}

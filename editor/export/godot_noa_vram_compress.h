@@ -47,6 +47,19 @@ public:
 	static constexpr const char *OPTION_DATA_LIMIT = "godot_noa/vram_compress_data_limit";
 	static constexpr const char *OPTION_HDR_LIMIT = "godot_noa/vram_compress_hdr_limit";
 	static constexpr const char *OPTION_EXCLUDE = "godot_noa/vram_compress_exclude";
+	static constexpr const char *OPTION_MOBILE_FORMAT = "godot_noa/vram_compress_mobile_format";
+
+	// The compressed format used for a platform.
+	enum Codec {
+		CODEC_NONE,
+		CODEC_BC, // BC7 / BC6H: desktop, and consoles' PC-like GPUs.
+		CODEC_ASTC, // ASTC 4x4: iOS, Android, Apple silicon.
+		CODEC_ETC2, // ETC2 / EAC: every OpenGL ES 3 phone.
+	};
+	enum MobileFormat {
+		MOBILE_ASTC,
+		MOBILE_ETC2,
+	};
 
 	enum Kind {
 		KIND_COLOUR,
@@ -68,7 +81,7 @@ public:
 
 	// Compresses the decoded texture and checks it. Returns the new .ctex, or an empty vector and a reason (r_error is
 	// set when the reason is the error limit).
-	static Vector<uint8_t> compress_ctex(const Vector<uint8_t> &p_data, Kind p_kind, float p_limit, Error &r_error, String &r_reason, int64_t &r_vram_before, int64_t &r_vram_after);
+	static Vector<uint8_t> compress_ctex(const Vector<uint8_t> &p_data, Kind p_kind, Codec p_codec, float p_limit, Error &r_error, String &r_reason, int64_t &r_vram_before, int64_t &r_vram_after);
 
 private:
 	struct Item {
@@ -90,7 +103,7 @@ private:
 	};
 
 	bool enabled = false;
-	bool platform_ok = false;
+	Codec codec = CODEC_NONE;
 	float limits[4] = { 8.0f, 8.0f, 4.0f, 0.25f };
 	Vector<String> exclude;
 	GodotNoaGreyTexturesPlugin::Usage usage;

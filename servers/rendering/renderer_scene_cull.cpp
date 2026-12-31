@@ -35,6 +35,7 @@
 #include "core/math/geometry_3d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/os/os.h"
 #include "servers/rendering/directional_shadow_splits.h"
 #include "servers/rendering/rendering_light_culler.h"
 #include "servers/rendering/rendering_server.h"
@@ -3034,7 +3035,17 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers> &p_render_bu
 	RENDER_TIMESTAMP("Update Occlusion Buffer")
 
 	// For now just cull on the first camera
-	RendererSceneOcclusionCull::get_singleton()->buffer_update(p_viewport, camera_data.main_transform, camera_data.main_projection, camera_data.is_orthogonal);
+	{
+		RendererSceneOcclusionCull *occlusion_cull = RendererSceneOcclusionCull::get_singleton();
+		RendererSceneOcclusionCull::HZBuffer *hz_buffer = occlusion_cull->buffer_get_ptr(p_viewport);
+		if (hz_buffer == nullptr) {
+			occlusion_cull->buffer_update(p_viewport, camera_data.main_transform, camera_data.main_projection, camera_data.is_orthogonal);
+		} else if (hz_buffer->guard.begin_frame(OcclusionCullGuard::Settings::load(), OS::get_singleton()->get_ticks_msec())) {
+			const uint64_t update_start = OS::get_singleton()->get_ticks_usec();
+			occlusion_cull->buffer_update(p_viewport, camera_data.main_transform, camera_data.main_projection, camera_data.is_orthogonal);
+			hz_buffer->guard.end_update(OS::get_singleton()->get_ticks_usec() - update_start);
+		}
+	}
 
 	_render_scene(&camera_data, p_render_buffers, environment, camera->attributes, compositor, camera->visible_layers, p_scenario, p_viewport, p_shadow_atlas, RID(), -1, p_screen_mesh_lod_threshold, p_window_output_max_value, true, r_render_info, p_small_object_pixels, p_viewport_size, p_small_object_shadows);
 #endif
@@ -3211,6 +3222,10 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 	float z_near = cull_data.camera_matrix->get_z_near();
 	bool is_orthogonal = cull_data.camera_matrix->is_orthogonal();
 
+	// Counted for the occlusion culling guard, which compares the cost of occlusion culling with what it saves.
+	uint32_t occlusion_tested = 0;
+	uint32_t occlusion_culled = 0;
+
 	for (uint64_t i = p_from; i < p_to; i++) {
 		bool mesh_visible = false;
 		bool in_frustum = false;
@@ -3231,7 +3246,7 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 #define VIS_PARENT_CHECK (_visibility_parent_check(cull_data, idata))
 #define VIS_CHECK (visibility_check < 0 ? (visibility_check = (visibility_flags != InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK || (VIS_RANGE_CHECK && VIS_PARENT_CHECK))) : visibility_check)
 #define SMALL_OBJECT_CULLED (cull_data.small_object_pixels > 0.0f && _is_small_object_culled(cull_data, idata, cull_data.scenario->instance_aabbs[i]))
-#define OCCLUSION_CULLED (cull_data.occlusion_buffer != nullptr && (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_OCCLUSION_CULLING) == 0 && cull_data.occlusion_buffer->is_occluded(cull_data.scenario->instance_aabbs[i].bounds, cull_data.cam_transform.origin, inv_cam_transform, *cull_data.camera_matrix, z_near, is_orthogonal, cull_data.scenario->instance_data[i].occlusion_timeout))
+#define OCCLUSION_CULLED (cull_data.occlusion_buffer != nullptr && (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_OCCLUSION_CULLING) == 0 && (++occlusion_tested, cull_data.occlusion_buffer->is_occluded(cull_data.scenario->instance_aabbs[i].bounds, cull_data.cam_transform.origin, inv_cam_transform, *cull_data.camera_matrix, z_near, is_orthogonal, cull_data.scenario->instance_data[i].occlusion_timeout)) && (++occlusion_culled, true))
 
 		if (!HIDDEN_BY_VISIBILITY_CHECKS) {
 			if ((LAYER_CHECK && !CULL_HIDDEN && IN_FRUSTUM(cull_data.cull->frustum) && VIS_CHECK && !SMALL_OBJECT_CULLED && !OCCLUSION_CULLED) || (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_ALL_CULLING)) {
@@ -3648,6 +3663,10 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 			cull_result.mesh_instances.push_back(cull_data.scenario->instance_data[i].instance->mesh_instance);
 		}
 	}
+
+	if (occlusion_tested > 0) {
+		cull_data.occlusion_buffer->guard.add_cull_result(occlusion_tested, occlusion_culled);
+	}
 }
 
 bool RendererSceneCull::_scene_particles_request_process(CullData &p_cull_data, RID p_particles, const AABB &p_aabb) {
@@ -3819,6 +3838,10 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		cull_data.visible_layers = p_visible_layers;
 		cull_data.render_reflection_probe = render_reflection_probe;
 		cull_data.occlusion_buffer = RendererSceneOcclusionCull::get_singleton()->buffer_get_ptr(p_viewport);
+		if (cull_data.occlusion_buffer && cull_data.occlusion_buffer->guard.is_suspended()) {
+			// Paused by the occlusion culling guard, or no occluders in the scene: nothing to test.
+			cull_data.occlusion_buffer = nullptr;
+		}
 		cull_data.camera_matrix = &p_camera_data->main_projection;
 		cull_data.visibility_viewport_mask = scenario->viewport_visibility_masks.has(p_viewport) ? scenario->viewport_visibility_masks[p_viewport] : 0;
 		if (p_small_object_pixels > 0.0f && p_render_size.height > 0.0f && render_reflection_probe == nullptr && p_camera_data->view_count == 1) {

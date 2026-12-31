@@ -131,6 +131,11 @@ private:
 		WorkerThreadPool::TaskID commit_task = WorkerThreadPool::INVALID_TASK_ID;
 		bool dirty = false;
 
+		// Number of geometries in the scene being built (pending) and in the scene that is currently used for raycasting.
+		// A scenario without geometry needs no camera rays, no raycast and no mip chain.
+		uint32_t pending_geometry_count = 0;
+		uint32_t geometry_count = 0;
+
 		RTCScene ebr_scene[2] = { nullptr, nullptr };
 		int current_scene_idx = 0;
 

@@ -1,0 +1,14 @@
+{
+	"id": "astronomy_kit",
+	"name": "Astronomy Kit",
+	"version": "1.0.0",
+	"description": "The real sky for any place and time, driving the sky you already have: sun position (turns the sun light, so AtmosphereSkyMaterial shows the right dawn and dusk), 8404 catalogue stars (fills the night sky of the sky material), the moon with true phase and tilt, the five bright planets, sunrise and twilight times. Ephemeris in plain GDScript (Meeus, JPL approximate elements), checked against published worked examples. No textures, GDScript and shaders only.",
+	"install_to": "res://addons/astronomy_kit",
+	"addon_dir": "addons/astronomy_kit",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager. No plugin to enable.",
+		"Add a SkyAstronomy node to the scene: it finds the first DirectionalLight3D (sun) and the WorldEnvironment and fills the night sky of the sky material with stars. It does not bring a sky of its own.",
+		"Star data: Yale Bright Star Catalogue (public domain, NASA HEASARC), see LICENSE.md. Ephemeris rewritten from published algorithms (Meeus; Standish, JPL), no third-party code."
+	]
+}

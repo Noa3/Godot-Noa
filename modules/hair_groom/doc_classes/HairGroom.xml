@@ -19,6 +19,18 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="build_card_mesh" qualifiers="const">
+			<return type="ArrayMesh" />
+			<param index="0" name="options" type="Dictionary" default="{}" />
+			<description>
+				Builds hair cards for far distances: one flat strip for every group of strands whose roots are in the same cell of a grid, following the mean of those strands. The cards face away from the head center. [code]UV[/code] runs from 0 to 1 across the card and from the root to the tip, [code]UV2.x[/code] is a number per card, and [code]COLOR[/code] holds the occlusion as gray (alpha is always 1). Meant to be drawn with a texture from [method make_card_image]. [param options] may hold:
+				[code]card_width[/code]: the grid cell in meters (default 0.02); a full card is twice as wide so that neighbors overlap.
+				[code]points_per_card[/code]: points along a card (default 8, at least 2).
+				[code]tip_width_scale[/code]: width at the tip relative to the root (default 0.5).
+				[code]occlusion[/code], [code]occlusion_cell_size[/code], [code]center[/code], [code]occlusion_values[/code]: as in [method build_ribbon_mesh].
+				Returns [code]null[/code] and prints an error when the groom is not valid or the options are out of range.
+			</description>
+		</method>
 		<method name="build_ribbon_mesh" qualifiers="const">
 			<return type="ArrayMesh" />
 			<param index="0" name="options" type="Dictionary" default="{}" />
@@ -59,6 +71,13 @@
 			<return type="float" />
 			<description>
 				Returns the mean width in meters, or [code]0.00028[/code] when the groom has no widths. Use it for the [code]strand_width[/code] parameter of [StrandHairMaterial] when the mesh is built with the widths of the groom.
+			</description>
+		</method>
+		<method name="get_card_count" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="card_width" type="float" />
+			<description>
+				Returns how many cards [method build_card_mesh] makes with this [param card_width].
 			</description>
 		</method>
 		<method name="get_point_count" qualifiers="const">
@@ -150,6 +169,15 @@
 				[code]up_axis[/code]: [constant UP_AXIS_AUTO] (default), [constant UP_AXIS_Y] or [constant UP_AXIS_Z], or the strings [code]"auto"[/code], [code]"y"[/code], [code]"z"[/code]. Auto takes the axis a USD file declares and y for Alembic, which has no such setting.
 				[code]apply_units[/code]: multiply by the file's meters per unit (default [code]true[/code]).
 				Works on any path [FileAccess] can open, so also at run time on files that were not imported.
+			</description>
+		</method>
+		<method name="make_card_image" qualifiers="static">
+			<return type="Image" />
+			<param index="0" name="width" type="int" default="128" />
+			<param index="1" name="height" type="int" default="256" />
+			<param index="2" name="strand_lines" type="int" default="24" />
+			<description>
+				Makes the texture of a hair card: fine wavy strand lines side by side, thinner toward the tip and soft at the side edges. Red, green and blue hold a gray that varies from line to line (multiply it with the hair color), alpha holds the shape. The same arguments always give the same image. Returns [code]null[/code] when it is smaller than 4x4 pixels or has no line.
 			</description>
 		</method>
 	</methods>

@@ -45,6 +45,7 @@ func _run() -> void:
 	test_editing()
 	test_ribbon_mesh()
 	test_lod_node()
+	test_cards()
 	test_resource_and_importer()
 	print("%d checks, %d failed" % [checks, failures])
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL")
@@ -460,6 +461,79 @@ func test_lod_node() -> void:
 	root.add_child(empty)
 	check(empty.get_built_level_count() == 0, "no groom, no meshes")
 	empty.free()
+
+func test_cards() -> void:
+	var g := HairGroom.load_from_file("res://data/hair.abc")
+	var strands := g.get_strand_count()
+	check(g.get_card_count(100.0) == 1, "one huge cell: one card")
+	check(g.get_card_count(0.0001) == strands, "tiny cells: a card for every strand (%d)" % g.get_card_count(0.0001))
+	var width := g.get_aabb().size.length() / 6.0
+	var cards := g.get_card_count(width)
+	check(cards > 1 and cards < strands, "a middle cell size groups the strands (%d cards)" % cards)
+	var mesh := g.build_card_mesh({"card_width": width, "points_per_card": 6})
+	check(mesh != null and mesh.surface_get_array_len(0) == cards * 12, "card mesh has 2 x 6 vertices per card")
+	var arrays := mesh.surface_get_arrays(0)
+	check(arrays[Mesh.ARRAY_INDEX].size() == cards * 5 * 6, "5 quads per card")
+	var box := g.get_aabb().grow(width)
+	var inside := true
+	for v: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+		if not box.has_point(v):
+			inside = false
+	check(inside, "cards stay where the strands are")
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var dark := 1.0
+	var opaque := true
+	for c in colors:
+		dark = minf(dark, c.r)
+		opaque = opaque and c.a == 1.0
+	check(opaque and dark > 0.05 and dark < 1.0, "COLOR holds the occlusion as gray (darkest %f)" % dark)
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	check(near(uv[0].y, 0.0) and near(uv[uv.size() - 1].y, 1.0) and near(uv[0].x + uv[1].x, 1.0), "UV: across 0..1, along root to tip")
+	var side := true
+	var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var v2: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var center := g.get_root_center()
+	for k in range(0, v2.size(), 12):
+		side = side and n[k].dot(v2[k] - center) > -0.001
+	check(side, "cards face away from the head at their roots")
+	check(g.build_card_mesh({"card_width": 0.0}) == null, "a card width of 0 is refused")
+	check(g.build_card_mesh({"points_per_card": 1}) == null, "one point per card is refused")
+	var again := g.build_card_mesh({"card_width": width, "points_per_card": 6}).surface_get_arrays(0)
+	check(again[Mesh.ARRAY_VERTEX] == arrays[Mesh.ARRAY_VERTEX], "the same groom gives the same cards")
+
+	var image := HairGroom.make_card_image(64, 128, 12)
+	check(image.get_width() == 64 and image.get_height() == 128 and image.get_format() == Image.FORMAT_RGBA8, "card texture size and format")
+	var covered := 0
+	for y in 128:
+		for x in 64:
+			if image.get_pixel(x, y).a > 0.5:
+				covered += 1
+	var share := covered / (64.0 * 128.0)
+	check(share > 0.15 and share < 0.75, "card texture is partly covered (%f)" % share)
+	check(image.get_pixel(0, 64).a < 0.05 and image.get_pixel(32, 127).a < 0.05, "card texture is clear at the side edge and the tip")
+	check(HairGroom.make_card_image(2, 2) == null, "a tiny card texture is refused")
+
+	var node := HairGroom3D.new()
+	node.groom = g
+	node.lod_levels = 3
+	node.lod_distance = 2.0
+	node.lod_strand_ratio = 0.5
+	node.card_enabled = true
+	node.card_width = width
+	root.add_child(node)
+	check(node.get_built_level_count() == 4, "three strand levels and a card level (%d)" % node.get_built_level_count())
+	check(node.get_card_count() == cards, "the node reports its cards")
+	check(node.get_level_strand_counts() == PackedInt32Array([60, 30, 15]), "strand counts do not include the cards")
+	check(node.get_level_instance(2).visibility_range_end == 8.0, "the last strand level ends where the cards begin")
+	var card_level := node.get_level_instance(3)
+	check(card_level.visibility_range_begin == 8.0 and card_level.visibility_range_end == 0.0, "cards go on to infinity")
+	check(card_level.material_override is StandardMaterial3D, "cards have their own material")
+	check(card_level.mesh.surface_get_array_len(0) == cards * 16, "card level mesh (8 points per card)")
+	node.card_enabled = false
+	node.rebuild()
+	check(node.get_built_level_count() == 3 and node.get_card_count() == 0, "cards off: only strand levels")
+	check(node.get_level_instance(2).visibility_range_end == 0.0, "cards off: the last level goes on to infinity")
+	node.free()
 
 func await_rebuild(node: HairGroom3D) -> void:
 	node.rebuild()

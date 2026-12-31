@@ -1,16 +1,16 @@
 {
 	"id": "water_fx_kit",
 	"name": "Water FX Kit",
-	"version": "0.1.1",
-	"description": "Extra water effects for a BBWater node, on the graphics card: caustics (the moving bright lines the waves focus onto the floor), applied to the lit scene so shadows and floor colour are respected. Needs the Forward+ or Mobile renderer. GDScript and compute shaders only.",
+	"version": "0.2.0",
+	"description": "Extra water effects for a BBWater node, on the graphics card: caustics (the moving bright lines the waves focus onto the floor, light moved not added) and shore effects (spray, foam and bubbles where waves hit rocks, rock that is wet and dries). Caustics need Forward+; the shore tracers need compute shaders (Forward+ or Mobile). GDScript and compute shaders only.",
 	"license": "Noa Additions, see LICENSE-NOA.md",
 	"install_to": "res://addons/water_fx_kit",
 	"notes": [
 		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
-		"Needs a BBWater node (module water) and the Forward+ or Mobile renderer. In the Compatibility renderer the nodes do nothing.",
-		"After installing, add a WaterCaustics3D node below the BBWater node. A DirectionalLight3D in the scene is the sun.",
+		"Needs a BBWater node (module water). Caustics: Forward+ only. Shore tracers: Forward+ or Mobile; wet rock works everywhere (needs a SurfaceStateMap). Otherwise the nodes do nothing and say why in `status`.",
+		"After installing, add a WaterCaustics3D and/or WaterShore3D node below the BBWater node. A DirectionalLight3D in the scene is the sun.",
 		"Own work, based on the optics of light through a wavy surface. No third-party code or assets."
 	],
-	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/water_fx_kit-0.1.1.zip",
-	"sha256": "ee4e92c52cfd160478e1011fdb322440feac7926d9c946b83831393ca5db221c"
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/water_fx_kit-0.2.0.zip",
+	"sha256": "c617399f5121e7086ee95ff4c32f5609940cc8362c11f160a11d0faa3924c613"
 }

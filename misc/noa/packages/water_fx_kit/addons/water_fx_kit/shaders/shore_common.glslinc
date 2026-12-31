@@ -1,0 +1,57 @@
+// Shared by the shore kernels. One storage buffer of 16 vec4 holds every constant.
+//
+//  P[0..3]   gerstner waves: (dir.x, dir.y, k, amplitude)
+//  P[4..7]   per wave: (omega, steepness factor q, 0, 0)
+//  P[8]      (site count, tracer capacity, wave time, time step)
+//  P[9]      (mean water level, gravity, spray gain, foam life in seconds)
+//  P[10]     (band around the surface where sites react, splash rate, frame seed, rows of the tracer texture)
+
+layout(set = 0, binding = 0, std430) restrict readonly buffer ParamBuffer {
+	vec4 P[16];
+};
+
+const float SPRAY_LIFE = 1.4;
+const float BUBBLE_LIFE = 3.0;
+const float KIND_SPRAY = 1.0;
+const float KIND_FOAM = 2.0;
+const float KIND_BUBBLE = 3.0;
+
+// The surface above the world position xz: height, and the velocity of the water there. The horizontal part of the
+// Gerstner displacement is undone with a few fixed-point steps, the way BBWater finds a height.
+float surface_at(vec2 xz, out vec3 vel) {
+	vec2 x0 = xz;
+	for (int it = 0; it < 3; it++) {
+		vec2 d = vec2(0.0);
+		for (int i = 0; i < 4; i++) {
+			float f = P[i].z * dot(P[i].xy, x0) - P[4 + i].x * P[8].z;
+			d += P[4 + i].y * P[i].w * P[i].xy * cos(f);
+		}
+		x0 = xz - d;
+	}
+	float h = P[9].x;
+	vel = vec3(0.0);
+	for (int i = 0; i < 4; i++) {
+		float f = P[i].z * dot(P[i].xy, x0) - P[4 + i].x * P[8].z;
+		float c = cos(f);
+		float s = sin(f);
+		float a = P[i].w;
+		h += a * s;
+		vel.xz += P[4 + i].y * a * P[4 + i].x * s * P[i].xy;
+		vel.y -= a * P[4 + i].x * c;
+	}
+	return h;
+}
+
+uint hash_u(uint x) {
+	x ^= x >> 16u;
+	x *= 0x7feb352dU;
+	x ^= x >> 15u;
+	x *= 0x846ca68bU;
+	x ^= x >> 16u;
+	return x;
+}
+
+float rand01(inout uint state) {
+	state = hash_u(state);
+	return float(state & 0xffffffu) / 16777216.0;
+}

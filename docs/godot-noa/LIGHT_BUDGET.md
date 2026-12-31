@@ -110,9 +110,17 @@ added in one forward pass), so a spatial filter would also blur textures. What e
 * Noise. Use TAA or an upscaler (FSR, DLSS) with it. Without them the pattern is static grain.
 * Only omni and spot lights. Directional and area lights are shaded as before, and the 8 exact lights are always the heaviest ones.
 * Mobile and Compatibility renderers ignore the setting. Vertex lighting ignores it.
-* The weight pass runs over every light in the cell (twice), so cost is not completely flat: it is about two cheap
-  distance tests per light instead of a full shading. On the software rasteriser the frame took 296 ms against
-  473 ms with 500 lights of 25 m range (about 270 overlap a pixel). Real GPU times are not measured yet, see below.
+* **It only pays off for large-range lights in dense scenes, and it costs for small-range lights.** The weight pass runs
+  over every light in the cell (twice), so cost is not completely flat: about two cheap distance tests per light plus
+  the sampling, on top of shading the 8 exact lights. Measured on real GPUs (PC test, 500 omni lights, range 7 m, no
+  shadows): RTX 5090 0.43 ms with the budget off, 0.97 ms on (2.3x slower); AMD iGPU 17.6 ms off, 51.0 ms on (2.9x
+  slower). With TAA, and with `prioritize_lights` on, the picture is the same. At that range only a few lights overlap
+  a pixel and the plain clustered path is already cheap, so the budget loses. The win seen on the software rasteriser
+  (296 ms against 473 ms, 500 lights of 25 m range, about 270 overlap a pixel) is for lights that overlap by the
+  hundreds per pixel, roughly 25 m range and up with this many lights. Rule of thumb: turn it on only if a profile
+  shows the light loop dominating (dozens of lights per pixel) and leave it off otherwise. It is off by default and
+  with it off the image is identical to master (difference 0 on the PC). There is no automatic switch on the average
+  light range yet.
 * The shadow cost is a different problem: the shadow atlas decides how many lights have a shadow at all, see
   "Shadow atlas settings". The budget does not make shadow maps cheaper to render.
 * A pipeline with the setting on is compiled when a material first draws with it. Switching at run time can cause a one-time hitch.
@@ -138,7 +146,8 @@ Prints and saves average and 95th percentile CPU frame time, GPU render time, an
 
 ## Not done yet
 
-* Real GPU timings (10, 100, 500, 1000 lights; exact and budget; with and without shadows) on the PC.
+* Real GPU timings for dense, large-range scenes (500 to 1000 lights of 25 m range, with and without shadows). Only the 500 lights at 7 m case has been measured on the PC (see Known limits).
+* Optional: skip the budget automatically when the average light range is small.
 * Ray-traced shadows for lights without a map on GPUs with ray queries (the ray tracing thread has the query path).
 * A separate light buffer with a spatial and temporal denoiser, only if the GPU tests show TAA is not enough.
 * Area lights and the mobile renderer.

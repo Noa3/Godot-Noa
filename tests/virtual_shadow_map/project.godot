@@ -1,0 +1,16 @@
+; GodotN test project for the sun's virtual shadow map (see docs/godot-noa/VIRTUAL_SHADOW_MAPS.md)
+config_version=5
+
+[application]
+
+config/name="Virtual shadow map test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]
+
+lights_and_shadows/directional_shadow/automatic_splits=true

@@ -3843,6 +3843,13 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/cached_cascades/enabled"), false);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/directional_shadow/cached_cascades/margin", PROPERTY_HINT_RANGE, "0.05,1.0,0.01"), 0.2);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/cached_cascades/max_memory_mb", PROPERTY_HINT_RANGE, "0,2048,1"), 256);
+	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/receiver_plane_bias", false);
+	// Godot-Noa: virtual shadow map of the sun (Forward+ only, see docs/godot-noa/VIRTUAL_SHADOW_MAPS.md).
+	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/virtual/enabled"), false);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/virtual/pool_size_mb", PROPERTY_HINT_RANGE, "2,1024,1,suffix:MB"), 64);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/virtual/16_bits"), true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/virtual/max_pages_per_frame", PROPERTY_HINT_RANGE, "1,256,1"), 64);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/directional_shadow/virtual/resolution_bias", PROPERTY_HINT_RANGE, "-2,4,0.25"), 0.0);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multi_bounce_occlusion/enabled"), false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multiscatter_specular/enabled"), false);

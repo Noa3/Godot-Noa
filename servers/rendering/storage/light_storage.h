@@ -33,6 +33,8 @@
 #include "servers/rendering/rendering_server_enums.h"
 #include "servers/rendering/storage/render_scene_buffers.h"
 
+struct VirtualShadowFrame;
+
 class RendererLightStorage {
 public:
 	virtual ~RendererLightStorage() {}
@@ -115,6 +117,9 @@ public:
 	virtual void light_instance_set_transform(RID p_light_instance, const Transform3D &p_transform) = 0;
 	virtual void light_instance_set_aabb(RID p_light_instance, const AABB &p_aabb) = 0;
 	virtual void light_instance_set_shadow_transform(RID p_light_instance, const Projection &p_projection, const Transform3D &p_transform, float p_far, float p_split, int p_pass, float p_shadow_texel_size, float p_bias_scale = 1.0, float p_range_begin = 0, const Vector2 &p_uv_scale = Vector2()) = 0;
+	// Godot-Noa: the sun's virtual shadow map for the scene about to be rendered (nullptr: there is none). Only the
+	// Forward+ light storage does anything with it.
+	virtual void light_instance_set_virtual_shadow(RID p_light_instance, const VirtualShadowFrame *p_frame) {}
 	virtual void light_instance_mark_visible(RID p_light_instance) = 0;
 	virtual bool light_instances_can_render_shadow_cube() const {
 		return true;

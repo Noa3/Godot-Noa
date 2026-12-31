@@ -101,6 +101,10 @@ LightStorage::~LightStorage() {
 	}
 	free_reflection_data();
 	free_light_data();
+	_virtual_shadow_free();
+	if (virtual_shadow.default_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(virtual_shadow.default_buffer);
+	}
 
 	for (const KeyValue<int, ShadowCubemap> &E : shadow_cubemaps) {
 		RD::get_singleton()->free_rid(E.value.cubemap);
@@ -635,6 +639,12 @@ RID LightStorage::light_instance_create(RID p_light) {
 }
 
 void LightStorage::light_instance_free(RID p_light) {
+	if (virtual_shadow.owner == p_light) {
+		// Godot-Noa: the sun's virtual shadow map goes with its light.
+		virtual_shadow.owner = RID();
+		virtual_shadow.active = false;
+		_virtual_shadow_free();
+	}
 	LightInstance *light_instance = light_instance_owner.get_or_null(p_light);
 
 	//remove from shadow atlases..
@@ -935,6 +945,11 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 					float fade_start = light->param[RSE::LIGHT_PARAM_SHADOW_FADE_START];
 					light_data.fade_from = -light_data.shadow_split_offsets[limit] * MIN(fade_start, 0.999); //using 1.0 would break smoothstep
 					light_data.fade_to = -light_data.shadow_split_offsets[limit];
+
+					// Godot-Noa: the sun's virtual shadow map, if this light has it (never in a reflection probe).
+					if (virtual_shadow.active && p_render_data->reflection_probe.is_null()) {
+						virtual_shadow_setup_light(p_lights[i], r_directional_light_count, p_camera_transform, light->param[RSE::LIGHT_PARAM_SHADOW_BIAS] / 100.0, light->param[RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS]);
+					}
 				}
 
 				r_directional_light_count++;

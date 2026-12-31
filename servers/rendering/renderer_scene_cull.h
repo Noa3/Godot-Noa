@@ -46,6 +46,7 @@
 #include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/rendering_server_types.h"
 #include "servers/rendering/storage/utilities.h"
+#include "servers/rendering/virtual_shadow_sun.h"
 
 class RenderingLightCuller;
 
@@ -757,6 +758,9 @@ public:
 		} cascade_volume[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
 		Basis cascade_volume_basis;
 
+		// Godot-Noa: the sun's virtual shadow map (renderer_scene_cull_virtual_shadow.cpp), made when the light uses it.
+		VirtualShadowSun *virtual_shadow = nullptr;
+
 	private:
 		// Instead of a single dirty flag, we maintain a count
 		// so that we can detect lights that are being made dirty
@@ -810,6 +814,12 @@ public:
 			light_update_frame_id = UINT32_MAX;
 			light_intersects_multiple_cameras_timeout_frame_id = UINT32_MAX;
 			light_intersects_multiple_cameras = false;
+		}
+
+		~InstanceLightData() {
+			if (virtual_shadow) {
+				memdelete(virtual_shadow);
+			}
 		}
 	};
 
@@ -1176,6 +1186,13 @@ public:
 	uint32_t shadow_static_cache_min_casters = 8;
 	void _shadow_static_cache_refresh_flags(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
 	bool _shadow_caster_is_static(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
+
+	// Godot-Noa: the sun's virtual shadow map (renderer_scene_cull_virtual_shadow.cpp). _virtual_shadow_plan() decides which
+	// pages the camera needs; _virtual_shadow_emit() finds the casters of the pages that have to be drawn and hands them
+	// to the renderer as shadow passes (and the page table to the light storage).
+	uint64_t virtual_shadow_serial = 0;
+	bool _virtual_shadow_plan(Instance *p_light, const Transform3D &p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, const Size2 &p_render_size, bool p_allowed);
+	void _virtual_shadow_emit(Instance *p_light, uint32_t p_visible_layers, Scenario *p_scenario, bool p_planned, uint32_t &r_max_shadows_used);
 	void _shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found, uint32_t p_extent_override = 0, uint64_t p_extra_key = 0);
 
 	_FORCE_INLINE_ bool _light_instance_update_shadow(Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, RID p_shadow_atlas, Scenario *p_scenario, float p_screen_mesh_lod_threshold, uint32_t p_visible_layers = 0xFFFFFF);
@@ -1206,6 +1223,7 @@ public:
 
 			} cascades[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES]; //max 4 cascades
 			uint32_t cascade_count;
+			bool virtual_shadow = false; // Godot-Noa: the sun's pages are planned (see _virtual_shadow_plan()).
 
 		} shadows[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS];
 

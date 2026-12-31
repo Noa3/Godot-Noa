@@ -44,7 +44,7 @@ PC task.
 | Step | Visible gain | Cost | Merge | Status |
 |---|---|---|---|---|
 | A. Receiver plane depth bias in the sun filter | Clean slopes with 5 to 20 times smaller depth bias and 2 to 4 times smaller normal bias, so shadows stay attached to their casters | One dot product per filter tap, one normal transform per pixel; no memory | One shader function, 7 call sites, one UBO word | **This PR** (Forward+) |
-| B. Contact shadows on by default in new projects, off at Low | Tight contact detail where the shadow map is coarse (first 3 m) | Forces the depth pre-pass, one compute pass; not measured on a GPU | A project setting and a quality-level flag | Engine feature exists; setting next |
+| B. Contact shadows per quality level (on from High; the default for new projects is set with the photo preset) | Tight contact detail where the shadow map is coarse (first 3 m) | Forces the depth pre-pass, one compute pass; not measured on a GPU | One RenderingServer call, one quality-level flag | Engine feature exists; levels done (this branch) |
 | C. Cached sun cascades | Pays for 4096 cascades (the middle row above): static casters are drawn once and copied, only moving ones are drawn per frame | Memory: one more map (64 MB at 4096 x 4096, 16 bit); saves most shadow draws while the camera is calm | Medium: sun pass loop, light storage; overlaps PR 452, so it stacks on it | Next, after A and B |
 | D. More than 4 cascades (clip levels) | The bottom row: at most 1.1 pixels per texel everywhere | 7 passes, but the small ones hold few casters; 56 MB | Large: the shader's 4 matrices and split vector, the light uniform, SDFGI, volumetric fog, Mobile, Compatibility | Only if C and B are not enough |
 | E. Real paged VSM | Part 1 completely | Page table, page marking pass, per-page passes; CPU cost grows with pages | Very large; needs GPU-driven shadow culling first | Not recommended now |
@@ -97,6 +97,18 @@ slope term); Mobile and Compatibility are not covered.
 Test: `godot --path tests/shadow_detail --rendering-method forward_plus -- --plane=1 --bias=0.02 --nbias=0.5 [--angle=0.5] [--dist=60] [--contact=1] [--out=/tmp/x]`,
 line `SHADOW_DETAIL ... acne= slope_acne= gap_cm=`; `--out` writes four pictures (ground, slab, side, top).
 
+## Step B: contact shadows per quality level
+
+The engine's screen-space contact shadows (`rendering/lights_and_shadows/contact_shadow/enabled`, sun only, Forward+) force the
+depth pre-pass and add a compute pass, so a weak GPU should not pay for them even when a project asks. New:
+`RenderingServer.contact_shadows_set_allowed(bool)`, a global switch like the sun's shadow distance cap. `RenderQuality`
+sets it: Low and Medium forbid contact shadows, High and Ultra allow them, a project on Custom keeps them as its setting says.
+The project setting stays the project's wish; the level decides whether it may run. Whether a new project starts with the
+setting on is decided with the photo preset, not here.
+
+Checked with `tests/shadow_detail --level=N --contact=1` against `--contact=0` (pictures differ in pixels where contact shadows
+ran): Low 0 pixels, Medium 0, High 63 897 (of 4 pictures), Custom 53 951. GPU time of the pass is on the PC list.
+
 ## Interface to ray-traced shadows
 
 The shadow of a light in Forward+ is one factor, `shadow`, made from: the shadow-map term (cascade filter, with step A), the
@@ -115,5 +127,7 @@ only the shadow-map term for lights that ask for it and leave the factor's other
    above (noise 0.013 / 0.003 with the setting on, more with it off), pictures `--out=...` look the same except the acne.
 2. Frame time of a sun scene (Sponza-like, 4 cascades, soft shadows quality High) with the setting off and on: expected
    below 0.1 ms; report both GPUs.
-3. A scene with a sloped roof and foliage, setting on: no new flicker at cascade seams, no dark bands on curved meshes at
+3. Frame time of the same scene with `contact_shadow/enabled` off and on at level High (depth pre-pass forced on or already on): the cost
+   of step B per GPU, and whether Medium should allow them on the AMD iGPU.
+4. A scene with a sloped roof and foliage, setting on: no new flicker at cascade seams, no dark bands on curved meshes at
    the terminator (the clamp is the thing to look at).

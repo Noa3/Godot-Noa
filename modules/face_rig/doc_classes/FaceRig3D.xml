@@ -1,0 +1,528 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="FaceRig3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Drives the face of a 3D character: ARKit blend shapes, expressions, gaze, blinking, lip-sync visemes and eye and jaw bones.
+	</brief_description>
+	<description>
+		Put a [FaceRig3D] next to a character (under the same parent as its meshes) and it finds the blend shapes of the character's meshes by name and maps them to the 52 face channels of Apple's ARKit: [code]eyeBlinkLeft[/code], [code]jawOpen[/code], [code]mouthSmileRight[/code] and so on. Ready Player Me avatars, MetaHuman exports, models from Blender add-ons and face-capture tools use these names. Other spellings ([code]"mouthSmile_L"[/code], [code]"Eye_Blink_Right"[/code], [code]"blendShape1.jawOpen"[/code], the Unified Expressions names) are recognized too. [method get_report] says what was found.
+		Everything the rig does is a layer on top of the plain blend shape values, and the layers add up (and are limited to 0..1):
+		- The values under [code]shapes/[/code] ([member expression], [method set_shape_weight]): set by hand, by script, or keyed in an [AnimationPlayer], because each of the 52 channels is a property such as [code]shapes/jawOpen[/code].
+		- The current [member expression] (a built-in preset such as [code]happy[/code], or your own [FaceExpression]), which fades with [method blend_to_expression].
+		- The gaze: [member look_target] or [member gaze_degrees] turn the eyes, through the eyeLook shapes, through the eye bones, or both ([member eye_mode]). The upper lids follow the eyes down ([member lid_follow]).
+		- Blinking: [member auto_blink], or [method blink].
+		- Visemes for lip sync: [method set_viseme_weight]. A mesh with its own [code]viseme_aa[/code]-style shapes gets those; any other mesh gets the same mouth built from ARKit shapes.
+		[codeblock]
+		@onready var rig: FaceRig3D = $Character/FaceRig
+
+		func _ready():
+			rig.auto_blink = true
+			rig.look_target = rig.get_path_to($Camera3D)
+			rig.blend_to_expression(&amp;"happy", 0.8, 0.3)
+			# Speaking: drive the visemes from your own audio analysis.
+			rig.set_viseme_weight(FaceRig3D.VISEME_AA, 0.7)
+		[/codeblock]
+		A voice can drive the mouth. The Puppeteer package has a vowel detector for speech (plain signal processing, no model):
+		[codeblock]
+		var detector := PuppeteerVowelDetector.new()
+		var found := detector.analyze(samples, 44100.0) # about 60 ms of mono samples
+		rig.set_vowel_weights({found["vowel"]: found["confidence"]} if found["vowel"] != "" else {})
+		[/codeblock]
+		When a model is imported, the import settings have a [b]Face Rig > Add Node[/b] option. [b]Auto[/b] (the default) adds a [FaceRig3D] to models that have at least ten ARKit shapes.
+		[b]Note:[/b] The rig turns bones itself only for the eyes and the jaw, and only when no blend shapes do that job (or when [member eye_mode] or [member jaw_mode] asks for bones). A bone it drives ignores an animation track for that bone.
+		[b]Note:[/b] Blinking and the small random eye movements ([member saccades]) do not run in the editor.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="bake_expression_to_shapes">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="weight" type="float" default="1.0" />
+			<description>
+				Replaces the shape values (the [code]shapes/[/code] properties) with those of the expression [param name] times [param weight], so you can adjust them or key them. Does not change [member expression].
+			</description>
+		</method>
+		<method name="blend_to_expression">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="weight" type="float" default="1.0" />
+			<param index="2" name="duration" type="float" default="0.25" />
+			<description>
+				Fades to the expression [param name] over [param duration] seconds, with [param weight] as its strength (up to 2 to exaggerate). Starts from what is shown now, so a change in the middle of a fade does not jump.
+			</description>
+		</method>
+		<method name="blink">
+			<return type="void" />
+			<param index="0" name="duration" type="float" default="-1.0" />
+			<description>
+				Closes and opens both eyes once. [param duration] is the whole blink in seconds; a negative value uses [member blink_duration].
+			</description>
+		</method>
+		<method name="clear_visemes">
+			<return type="void" />
+			<description>
+				Sets all viseme weights to 0.
+			</description>
+		</method>
+		<method name="find_shape" qualifiers="static">
+			<return type="int" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the [enum Shape] with the ARKit name [param name] (upper and lower case do not matter), or -1.
+			</description>
+		</method>
+		<method name="get_expression_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of all expressions: the built-in ones and those in [member expressions].
+			</description>
+		</method>
+		<method name="get_matched_shape_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many of the 52 channels at least one mesh has a blend shape for.
+			</description>
+		</method>
+		<method name="get_report" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns what the rig found: [code]meshes[/code] (an array of dictionaries with [code]path[/code], [code]blend_shapes[/code], [code]matched[/code], [code]viseme_shapes[/code] and the [code]unmatched[/code] names), [code]matched_shapes[/code], [code]missing_shapes[/code], [code]skeleton[/code], [code skip-lint]left_eye_bone[/code], [code skip-lint]right_eye_bone[/code], [code skip-lint]jaw_bone[/code], and [code]eyes_driven_by[/code] and [code]jaw_driven_by[/code] ("shapes", "bones", "shapes and bones" or "nothing").
+			</description>
+		</method>
+		<method name="get_shape_name" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="shape" type="int" />
+			<description>
+				Returns the ARKit name of [param shape], for example [code]"jawOpen"[/code].
+			</description>
+		</method>
+		<method name="get_shape_weight" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="shape" type="int" />
+			<description>
+				Returns the value of [param shape] set by hand or by animation (not the final value with expression, gaze and blink).
+			</description>
+		</method>
+		<method name="get_shape_weight_by_name" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Same as [method get_shape_weight], by name. Any spelling [method match_shape_name] knows works.
+			</description>
+		</method>
+		<method name="get_shape_weights" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the values set by hand or by animation that are not 0, as a dictionary from ARKit name to float.
+			</description>
+		</method>
+		<method name="get_viseme_name" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="viseme" type="int" />
+			<description>
+				Returns the name of [param viseme] in the Oculus set, for example [code]"PP"[/code].
+			</description>
+		</method>
+		<method name="get_viseme_weight" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="viseme" type="int" />
+			<description>
+				Returns the weight of [param viseme].
+			</description>
+		</method>
+		<method name="look_at_position">
+			<return type="void" />
+			<param index="0" name="world_position" type="Vector3" />
+			<description>
+				Sets [member gaze_degrees] so the eyes look at [param world_position] once. For a target that moves, use [member look_target].
+			</description>
+		</method>
+		<method name="match_shape_name" qualifiers="static">
+			<return type="int" />
+			<param index="0" name="mesh_shape_name" type="String" />
+			<description>
+				Returns the [enum Shape] that a mesh blend shape called [param mesh_shape_name] stands for, or -1. This is what the rig uses to find shapes: [code]"mouthSmile_L"[/code] gives [constant SHAPE_MOUTH_SMILE_LEFT].
+			</description>
+		</method>
+		<method name="match_viseme_name" qualifiers="static">
+			<return type="int" />
+			<param index="0" name="mesh_shape_name" type="String" />
+			<description>
+				Returns the [enum Viseme] for a blend shape name such as [code]"viseme_PP"[/code] or [code]"vrc.v_pp"[/code], or -1. A bare [code]"E"[/code] is not a viseme.
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Looks for meshes, skeleton and bones again. Needed only when the character was changed after the rig was ready.
+			</description>
+		</method>
+		<method name="reset_shapes">
+			<return type="void" />
+			<description>
+				Sets all values under [code]shapes/[/code] to 0.
+			</description>
+		</method>
+		<method name="set_shape_weight">
+			<return type="void" />
+			<param index="0" name="shape" type="int" />
+			<param index="1" name="weight" type="float" />
+			<description>
+				Sets the value of [param shape] (0 to 1). It is added to the current expression and the gaze.
+			</description>
+		</method>
+		<method name="set_shape_weight_by_name">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="weight" type="float" />
+			<description>
+				Same as [method set_shape_weight], by name.
+			</description>
+		</method>
+		<method name="set_shape_weights">
+			<return type="void" />
+			<param index="0" name="weights" type="Dictionary" />
+			<description>
+				Sets several shape values from a dictionary of ARKit name to float. Shapes not in the dictionary keep their value.
+			</description>
+		</method>
+		<method name="set_viseme_weight">
+			<return type="void" />
+			<param index="0" name="viseme" type="int" />
+			<param index="1" name="weight" type="float" />
+			<description>
+				Sets how strongly [param viseme] is shown (0 to 1). Several visemes can be mixed.
+			</description>
+		</method>
+		<method name="set_vowel_weights">
+			<return type="void" />
+			<param index="0" name="weights" type="Dictionary" />
+			<description>
+				Sets the five vowel visemes at once from a dictionary with the keys [code]"a"[/code], [code]"i"[/code], [code]"u"[/code], [code]"e"[/code], [code]"o"[/code] (a missing key means 0). They are the visemes [constant VISEME_AA], [constant VISEME_I], [constant VISEME_U], [constant VISEME_E] and [constant VISEME_O]. This is the form the vowel detector of the Puppeteer package returns, so a voice can drive the face of a 3D character: see the example in the class description.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_blink" type="bool" setter="set_auto_blink" getter="get_auto_blink" default="false">
+			If [code]true[/code], the eyes blink by themselves at random times between [member blink_interval_min] and [member blink_interval_max]. Does not run in the editor.
+		</member>
+		<member name="auto_find_meshes" type="bool" setter="set_auto_find_meshes" getter="get_auto_find_meshes" default="true">
+			If [code]true[/code] and [member face_meshes] is empty, every [MeshInstance3D] with blend shapes below [member search_root] is used.
+		</member>
+		<member name="blink_duration" type="float" setter="set_blink_duration" getter="get_blink_duration" default="0.18">
+			How long one blink takes, in seconds. The lids close in the first third and open more slowly.
+		</member>
+		<member name="blink_interval_max" type="float" setter="set_blink_interval_max" getter="get_blink_interval_max" default="6.0">
+			The longest wait between two automatic blinks, in seconds.
+		</member>
+		<member name="blink_interval_min" type="float" setter="set_blink_interval_min" getter="get_blink_interval_min" default="2.5">
+			The shortest wait between two automatic blinks, in seconds.
+		</member>
+		<member name="expression" type="StringName" setter="set_expression" getter="get_expression" default="&amp;&quot;neutral&quot;">
+			The expression that is shown, a built-in name or a key of [member expressions]. Setting it changes the face at once; use [method blend_to_expression] for a fade.
+		</member>
+		<member name="expression_weight" type="float" setter="set_expression_weight" getter="get_expression_weight" default="1.0">
+			How strongly the expression is shown. Values above 1 exaggerate it (the final shape values stay limited to 1).
+		</member>
+		<member name="expressions" type="Dictionary" setter="set_expressions" getter="get_expressions" default="{}">
+			Your own expressions: a dictionary from name to [FaceExpression]. A name that is also a built-in one replaces it.
+		</member>
+		<member name="eye_mode" type="int" setter="set_eye_mode" getter="get_eye_mode" enum="FaceRig3D.EyeMode" default="0">
+			What turns the eyes. See [enum EyeMode].
+		</member>
+		<member name="eye_origin_offset" type="Vector3" setter="set_eye_origin_offset" getter="get_eye_origin_offset" default="Vector3(0, 1.6, 0)">
+			Where the eyes are, in the rig's own space, when the skeleton has no eye bones. It is the point [member look_target] is measured from.
+		</member>
+		<member name="face_meshes" type="NodePath[]" setter="set_face_meshes" getter="get_face_meshes" default="[]">
+			The meshes to drive, as paths from this node. Empty means: find them (see [member auto_find_meshes]).
+		</member>
+		<member name="gaze_degrees" type="Vector2" setter="set_gaze_degrees" getter="get_gaze_degrees" default="Vector2(0, 0)">
+			Where the eyes look, as yaw and pitch in degrees. Positive yaw is toward the character's left, positive pitch is up. With a [member look_target] this is blended toward the target by [member look_weight].
+		</member>
+		<member name="gaze_limit" type="Vector2" setter="set_gaze_limit" getter="get_gaze_limit" default="Vector2(35, 25)">
+			The largest yaw and pitch the eyes turn, in degrees. A shape or bone value of 1 stands for this angle.
+		</member>
+		<member name="jaw_bone" type="String" setter="set_jaw_bone" getter="get_jaw_bone" default="&quot;&quot;">
+			Name of the jaw bone. Empty means: find a bone with "jaw" in its name.
+		</member>
+		<member name="jaw_mode" type="int" setter="set_jaw_mode" getter="get_jaw_mode" enum="FaceRig3D.JawMode" default="0">
+			What opens the jaw. See [enum JawMode].
+		</member>
+		<member name="jaw_open_degrees" type="float" setter="set_jaw_open_degrees" getter="get_jaw_open_degrees" default="20.0">
+			How far the jaw bone turns when jawOpen is 1.
+		</member>
+		<member name="left_eye_bone" type="String" setter="set_left_eye_bone" getter="get_left_eye_bone" default="&quot;&quot;">
+			Name of the left eye bone (the character's left). Empty means: find a bone with "eye" and a left marker in its name ("LeftEye", "eye.L", "J_Adj_L_FaceEye").
+		</member>
+		<member name="lid_follow" type="float" setter="set_lid_follow" getter="get_lid_follow" default="0.3">
+			How far the upper lids follow the eyes when they look down (0 to 1). Real lids do, and eyes that look down under open lids look startled.
+		</member>
+		<member name="look_target" type="NodePath" setter="set_look_target" getter="get_look_target" default="NodePath(&quot;&quot;)">
+			A node the eyes follow. The angle is measured from the eyes in the frame of the head (so a turning head keeps the eyes on the target, up to [member gaze_limit]).
+		</member>
+		<member name="look_weight" type="float" setter="set_look_weight" getter="get_look_weight" default="1.0">
+			How much of the way from [member gaze_degrees] to the target the eyes go (0 to 1).
+		</member>
+		<member name="model_facing" type="int" setter="set_model_facing" getter="get_model_facing" enum="FaceRig3D.ModelFacing" default="0">
+			Which way the character looks. glTF models face +Z.
+		</member>
+		<member name="process_priority" type="int" setter="set_process_priority" getter="get_process_priority" overrides="Node" default="10" />
+		<member name="right_eye_bone" type="String" setter="set_right_eye_bone" getter="get_right_eye_bone" default="&quot;&quot;">
+			Name of the right eye bone (the character's right). Empty means: find it by name.
+		</member>
+		<member name="saccades" type="bool" setter="set_saccades" getter="get_saccades" default="false">
+			If [code]true[/code], the eyes make the tiny random jumps real eyes make. Does not run in the editor.
+		</member>
+		<member name="search_root" type="NodePath" setter="set_search_root" getter="get_search_root" default="NodePath(&quot;..&quot;)">
+			Where to look for meshes and the skeleton. The default [code]..[/code] is the parent of the rig, which is the character when the rig is added next to its meshes.
+		</member>
+		<member name="skeleton_path" type="NodePath" setter="set_skeleton_path" getter="get_skeleton_path" default="NodePath(&quot;&quot;)">
+			The [Skeleton3D] with the eye and jaw bones. Empty means: use the skeleton of the first mesh, or the first one below [member search_root].
+		</member>
+		<member name="smoothing" type="float" setter="set_smoothing" getter="get_smoothing" default="0.0">
+			Time constant in seconds with which the values follow what they should be. [code]0[/code] means no smoothing, which is right when an animation already moves the values smoothly.
+		</member>
+	</members>
+	<constants>
+		<constant name="SHAPE_EYE_BLINK_LEFT" value="0" enum="Shape">
+			The ARKit channel [code]eyeBlinkLeft[/code].
+		</constant>
+		<constant name="SHAPE_EYE_LOOK_DOWN_LEFT" value="1" enum="Shape">
+			The ARKit channel [code]eyeLookDownLeft[/code].
+		</constant>
+		<constant name="SHAPE_EYE_LOOK_IN_LEFT" value="2" enum="Shape">
+			The ARKit channel [code]eyeLookInLeft[/code].
+		</constant>
+		<constant name="SHAPE_EYE_LOOK_OUT_LEFT" value="3" enum="Shape">
+			The ARKit channel [code]eyeLookOutLeft[/code].
+		</constant>
+		<constant name="SHAPE_EYE_LOOK_UP_LEFT" value="4" enum="Shape">
+			The ARKit channel [code]eyeLookUpLeft[/code].
+		</constant>
+		<constant name="SHAPE_EYE_SQUINT_LEFT" value="5" enum="Shape">
+			The ARKit channel [code]eyeSquintLeft[/code].
+		</constant>
+		<constant name="SHAPE_EYE_WIDE_LEFT" value="6" enum="Shape">
+			The ARKit channel [code]eyeWideLeft[/code].
+		</constant>
+		<constant name="SHAPE_EYE_BLINK_RIGHT" value="7" enum="Shape">
+			The ARKit channel [code]eyeBlinkRight[/code].
+		</constant>
+		<constant name="SHAPE_EYE_LOOK_DOWN_RIGHT" value="8" enum="Shape">
+			The ARKit channel [code]eyeLookDownRight[/code].
+		</constant>
+		<constant name="SHAPE_EYE_LOOK_IN_RIGHT" value="9" enum="Shape">
+			The ARKit channel [code]eyeLookInRight[/code].
+		</constant>
+		<constant name="SHAPE_EYE_LOOK_OUT_RIGHT" value="10" enum="Shape">
+			The ARKit channel [code]eyeLookOutRight[/code].
+		</constant>
+		<constant name="SHAPE_EYE_LOOK_UP_RIGHT" value="11" enum="Shape">
+			The ARKit channel [code]eyeLookUpRight[/code].
+		</constant>
+		<constant name="SHAPE_EYE_SQUINT_RIGHT" value="12" enum="Shape">
+			The ARKit channel [code]eyeSquintRight[/code].
+		</constant>
+		<constant name="SHAPE_EYE_WIDE_RIGHT" value="13" enum="Shape">
+			The ARKit channel [code]eyeWideRight[/code].
+		</constant>
+		<constant name="SHAPE_JAW_FORWARD" value="14" enum="Shape">
+			The ARKit channel [code]jawForward[/code].
+		</constant>
+		<constant name="SHAPE_JAW_LEFT" value="15" enum="Shape">
+			The ARKit channel [code]jawLeft[/code].
+		</constant>
+		<constant name="SHAPE_JAW_RIGHT" value="16" enum="Shape">
+			The ARKit channel [code]jawRight[/code].
+		</constant>
+		<constant name="SHAPE_JAW_OPEN" value="17" enum="Shape">
+			The ARKit channel [code]jawOpen[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_CLOSE" value="18" enum="Shape">
+			The ARKit channel [code]mouthClose[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_FUNNEL" value="19" enum="Shape">
+			The ARKit channel [code]mouthFunnel[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_PUCKER" value="20" enum="Shape">
+			The ARKit channel [code]mouthPucker[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_LEFT" value="21" enum="Shape">
+			The ARKit channel [code]mouthLeft[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_RIGHT" value="22" enum="Shape">
+			The ARKit channel [code]mouthRight[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_SMILE_LEFT" value="23" enum="Shape">
+			The ARKit channel [code]mouthSmileLeft[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_SMILE_RIGHT" value="24" enum="Shape">
+			The ARKit channel [code]mouthSmileRight[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_FROWN_LEFT" value="25" enum="Shape">
+			The ARKit channel [code]mouthFrownLeft[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_FROWN_RIGHT" value="26" enum="Shape">
+			The ARKit channel [code]mouthFrownRight[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_DIMPLE_LEFT" value="27" enum="Shape">
+			The ARKit channel [code]mouthDimpleLeft[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_DIMPLE_RIGHT" value="28" enum="Shape">
+			The ARKit channel [code]mouthDimpleRight[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_STRETCH_LEFT" value="29" enum="Shape">
+			The ARKit channel [code]mouthStretchLeft[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_STRETCH_RIGHT" value="30" enum="Shape">
+			The ARKit channel [code]mouthStretchRight[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_ROLL_LOWER" value="31" enum="Shape">
+			The ARKit channel [code]mouthRollLower[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_ROLL_UPPER" value="32" enum="Shape">
+			The ARKit channel [code]mouthRollUpper[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_SHRUG_LOWER" value="33" enum="Shape">
+			The ARKit channel [code]mouthShrugLower[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_SHRUG_UPPER" value="34" enum="Shape">
+			The ARKit channel [code]mouthShrugUpper[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_PRESS_LEFT" value="35" enum="Shape">
+			The ARKit channel [code]mouthPressLeft[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_PRESS_RIGHT" value="36" enum="Shape">
+			The ARKit channel [code]mouthPressRight[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_LOWER_DOWN_LEFT" value="37" enum="Shape">
+			The ARKit channel [code]mouthLowerDownLeft[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_LOWER_DOWN_RIGHT" value="38" enum="Shape">
+			The ARKit channel [code]mouthLowerDownRight[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_UPPER_UP_LEFT" value="39" enum="Shape">
+			The ARKit channel [code]mouthUpperUpLeft[/code].
+		</constant>
+		<constant name="SHAPE_MOUTH_UPPER_UP_RIGHT" value="40" enum="Shape">
+			The ARKit channel [code]mouthUpperUpRight[/code].
+		</constant>
+		<constant name="SHAPE_BROW_DOWN_LEFT" value="41" enum="Shape">
+			The ARKit channel [code]browDownLeft[/code].
+		</constant>
+		<constant name="SHAPE_BROW_DOWN_RIGHT" value="42" enum="Shape">
+			The ARKit channel [code]browDownRight[/code].
+		</constant>
+		<constant name="SHAPE_BROW_INNER_UP" value="43" enum="Shape">
+			The ARKit channel [code]browInnerUp[/code].
+		</constant>
+		<constant name="SHAPE_BROW_OUTER_UP_LEFT" value="44" enum="Shape">
+			The ARKit channel [code]browOuterUpLeft[/code].
+		</constant>
+		<constant name="SHAPE_BROW_OUTER_UP_RIGHT" value="45" enum="Shape">
+			The ARKit channel [code]browOuterUpRight[/code].
+		</constant>
+		<constant name="SHAPE_CHEEK_PUFF" value="46" enum="Shape">
+			The ARKit channel [code]cheekPuff[/code].
+		</constant>
+		<constant name="SHAPE_CHEEK_SQUINT_LEFT" value="47" enum="Shape">
+			The ARKit channel [code]cheekSquintLeft[/code].
+		</constant>
+		<constant name="SHAPE_CHEEK_SQUINT_RIGHT" value="48" enum="Shape">
+			The ARKit channel [code]cheekSquintRight[/code].
+		</constant>
+		<constant name="SHAPE_NOSE_SNEER_LEFT" value="49" enum="Shape">
+			The ARKit channel [code]noseSneerLeft[/code].
+		</constant>
+		<constant name="SHAPE_NOSE_SNEER_RIGHT" value="50" enum="Shape">
+			The ARKit channel [code]noseSneerRight[/code].
+		</constant>
+		<constant name="SHAPE_TONGUE_OUT" value="51" enum="Shape">
+			The ARKit channel [code]tongueOut[/code].
+		</constant>
+		<constant name="SHAPE_MAX" value="52" enum="Shape">
+			Represents the size of the [enum Shape] enum: 52.
+		</constant>
+		<constant name="VISEME_SIL" value="0" enum="Viseme">
+			Silence: the mouth rests.
+		</constant>
+		<constant name="VISEME_PP" value="1" enum="Viseme">
+			p, b, m: lips pressed together.
+		</constant>
+		<constant name="VISEME_FF" value="2" enum="Viseme">
+			f, v: upper teeth on the lower lip.
+		</constant>
+		<constant name="VISEME_TH" value="3" enum="Viseme">
+			th: the tongue between the teeth.
+		</constant>
+		<constant name="VISEME_DD" value="4" enum="Viseme">
+			t, d.
+		</constant>
+		<constant name="VISEME_KK" value="5" enum="Viseme">
+			k, g.
+		</constant>
+		<constant name="VISEME_CH" value="6" enum="Viseme">
+			ch, j, sh.
+		</constant>
+		<constant name="VISEME_SS" value="7" enum="Viseme">
+			s, z.
+		</constant>
+		<constant name="VISEME_NN" value="8" enum="Viseme">
+			n, l.
+		</constant>
+		<constant name="VISEME_RR" value="9" enum="Viseme">
+			r.
+		</constant>
+		<constant name="VISEME_AA" value="10" enum="Viseme">
+			The vowel in "father": mouth wide open.
+		</constant>
+		<constant name="VISEME_E" value="11" enum="Viseme">
+			The vowel in "bed".
+		</constant>
+		<constant name="VISEME_I" value="12" enum="Viseme">
+			The vowel in "see" or "sit".
+		</constant>
+		<constant name="VISEME_O" value="13" enum="Viseme">
+			The vowel in "go": rounded, funnelled lips.
+		</constant>
+		<constant name="VISEME_U" value="14" enum="Viseme">
+			The vowel in "you": small, puckered lips.
+		</constant>
+		<constant name="VISEME_MAX" value="15" enum="Viseme">
+			Represents the size of the [enum Viseme] enum: 15.
+		</constant>
+		<constant name="FACING_PLUS_Z" value="0" enum="ModelFacing">
+			The character looks along +Z. This is how glTF models are made and how most imported characters stand.
+		</constant>
+		<constant name="FACING_MINUS_Z" value="1" enum="ModelFacing">
+			The character looks along -Z, the direction Godot calls forward for a node.
+		</constant>
+		<constant name="EYE_MODE_AUTO" value="0" enum="EyeMode">
+			Blend shapes if a mesh has eyeLook shapes, otherwise the eye bones.
+		</constant>
+		<constant name="EYE_MODE_SHAPES" value="1" enum="EyeMode">
+			Only the eyeLook blend shapes.
+		</constant>
+		<constant name="EYE_MODE_BONES" value="2" enum="EyeMode">
+			Only the eye bones.
+		</constant>
+		<constant name="EYE_MODE_BOTH" value="3" enum="EyeMode">
+			Shapes and bones. Use it when the shapes move the skin around the eyes and the bones turn the eyeballs.
+		</constant>
+		<constant name="EYE_MODE_OFF" value="4" enum="EyeMode">
+			The rig does not move the eyes.
+		</constant>
+		<constant name="JAW_MODE_AUTO" value="0" enum="JawMode">
+			The jawOpen shape if a mesh has it, otherwise the jaw bone.
+		</constant>
+		<constant name="JAW_MODE_SHAPES" value="1" enum="JawMode">
+			Only the jawOpen shape.
+		</constant>
+		<constant name="JAW_MODE_BONE" value="2" enum="JawMode">
+			Only the jaw bone.
+		</constant>
+		<constant name="JAW_MODE_BOTH" value="3" enum="JawMode">
+			Shape and bone.
+		</constant>
+	</constants>
+</class>

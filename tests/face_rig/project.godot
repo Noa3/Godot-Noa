@@ -1,0 +1,7 @@
+; Godot-Noa test project for FaceRig3D (ARKit face shapes, expressions, gaze, visemes), see docs/godot-noa/FACE_RIG.md
+config_version=5
+
+[application]
+
+config/name="face_rig"
+run/main_script="res://main.gd"

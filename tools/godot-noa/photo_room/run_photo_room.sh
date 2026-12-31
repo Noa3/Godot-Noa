@@ -13,6 +13,7 @@
 #   PYTHON_BPY=<python>        a Python with the bpy module, for the Cycles reference (default python3)
 #   REFERENCE=<png>            skip Cycles and use this reference picture
 #   RENDER_DRIVER=vulkan       passed to --rendering-driver
+#   SETTINGS="k=v ..."          extra project settings for every run, e.g. SETTINGS="rendering/pathtracing/max_diffuse_bounces=7"
 #   LOOK=1                     AgX tone mapping and glow in both engines, for a picture to look at (not for the numbers)
 # Needs: python3 with numpy and Pillow (and bpy for the reference), network access to polyhaven.com for the textures
 # (once; they are kept in <work folder>/assets), and a window system (on a headless box use xvfb-run).
@@ -51,7 +52,7 @@ for MODE in $MODES; do
 	PROJECT="$WORK/project_$MODE"
 	OUT="$WORK/$MODE$SUFFIX.png"
 	rm -f "$OUT" "${OUT%.png}.json"
-	python3 -I "$HERE/make_project.py" --mode "$MODE" --dest "$PROJECT" --assets "$WORK/assets" --repo "$REPO" > "$WORK/project_$MODE.txt"
+	python3 -I "$HERE/make_project.py" --mode "$MODE" --dest "$PROJECT" --assets "$WORK/assets" --repo "$REPO" $(for s in ${SETTINGS:-}; do echo --set "$s"; done) > "$WORK/project_$MODE.txt"
 	echo "== Godot run: $MODE"
 	ARGS=(--path "$PROJECT" --rendering-driver "$RENDER_DRIVER" --resolution 960x540)
 	if [ -n "${GPU_INDEX:-}" ]; then ARGS+=(--gpu-index "$GPU_INDEX"); fi

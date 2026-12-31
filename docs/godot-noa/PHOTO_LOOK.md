@@ -28,6 +28,8 @@ A check box next to "Add an agent guide". It is ticked by default only if `Rende
 | `rendering/quality/auto_level` | on | The quality level follows the hardware when the game starts. An integrated GPU gets Low (no SDFGI, no far shadows, no BBLight, no GTAO, FXAA), a mid card Medium, a strong card High or Ultra. See [DEVICE_TIERS.md](DEVICE_TIERS.md). |
 | `rendering/quality/auto_level_step_down` | on | If the frame time misses the target, the level steps down by itself and is remembered for that device. |
 | `rendering/environment/defaults/default_environment` | `res://default_env.tres` | An environment that every new 3D scene without its own gets: procedural sky as light and reflection source, SDFGI with occlusion, screen space reflections, SSIL, GTAO instead of the older SSAO, AgX tone mapping and a light glow. A template that brings its own default environment keeps it (the file is never replaced). |
+| `rendering/pathtracing/max_diffuse_bounces` | 4 | Only read when path tracing is switched on (the preset never does that). The engine default of 2 leaves indoor indirect light 1 to 1.5 stops too dark against Cycles. |
+| `pathtracing_samples_per_pixel` 8 and `pathtracing_max_bounces` 6 in the environment | | The same: path tracing converges from about 8 samples per pixel (1 to 2 samples give 40 to 65 % of the converged indirect light, 4 samples 80 %, 8 samples within 8 %). Engine defaults and every other project stay as they are. There is no per-level value: path tracing is not a quality level feature, and a weak GPU has neither ray tracing hardware nor the preset's SDFGI, so its cost never applies there. |
 
 The environment text lives in `editor/project_manager/project_photo_look.cpp` (`get_environment_text`).
 
@@ -35,7 +37,7 @@ Because the level then drives the picture, the individual project settings for a
 
 ## What is deliberately not in it
 
-- Path tracing and ray tracing stay off. They need a player switch and a ray tracing GPU.
+- Path tracing and ray tracing stay off. They need a player switch and a ray tracing GPU. Only their starting values (samples, bounces) are set, see above.
 - No local exposure, auto exposure or camera attributes: they live on a camera or a volume node of the scene, not in project settings.
 - Motion blur, ray-traced reflections and shadows, virtual shadow maps and water or terrain are other work.
 

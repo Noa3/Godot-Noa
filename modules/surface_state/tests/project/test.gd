@@ -229,22 +229,64 @@ func snow_tests() -> void:
 		m.evaporation = 0.0
 		m.flow = 0.0
 		m.recover = 0.0
-		# Slow snow: 0.0025 mm per step must not round away in half floats once the snow is a few millimetres deep.
+		# Slow snow: once the snow is 4 cm deep, a step of 0.01 mm is less than half a half-float step and would round
+		# away. Work is spread over frames (like a game does) so that no frame queues more than a weak GPU survives.
 		var slow := make_map(gpu)
 		await wait_ready(slow)
-		slow.step_rate = 4.0
-		slow.snow_rate = 0.00001
+		slow.step_rate = 1.0
 		slow.temperature = -5.0
 		slow.snowfall = 1.0
 		slow.infiltration = 0.0
-		for i in 4000:
-			slow.advance(0.25)
+		slow.snow_rate = 0.001
+		for i in 40:
+			slow.advance(1.0)
+		slow.snow_rate = 0.00001
+		for i in 500:
+			slow.advance(1.0)
+			if i % 50 == 49:
+				await get_tree().process_frame
 		var sl := read(slow, 0)
 		var total := 0.0
 		for dx in 10:
 			for dz in 10:
 				total += at(slow, sl, 0, 0, 1.0 + dx * 0.04, 1.0 + dz * 0.04).a
-		check(absf(total / 100.0 - 0.01) < 0.0004, tag + "slow snowfall keeps building in half floats (%.5f m after 1000 s, expected 0.01)" % (total / 100.0))
+		check(absf(total / 100.0 - 0.045) < 0.0004, tag + "slow snowfall keeps building in half floats (%.5f m, expected 0.045)" % (total / 100.0))
+		# A catch-up that queues a lot of work in one frame is spread over frames, and a read-back still sees all of it.
+		var burst := make_map(gpu)
+		await wait_ready(burst)
+		burst.step_rate = 1.0
+		burst.temperature = -5.0
+		burst.snowfall = 1.0
+		burst.snow_rate = 0.001
+		for i in 1000:
+			burst.advance(1.0)
+		var bi := burst.get_state_image(0, 0) # flush() inside runs the rest in slices
+		var burst_depth := at(burst, [bi, bi], 0, 0, 0.5, 0.5).a
+		check(absf(burst_depth - 1.0) < 0.02, tag + "a read-back after 1000 queued steps sees all of them (%.4f m of 1.0)" % burst_depth)
+		check(burst.get_pending_steps() == 0, tag + "nothing is pending after the read-back")
+		# Per frame only a slice is done, and the rest of the catch-up finishes over the next frames.
+		var paced := make_map(gpu)
+		await wait_ready(paced)
+		paced.step_rate = 1.0
+		paced.catch_up_steps = 16
+		paced.temperature = -5.0
+		paced.snowfall = 1.0
+		paced.snow_rate = 0.001
+		for i in 400:
+			paced.advance(1.0)
+		var queued := paced.get_pending_steps()
+		await get_tree().process_frame
+		var remaining := paced.get_pending_steps()
+		check(queued > 700 and remaining > 0 and remaining >= queued - 16 * 4, tag + "a frame does only a slice of a 400 step catch-up (%d of %d steps still queued)" % [remaining, queued])
+		var frames_needed := 0
+		for i in 400:
+			if paced.get_pending_steps() == 0:
+				break
+			await get_tree().process_frame
+			frames_needed += 1
+		check(paced.get_pending_steps() == 0 and frames_needed > 5, tag + "the catch-up finishes over the next frames (%d frames)" % frames_needed)
+		var pi := read(paced, 0)
+		check(absf(at(paced, pi, 0, 0, 0.5, 0.5).a - 0.4) < 0.01, tag + "and ends in the right state (%.4f m of 0.4)" % at(paced, pi, 0, 0, 0.5, 0.5).a)
 		# A print and a compacted spot before it snows.
 		m.stamp(Vector3(2, 0, 2), 0.0, 0.3, 0.3, 0.03, SurfaceStateMap.PATTERN_ELLIPSE, {"softness": 0.6, "compaction": 0.0})
 		m.stamp(Vector3(-2, 0, 2), 0.0, 0.3, 0.3, 0.0005, SurfaceStateMap.PATTERN_ELLIPSE, {"softness": 0.6, "compaction": 1.0})

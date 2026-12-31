@@ -32,6 +32,7 @@
 
 #include "core/templates/paged_allocator.h"
 #include "servers/rendering/multi_uma_buffer.h"
+#include "servers/rendering/render_list_sort.h"
 #include "servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 
@@ -58,7 +59,7 @@ private:
 	};
 
 	enum {
-		MAX_LIGHTMAPS = 8,
+		MAX_LIGHTMAPS = 32, // Capacity of the arrays; how many are used is decided at start (LightStorage::get_max_visible_lightmaps).
 		MAX_RDL_CULL = 8, // maximum number of reflection probes, decals or lights we can cull per geometry instance
 		INSTANCE_DATA_BUFFER_MIN_SIZE = 4096
 	};
@@ -73,7 +74,8 @@ private:
 	/* Scene Shader */
 
 	SceneShaderForwardMobile scene_shader;
-	bool disable_ubershaders = false;
+	// Draw consecutive identical elements with a single instanced draw call (see _fill_instance_data).
+	bool merge_identical_instances = true;
 
 	/* Render Buffer */
 
@@ -141,6 +143,7 @@ private:
 		uint32_t element_offset = 0;
 		uint32_t subpass = 0;
 		bool use_material_feedback = false;
+		bool use_depth_clamp = false;
 
 		RenderListParameters(GeometryInstanceSurfaceDataCache **p_elements, RenderElementInfo *p_element_info, int p_element_count, bool p_reverse_cull, PassMode p_pass_mode, RID p_render_pass_uniform_set, SceneShaderForwardMobile::ShaderSpecialization p_base_specialization, bool p_force_wireframe = false, const Vector2 &p_uv_offset = Vector2(), float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, uint32_t p_view_count = 1, uint32_t p_element_offset = 0, bool p_use_material_feedback = false) {
 			elements = p_elements;
@@ -163,7 +166,8 @@ private:
 
 	/* Render shadows */
 
-	void _render_shadow_pass(RID p_light, RID p_shadow_atlas, int p_pass, const PagedArray<RenderGeometryInstance *> &p_instances, float p_lod_distance_multiplier = 0, float p_screen_mesh_lod_threshold = 0.0, bool p_open_pass = true, bool p_close_pass = true, bool p_clear_region = true, RenderingServerTypes::RenderInfo *p_render_info = nullptr, const Transform3D &p_main_cam_transform = Transform3D());
+	virtual uint64_t _shadow_lod_signature(const PagedArray<RenderGeometryInstance *> &p_instances, float p_lod_distance_multiplier, float p_screen_mesh_lod_threshold, const Transform3D &p_main_cam_transform) override;
+	void _render_shadow_pass(RID p_light, RID p_shadow_atlas, int p_pass, const PagedArray<RenderGeometryInstance *> &p_instances, float p_lod_distance_multiplier = 0, float p_screen_mesh_lod_threshold = 0.0, bool p_open_pass = true, bool p_close_pass = true, bool p_clear_region = true, RenderingServerTypes::RenderInfo *p_render_info = nullptr, const Transform3D &p_main_cam_transform = Transform3D(), const RenderShadowData *p_shadow_data = nullptr);
 	void _render_shadow_begin();
 	void _render_shadow_append(RID p_framebuffer, const PagedArray<RenderGeometryInstance *> &p_instances, const Projection &p_projection, const Transform3D &p_transform, float p_zfar, float p_bias, float p_normal_bias, bool p_use_dp, bool p_use_dp_flip, bool p_use_pancake, float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, const Rect2i &p_rect = Rect2i(), bool p_flip_y = false, bool p_clear_region = true, bool p_begin = true, bool p_end = true, RenderingServerTypes::RenderInfo *p_render_info = nullptr, const Transform3D &p_main_cam_transform = Transform3D());
 	void _render_shadow_process();
@@ -320,6 +324,11 @@ private:
 			RID framebuffer;
 			Rect2i rect;
 			bool clear_depth;
+			bool use_depth_clamp = false;
+
+			// Static shadow cache: a copy to run before drawing (put the kept depth back) and one after (keep what was drawn).
+			ShadowCacheCopy cache_before;
+			ShadowCacheCopy cache_after;
 		};
 
 		LocalVector<ShadowPass> shadow_passes;
@@ -339,22 +348,12 @@ private:
 			element_info.clear();
 		}
 
-		//should eventually be replaced by radix
-
-		struct SortByKey {
-			_FORCE_INLINE_ bool operator()(const GeometryInstanceSurfaceDataCache *A, const GeometryInstanceSurfaceDataCache *B) const {
-				return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
-			}
-		};
-
 		void sort_by_key() {
-			SortArray<GeometryInstanceSurfaceDataCache *, SortByKey> sorter;
-			sorter.sort(elements.ptr(), elements.size());
+			RenderListKeySort::sort(elements.ptr(), elements.size());
 		}
 
 		void sort_by_key_range(uint32_t p_from, uint32_t p_size) {
-			SortArray<GeometryInstanceSurfaceDataCache *, SortByKey> sorter;
-			sorter.sort(elements.ptr() + p_from, p_size);
+			RenderListKeySort::sort(elements.ptr() + p_from, p_size);
 		}
 
 		struct SortByKeyAndStencil {
@@ -403,6 +402,7 @@ private:
 	};
 
 	struct RenderElementInfo {
+		enum { MAX_REPEATS = (1 << 20) - 1 };
 		union {
 			struct {
 				uint32_t lod_index : 8;
@@ -412,6 +412,9 @@ private:
 			};
 			uint32_t value;
 		};
+		// Number of consecutive elements (including this one) that are drawn with one instanced draw call.
+		// Set on every element of a run, counting down, so a run can be entered at any element.
+		uint32_t repeat;
 	};
 
 	static_assert(std::is_trivially_destructible_v<RenderElementInfo>);
@@ -648,7 +651,7 @@ public:
 
 	/* SDFGI UPDATE */
 
-	virtual void sdfgi_update(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, const Vector3 &p_world_position) override {}
+	virtual void sdfgi_update(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, const Vector3 &p_world_position, RID p_viewport) override {}
 	virtual int sdfgi_get_pending_region_count(const Ref<RenderSceneBuffers> &p_render_buffers) const override { return 0; }
 	virtual AABB sdfgi_get_pending_region_bounds(const Ref<RenderSceneBuffers> &p_render_buffers, int p_region) const override { return AABB(); }
 	virtual uint32_t sdfgi_get_pending_region_cascade(const Ref<RenderSceneBuffers> &p_render_buffers, int p_region) const override { return 0; }

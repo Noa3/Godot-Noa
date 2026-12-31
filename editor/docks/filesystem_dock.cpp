@@ -55,6 +55,7 @@
 #include "editor/gui/create_dialog.h"
 #include "editor/gui/directory_create_dialog.h"
 #include "editor/gui/editor_dir_dialog.h"
+#include "editor/gui/editor_stall_log.h"
 #include "editor/import/3d/scene_import_settings.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
 #include "editor/inspector/editor_resource_preview.h"
@@ -73,6 +74,7 @@
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/editor_settings_dialog.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/shader/shader_create_dialog.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
@@ -212,6 +214,51 @@ void FileSystemList::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("item_edited"));
 }
 
+void FileSystemList::_notification(int p_what) {
+	if (p_what != NOTIFICATION_DRAW) {
+		return;
+	}
+	FileSystemDock *dock = FileSystemDock::get_singleton();
+	if (!dock || !dock->has_path_marks()) {
+		return;
+	}
+	// Draws the badge of packages (version control, ...) over the icon of each marked item.
+	const Rect2 view(Point2(), get_size());
+	const Size2 icon_size = get_fixed_icon_size();
+	const bool icon_on_top = get_icon_mode() == ICON_MODE_TOP;
+	Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("Label"));
+	const int font_size = MAX(8, get_theme_font_size(SceneStringName(font_size), SNAME("Label")) - 3);
+	for (int i = 0; i < get_item_count(); i++) {
+		const Variant meta = get_item_metadata(i);
+		if (meta.get_type() != Variant::STRING) {
+			continue;
+		}
+		FileSystemDock::PathMark mark;
+		if (!dock->get_path_mark(meta, mark)) {
+			continue;
+		}
+		const Rect2 item = get_item_rect(i, false);
+		if (!item.intersects(view)) {
+			continue;
+		}
+		Rect2 icon;
+		icon.size = icon_size;
+		if (icon_on_top) {
+			icon.position = Point2(item.position.x + (item.size.x - icon_size.x) / 2, item.position.y + 2 * EDSCALE);
+		} else {
+			icon.position = Point2(item.position.x + 4 * EDSCALE, item.position.y + (item.size.y - icon_size.y) / 2);
+		}
+		const real_t radius = MAX(5.0 * EDSCALE, icon_size.x * 0.17);
+		const Point2 center = icon.position + icon.size - Point2(radius, radius) * 0.6;
+		draw_circle(center, radius + 1.5 * EDSCALE, Color(0, 0, 0, 0.6));
+		draw_circle(center, radius, mark.color);
+		if (!mark.badge.is_empty() && font.is_valid() && radius >= 7 * EDSCALE) {
+			const Size2 text_size = font->get_string_size(mark.badge, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size);
+			draw_string(font, center + Point2(-text_size.x / 2, font->get_ascent(font_size) - text_size.y / 2), mark.badge, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.85));
+		}
+	}
+}
+
 FileSystemList::FileSystemList() {
 	set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 
@@ -256,6 +303,7 @@ void FileSystemDock::_create_tree(TreeItem *p_parent, EditorFileSystemDirectory 
 	if (dname.is_empty()) {
 		dname = "res://";
 		resources_item = subdirectory_item;
+		// Unity calls the root of the project files "Assets"; only the shown text changes, the paths stay res://.
 	}
 
 	// Set custom folder color (if applicable).
@@ -280,7 +328,10 @@ void FileSystemDock::_create_tree(TreeItem *p_parent, EditorFileSystemDirectory 
 		}
 	}
 
-	subdirectory_item->set_text(0, dname);
+	subdirectory_item->set_text(0, subdirectory_item == resources_item && NoaUIMode::is_unity() ? String(TTRC("Assets")) : dname);
+	if (subdirectory_item == resources_item && NoaUIMode::is_unity()) {
+		subdirectory_item->set_auto_translate_mode(0, AUTO_TRANSLATE_MODE_ALWAYS);
+	}
 	subdirectory_item->set_structured_text_bidi_override(0, TextServer::STRUCTURED_TEXT_FILE);
 	subdirectory_item->set_icon(0, get_editor_theme_icon(SNAME("Folder")));
 	if (da->is_link(lpath)) {
@@ -290,6 +341,7 @@ void FileSystemDock::_create_tree(TreeItem *p_parent, EditorFileSystemDirectory 
 	subdirectory_item->set_selectable(0, true);
 	subdirectory_item->set_metadata(0, lpath);
 	folder_map[lpath] = subdirectory_item;
+	_decorate_tree_item(subdirectory_item);
 
 	if (current_path == lpath || p_selected_paths.has(lpath) || ((display_mode != DISPLAY_MODE_TREE_ONLY) && (current_path.get_base_dir() == lpath))) {
 		subdirectory_item->select(0, current_path == lpath);
@@ -360,6 +412,7 @@ void FileSystemDock::_create_tree(TreeItem *p_parent, EditorFileSystemDirectory 
 			if (main_scene_path == file_metadata) {
 				file_item->set_custom_color(0, get_theme_color(SNAME("accent_color"), EditorStringName(Editor)));
 			}
+			_decorate_tree_item(file_item);
 			if (files_shown) {
 				_queue_tree_item_preview(file_item, file_metadata);
 			}
@@ -402,6 +455,7 @@ Vector<String> FileSystemDock::get_uncollapsed_paths() const {
 }
 
 void FileSystemDock::_update_tree(const Vector<String> &p_uncollapsed_paths, bool p_uncollapse_root, bool p_scroll_to_selected, const Vector<String> &p_override_selection) {
+	EDITOR_STALL_SCOPE("FileSystemDock::_update_tree");
 	const Vector<String> previous_selection = p_override_selection.is_empty() ? _tree_get_selected(false) : p_override_selection;
 
 	// Recreate the tree.
@@ -443,6 +497,30 @@ void FileSystemDock::_update_tree(const Vector<String> &p_uncollapsed_paths, boo
 	const Color default_folder_color = get_theme_color(SNAME("folder_icon_color"), SNAME("FileDialog"));
 
 	const int icon_size = get_theme_constant(SNAME("class_icon_size"), EditorStringName(Editor));
+	// Unity-like saved searches at the top of the favorites. A click sets the search of the Project dock.
+	if (NoaUIMode::is_unity()) {
+		struct SavedSearch {
+			const char *label;
+			const char *filter;
+		};
+		static const SavedSearch saved_searches[] = {
+			{ TTRC("All Materials"), "t:material" },
+			{ TTRC("All Models"), ".glb,.gltf,.fbx,.blend,.obj,.dae" },
+			{ TTRC("All Prefabs"), ".tscn,.scn" },
+		};
+		for (const SavedSearch &saved : saved_searches) {
+			TreeItem *ti = tree->create_item(favorites_item);
+			ti->set_text(0, saved.label);
+			ti->set_auto_translate_mode(0, AUTO_TRANSLATE_MODE_ALWAYS);
+			ti->set_icon(0, get_editor_theme_icon(SNAME("Search")));
+			ti->set_icon_max_width(0, get_theme_constant(SNAME("class_icon_size"), EditorStringName(Editor)));
+			ti->set_tooltip_text(0, vformat(TTR("Search: %s"), saved.filter));
+			ti->set_selectable(0, true);
+			ti->set_metadata(0, String("search:") + saved.filter);
+			ti->set_accept_children(false);
+		}
+	}
+
 	for (const String &favorite : favorite_paths) {
 		if (!favorite.begins_with("res://")) {
 			continue;
@@ -614,9 +692,10 @@ void FileSystemDock::_notification(int p_what) {
 
 			always_show_folders = bool(EDITOR_GET("docks/filesystem/always_show_folders"));
 			thumbnail_size_setting = EDITOR_GET("docks/filesystem/thumbnail_size");
-			thumbnail_size_slider->set_value(thumbnail_size_setting);
+			thumbnail_size_slider->set_value_no_signal(thumbnail_size_setting);
 
-			set_file_list_display_mode(FileSystemDock::FILE_LIST_DISPLAY_LIST);
+			// One column shows the list; the two column layouts default to thumbnails (Unity).
+			set_file_list_display_mode(display_mode == DISPLAY_MODE_TREE_ONLY ? FILE_LIST_DISPLAY_LIST : FILE_LIST_DISPLAY_THUMBNAILS);
 
 			_update_display_mode();
 
@@ -671,6 +750,7 @@ void FileSystemDock::_notification(int p_what) {
 		case NOTIFICATION_LAYOUT_DIRECTION_CHANGED:
 		case NOTIFICATION_THEME_CHANGED: {
 			_update_display_mode(true);
+			layout_menu_button->set_button_icon(get_editor_theme_icon(SNAME("GuiTabMenuHl")));
 
 			StringName mode_icon = "Panels1";
 			if (display_mode == DISPLAY_MODE_VSPLIT) {
@@ -722,7 +802,7 @@ void FileSystemDock::_notification(int p_what) {
 			int new_thumbnail_size_setting = EDITOR_GET("docks/filesystem/thumbnail_size");
 			if (new_thumbnail_size_setting != thumbnail_size_setting) {
 				thumbnail_size_setting = new_thumbnail_size_setting;
-				thumbnail_size_slider->set_value(thumbnail_size_setting);
+				thumbnail_size_slider->set_value_no_signal(file_list_display_mode == FILE_LIST_DISPLAY_LIST ? 16 : thumbnail_size_setting);
 				do_redraw = true;
 			}
 
@@ -751,6 +831,15 @@ void FileSystemDock::_tree_multi_selected(Object *p_item, int p_column, bool p_s
 	// Tree item selected.
 	TreeItem *selected = tree->get_selected();
 	if (!selected) {
+		return;
+	}
+
+	if (String(selected->get_metadata(0)).begins_with("search:")) {
+		// A saved search: show its result in the search of this dock.
+		const String filter = String(selected->get_metadata(0)).substr(7);
+		tree_search_box->set_text(filter);
+		file_list_search_box->set_text(filter);
+		_search_changed(filter, tree_search_box);
 		return;
 	}
 
@@ -807,6 +896,54 @@ void FileSystemDock::_set_current_path_line_edit_text(const String &p_path) {
 		current_path_line_edit->set_text(TTR("Favorites"));
 	} else {
 		current_path_line_edit->set_text(current_path);
+	}
+	_update_breadcrumb();
+}
+
+void FileSystemDock::_breadcrumb_pressed(const String &p_path) {
+	_navigate_to_path(p_path);
+}
+
+void FileSystemDock::_update_breadcrumb() {
+	if (!breadcrumb_hb) {
+		return;
+	}
+	for (int i = breadcrumb_hb->get_child_count() - 1; i >= 0; i--) {
+		Node *c = breadcrumb_hb->get_child(i);
+		breadcrumb_hb->remove_child(c);
+		c->queue_free();
+	}
+	Vector<String> parts; // Display name and path pairs.
+	if (current_path == "Favorites") {
+		parts.push_back(TTR("Favorites"));
+		parts.push_back("Favorites");
+	} else {
+		parts.push_back(NoaUIMode::is_unity() ? TTR("Assets") : String("res://"));
+		parts.push_back("res://");
+		String walked = "res://";
+		for (const String &folder : current_path.trim_prefix("res://").trim_suffix("/").split("/", false)) {
+			walked = walked.path_join(folder) + "/";
+			parts.push_back(folder);
+			parts.push_back(walked);
+		}
+	}
+	for (int i = 0; i < parts.size(); i += 2) {
+		if (i > 0) {
+			Label *sep = memnew(Label);
+			sep->set_text(">");
+			sep->set_modulate(Color(1, 1, 1, 0.6));
+			breadcrumb_hb->add_child(sep);
+		}
+		Button *b = memnew(Button);
+		b->set_theme_type_variation("FlatButton");
+		b->set_text(parts[i]);
+		b->set_tooltip_text(parts[i + 1]);
+		if (i + 2 >= parts.size()) {
+			b->set_disabled(true); // The folder shown now.
+		} else {
+			b->connect(SceneStringName(pressed), callable_mp(this, &FileSystemDock::_breadcrumb_pressed).bind(parts[i + 1]));
+		}
+		breadcrumb_hb->add_child(b);
 	}
 }
 
@@ -1039,6 +1176,7 @@ void FileSystemDock::_set_file_display(bool p_active) {
 		button_file_list_display_mode->set_button_icon(get_editor_theme_icon(SNAME("FileList")));
 		button_file_list_display_mode->set_tooltip_text(TTRC("View items as a list."));
 	}
+	thumbnail_size_slider->set_value_no_signal(p_active ? 16 : thumbnail_size_setting);
 
 	_update_file_list(true);
 }
@@ -1095,6 +1233,7 @@ void FileSystemDock::_search(EditorFileSystemDirectory *p_path, List<FileInfo> *
 }
 
 void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<String> &p_override_selection) {
+	EDITOR_STALL_SCOPE("FileSystemDock::_update_file_list");
 	// Register the previously selected items.
 	Vector<String> previous_selection;
 	if (p_keep_selection) {
@@ -1146,7 +1285,7 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 		files->set_fixed_icon_size(Size2(icon_size, icon_size));
 	}
 
-	thumbnail_size_slider->set_visible(use_thumbnails);
+	thumbnail_size_slider->set_visible(true);
 
 	Ref<Texture2D> folder_icon = (use_thumbnails) ? folder_thumbnail : get_theme_icon(SNAME("folder"), SNAME("FileDialog"));
 	const Color default_folder_color = get_theme_color(SNAME("folder_icon_color"), SNAME("FileDialog"));
@@ -1260,6 +1399,7 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 
 					files->add_item(dname, folder_icon, true);
 					files->set_item_metadata(-1, dpath);
+					_decorate_list_item(files->get_item_count() - 1);
 					Color this_folder_color = has_custom_color ? folder_colors[assigned_folder_colors[dpath]] : inherited_folder_color;
 					if (!editor_is_dark_icon_and_font && this_folder_color != default_folder_color) {
 						this_folder_color *= ITEM_COLOR_SCALE;
@@ -1355,6 +1495,7 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 			}
 		}
 		files->set_item_tooltip(item_index, tooltip);
+		_decorate_list_item(item_index);
 	}
 
 	// If we have any selected items retained, one must be set as the current one.
@@ -2287,6 +2428,13 @@ Vector<String> FileSystemDock::_tree_get_selected(bool remove_self_inclusion, bo
 		selected = tree->get_next_selected(selected);
 	}
 
+	// The saved searches of the favorites are no paths.
+	for (int i = selected_strings.size() - 1; i >= 0; i--) {
+		if (selected_strings[i].begins_with("search:")) {
+			selected_strings.remove_at(i);
+		}
+	}
+
 	if (remove_self_inclusion) {
 		selected_strings = _remove_self_included_paths(selected_strings);
 	}
@@ -3196,6 +3344,17 @@ bool FileSystemDock::_matches_all_search_tokens(const String &p_text, const Stri
 			}
 			continue;
 		}
+		if (t.begins_with(".") && t.contains(",")) {
+			// Several file extensions, e.g. ".glb,.fbx": any of them (used by the saved searches).
+			bool any = false;
+			for (const String &ext : t.split(",", false)) {
+				any = any || s.ends_with(ext);
+			}
+			if (!any) {
+				return false;
+			}
+			continue;
+		}
 		if (!s.contains(t) && !s.matchn(t)) {
 			return false;
 		}
@@ -3212,6 +3371,50 @@ void FileSystemDock::_rescan() {
 
 	_set_scanning_mode();
 	EditorFileSystem::get_singleton()->scan();
+}
+
+enum LayoutMenuId {
+	LAYOUT_ONE_COLUMN,
+	LAYOUT_TWO_COLUMN,
+	LAYOUT_TWO_COLUMN_STACKED,
+	LAYOUT_ICONS,
+	LAYOUT_LIST,
+};
+
+void FileSystemDock::_layout_menu_prepare() {
+	PopupMenu *p = layout_menu_button->get_popup();
+	p->set_item_checked(p->get_item_index(LAYOUT_ONE_COLUMN), display_mode == DISPLAY_MODE_TREE_ONLY);
+	p->set_item_checked(p->get_item_index(LAYOUT_TWO_COLUMN), display_mode == DISPLAY_MODE_HSPLIT);
+	p->set_item_checked(p->get_item_index(LAYOUT_TWO_COLUMN_STACKED), display_mode == DISPLAY_MODE_VSPLIT);
+	const bool two = display_mode != DISPLAY_MODE_TREE_ONLY;
+	p->set_item_checked(p->get_item_index(LAYOUT_ICONS), file_list_display_mode == FILE_LIST_DISPLAY_THUMBNAILS);
+	p->set_item_checked(p->get_item_index(LAYOUT_LIST), file_list_display_mode == FILE_LIST_DISPLAY_LIST);
+	p->set_item_disabled(p->get_item_index(LAYOUT_ICONS), !two);
+	p->set_item_disabled(p->get_item_index(LAYOUT_LIST), !two);
+}
+
+void FileSystemDock::_layout_menu_pressed(int p_id) {
+	switch (p_id) {
+		case LAYOUT_ONE_COLUMN:
+		case LAYOUT_TWO_COLUMN:
+		case LAYOUT_TWO_COLUMN_STACKED: {
+			const DisplayMode mode = p_id == LAYOUT_ONE_COLUMN ? DISPLAY_MODE_TREE_ONLY : (p_id == LAYOUT_TWO_COLUMN ? DISPLAY_MODE_HSPLIT : DISPLAY_MODE_VSPLIT);
+			if (mode != display_mode) {
+				if (display_mode == DISPLAY_MODE_TREE_ONLY) {
+					// Coming from One Column: Two Column starts with icons.
+					set_file_list_display_mode(FILE_LIST_DISPLAY_THUMBNAILS);
+				}
+				set_display_mode(mode);
+				emit_signal(SNAME("display_mode_changed"));
+			}
+		} break;
+		case LAYOUT_ICONS: {
+			set_file_list_display_mode(FILE_LIST_DISPLAY_THUMBNAILS);
+		} break;
+		case LAYOUT_LIST: {
+			set_file_list_display_mode(FILE_LIST_DISPLAY_LIST);
+		} break;
+	}
 }
 
 void FileSystemDock::_change_split_mode() {
@@ -3302,6 +3505,144 @@ void FileSystemDock::remove_resource_tooltip_plugin(const Ref<EditorResourceTool
 	tooltip_plugins.remove_at(index);
 }
 
+String FileSystemDock::_normalize_mark_path(const String &p_path) {
+	String path = p_path;
+	while (path.length() > 6 && path.ends_with("/")) {
+		path = path.left(-1);
+	}
+	return path;
+}
+
+void FileSystemDock::set_path_marks(const StringName &p_source, const Dictionary &p_marks) {
+	HashMap<String, PathMark> marks;
+	for (const KeyValue<Variant, Variant> &kv : p_marks) {
+		if (kv.key.get_type() != Variant::STRING || kv.value.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary info = kv.value;
+		PathMark mark;
+		mark.color = info.get("color", Color(1, 1, 1));
+		mark.badge = info.get("badge", String());
+		mark.tooltip = info.get("tooltip", String());
+		marks[_normalize_mark_path(kv.key)] = mark;
+	}
+	if (marks.is_empty()) {
+		clear_path_marks(p_source);
+		return;
+	}
+	path_marks[p_source] = marks;
+	if (!path_mark_sources.has(p_source)) {
+		path_mark_sources.push_back(p_source);
+	}
+	_apply_path_marks();
+}
+
+void FileSystemDock::clear_path_marks(const StringName &p_source) {
+	if (!path_marks.has(p_source)) {
+		return;
+	}
+	path_marks.erase(p_source);
+	path_mark_sources.erase(p_source);
+	_apply_path_marks();
+}
+
+bool FileSystemDock::get_path_mark(const String &p_path, PathMark &r_mark) const {
+	if (path_mark_sources.is_empty()) {
+		return false;
+	}
+	const String path = _normalize_mark_path(p_path);
+	for (const StringName &source : path_mark_sources) {
+		const HashMap<String, PathMark>::ConstIterator it = path_marks[source].find(path);
+		if (it) {
+			r_mark = it->value;
+			return true;
+		}
+	}
+	return false;
+}
+
+void FileSystemDock::_decorate_tree_item(TreeItem *p_item, bool p_force) {
+	if (!p_item || (path_mark_sources.is_empty() && !p_force)) {
+		return; // Items are built clean; only a change of the marks has to reset them.
+	}
+	const Variant meta = p_item->get_metadata(0);
+	if (meta.get_type() != Variant::STRING) {
+		return;
+	}
+	const String path = meta;
+	if (!path.begins_with("res://")) {
+		return; // The "Favorites" group and saved searches.
+	}
+	const bool is_dir = path.ends_with("/");
+	PathMark mark;
+	if (get_path_mark(path, mark)) {
+		p_item->set_custom_color(0, mark.color);
+		p_item->set_suffix(0, mark.badge.is_empty() ? String() : " " + mark.badge);
+		if (is_dir && !mark.tooltip.is_empty()) {
+			p_item->set_tooltip_text(0, String::chr(0x200B) + mark.tooltip);
+		}
+	} else {
+		if (path == main_scene_path) {
+			p_item->set_custom_color(0, get_theme_color(SNAME("accent_color"), EditorStringName(Editor)));
+		} else {
+			p_item->clear_custom_color(0);
+		}
+		if (!p_item->get_suffix(0).is_empty()) {
+			p_item->set_suffix(0, String());
+		}
+		if (is_dir && p_item->get_tooltip_text(0).begins_with(String::chr(0x200B))) {
+			p_item->set_tooltip_text(0, String());
+		}
+	}
+}
+
+void FileSystemDock::_decorate_list_item(int p_index) {
+	const Variant meta = files->get_item_metadata(p_index);
+	if (meta.get_type() != Variant::STRING) {
+		return;
+	}
+	const String path = meta;
+	// The tooltip keeps a marker line so that a changed mark can replace its own text.
+	String tooltip = files->get_item_tooltip(p_index);
+	const int marker = tooltip.find("\n\u200B");
+	if (marker != -1) {
+		tooltip = tooltip.left(marker);
+	}
+	PathMark mark;
+	if (get_path_mark(path, mark)) {
+		files->set_item_custom_fg_color(p_index, mark.color);
+		if (!mark.tooltip.is_empty()) {
+			tooltip += "\n\u200B" + mark.tooltip;
+		}
+	} else if (path == main_scene_path) {
+		files->set_item_custom_fg_color(p_index, get_theme_color(SNAME("accent_color"), EditorStringName(Editor)));
+	} else {
+		files->set_item_custom_fg_color(p_index, Color());
+	}
+	files->set_item_tooltip(p_index, tooltip);
+}
+
+void FileSystemDock::_apply_path_marks_to_tree_item(TreeItem *p_item) {
+	for (TreeItem *child = p_item->get_first_child(); child; child = child->get_next()) {
+		_decorate_tree_item(child, true);
+		_apply_path_marks_to_tree_item(child);
+	}
+}
+
+void FileSystemDock::_apply_path_marks() {
+	if (tree && tree->get_root()) {
+		TreeItem *root = tree->get_root();
+		_decorate_tree_item(root, true);
+		_apply_path_marks_to_tree_item(root);
+	}
+	if (files) {
+		for (int i = 0; i < files->get_item_count(); i++) {
+			_decorate_list_item(i);
+		}
+		files->queue_redraw();
+	}
+}
+
 String FileSystemDock::get_folder_path_at_mouse_position() const {
 	TreeItem *item = tree->get_item_at_position(tree->get_local_mouse_position());
 	if (!item) {
@@ -3323,7 +3664,15 @@ Control *FileSystemDock::create_tooltip_for_path(const String &p_path) const {
 	ERR_FAIL_COND_V(!FileAccess::exists(p_path), nullptr);
 
 	const String type = ResourceLoader::get_resource_type(p_path);
-	Control *tooltip = EditorResourceTooltipPlugin::make_default_tooltip(p_path);
+	VBoxContainer *default_tooltip = EditorResourceTooltipPlugin::make_default_tooltip(p_path);
+	PathMark mark;
+	if (get_path_mark(p_path, mark) && !mark.tooltip.is_empty()) {
+		Label *label = memnew(Label(mark.tooltip));
+		label->set_theme_type_variation(SNAME("TooltipLabel"));
+		label->add_theme_color_override(SceneStringName(font_color), mark.color);
+		default_tooltip->add_child(label);
+	}
+	Control *tooltip = default_tooltip;
 
 	for (const Ref<EditorResourceTooltipPlugin> &plugin : tooltip_plugins) {
 		if (plugin->handles(type)) {
@@ -3343,8 +3692,8 @@ Variant FileSystemDock::get_drag_data_fw(const Point2 &p_point, Control *p_from)
 		// Check if the first selected is in favorite.
 		TreeItem *selected = tree->get_next_selected(tree->get_root());
 		while (selected) {
-			if (selected == favorites_item) {
-				// The "Favorites" item is not draggable.
+			if (selected == favorites_item || String(selected->get_metadata(0)).begins_with("search:")) {
+				// The "Favorites" item and the saved searches are not draggable.
 				return Variant();
 			}
 
@@ -3403,7 +3752,7 @@ bool FileSystemDock::can_drop_data_fw(const Point2 &p_point, const Variant &p_da
 			return (drop_section == 1); // The parent, first fav.
 		}
 		if (ti->get_parent() && favorites_item == ti->get_parent()) {
-			return true; // A favorite
+			return !String(ti->get_metadata(0)).begins_with("search:"); // A favorite
 		}
 		if (ti == resources_item) {
 			return (drop_section == -1); // The tree, last fav.
@@ -4056,8 +4405,10 @@ void FileSystemDock::_add_create_options(PopupMenu *p_popup, const String &p_bas
 	p_popup->add_icon_item(get_editor_theme_icon(SNAME("TextFile")), prefix_new ? TTRC("New TextFile...") : TTRC("TextFile..."), FILE_MENU_NEW_TEXTFILE);
 	p_popup->set_item_shortcut(-1, ED_GET_SHORTCUT("filesystem_dock/new_textfile"));
 	// Unity-style entries: created at once with a default name, then renamed in place.
-	p_popup->add_separator();
-	for (int k = 0; k < ProjectQuickCreate::KIND_MAX; k++) {
+	if (NoaUIMode::is_unity()) {
+		p_popup->add_separator();
+	}
+	for (int k = 0; NoaUIMode::is_unity() && k < ProjectQuickCreate::KIND_MAX; k++) {
 		const ProjectQuickCreate::Kind kind = (ProjectQuickCreate::Kind)k;
 		if (ProjectQuickCreate::is_available(kind)) {
 			p_popup->add_icon_item(get_editor_theme_icon(ProjectQuickCreate::get_icon(kind)), TTR(ProjectQuickCreate::get_label(kind)), QUICK_CREATE_BASE + k);
@@ -4120,7 +4471,18 @@ void FileSystemDock::_tree_empty_selected() {
 }
 
 void FileSystemDock::_thumbnail_size_changed(float p_value) {
+	if (p_value < 32) {
+		// Lowest position of the slider: list view. The thumbnail size stays as it was.
+		if (file_list_display_mode != FILE_LIST_DISPLAY_LIST) {
+			_set_file_display(true);
+		}
+		return;
+	}
 	thumbnail_size_setting = p_value;
+	if (file_list_display_mode == FILE_LIST_DISPLAY_LIST) {
+		_set_file_display(false);
+		return;
+	}
 	if (file_list_vb->is_visible()) {
 		_update_file_list(true);
 	}
@@ -4795,6 +5157,9 @@ void FileSystemDock::_on_open_editor_settings_file_exts() {
 void FileSystemDock::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("navigate_to_path", "path"), &FileSystemDock::navigate_to_path);
 
+	ClassDB::bind_method(D_METHOD("set_path_marks", "source", "marks"), &FileSystemDock::set_path_marks);
+	ClassDB::bind_method(D_METHOD("clear_path_marks", "source"), &FileSystemDock::clear_path_marks);
+
 	ClassDB::bind_method(D_METHOD("add_resource_tooltip_plugin", "plugin"), &FileSystemDock::add_resource_tooltip_plugin);
 	ClassDB::bind_method(D_METHOD("remove_resource_tooltip_plugin", "plugin"), &FileSystemDock::remove_resource_tooltip_plugin);
 
@@ -4814,10 +5179,10 @@ void FileSystemDock::_bind_methods() {
 
 FileSystemDock::FileSystemDock() {
 	singleton = this;
-	set_name(TTRC("Project")); // Unity-style naming (Godot-Noa).
+	set_name(NoaUIMode::is_unity() ? TTRC("Project") : TTRC("FileSystem")); // Unity naming (Godot-Noa), see NoaUIMode.
 	set_icon_name("Folder");
 	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("docks/open_filesystem", TTRC("Open FileSystem Dock"), KeyModifierMask::ALT | Key::F));
-	set_default_slot(EditorDock::DOCK_SLOT_BOTTOM_L); // Unity-style: Project panel at the bottom.
+	set_default_slot(NoaUIMode::is_unity() ? EditorDock::DOCK_SLOT_BOTTOM_L : EditorDock::DOCK_SLOT_LEFT_BR); // Unity: Project panel at the bottom.
 	set_available_layouts(DOCK_LAYOUT_ALL);
 
 	ProjectSettings::get_singleton()->add_hidden_prefix("file_customization/");
@@ -4904,6 +5269,26 @@ FileSystemDock::FileSystemDock() {
 	button_toggle_display_mode->set_theme_type_variation("FlatMenuButton");
 	toolbar_hbc->add_child(button_toggle_display_mode);
 
+	// Unity's two Project window layouts. They are stored with the editor layout (display mode, view mode).
+	layout_menu_button = memnew(MenuButton);
+	layout_menu_button->set_flat(false);
+	layout_menu_button->set_theme_type_variation("FlatMenuButton");
+	layout_menu_button->set_tooltip_text(TTRC("Project window layout."));
+	layout_menu_button->set_accessibility_name(TTRC("Project window layout."));
+	{
+		PopupMenu *p = layout_menu_button->get_popup();
+		p->add_radio_check_item(TTRC("One Column Layout"), LAYOUT_ONE_COLUMN);
+		p->add_radio_check_item(TTRC("Two Column Layout"), LAYOUT_TWO_COLUMN);
+		p->add_radio_check_item(TTRC("Two Column Layout (Stacked)"), LAYOUT_TWO_COLUMN_STACKED);
+		p->add_separator();
+		p->add_radio_check_item(TTRC("Icons"), LAYOUT_ICONS);
+		p->add_radio_check_item(TTRC("List"), LAYOUT_LIST);
+		p->connect("about_to_popup", callable_mp(this, &FileSystemDock::_layout_menu_prepare));
+		p->connect(SceneStringName(id_pressed), callable_mp(this, &FileSystemDock::_layout_menu_pressed));
+	}
+	layout_menu_button->set_visible(NoaUIMode::is_unity()); // Godot mode: Godot's own display mode button.
+	toolbar_hbc->add_child(layout_menu_button);
+
 	toolbar2_hbc = memnew(HBoxContainer);
 	top_vbc->add_child(toolbar2_hbc);
 
@@ -4963,6 +5348,10 @@ FileSystemDock::FileSystemDock() {
 	file_list_vb->set_v_size_flags(SIZE_EXPAND_FILL);
 	split_box->add_child(file_list_vb);
 
+	breadcrumb_hb = memnew(HBoxContainer);
+	breadcrumb_hb->set_visible(NoaUIMode::is_unity());
+	file_list_vb->add_child(breadcrumb_hb);
+
 	path_hb = memnew(HBoxContainer);
 	path_hb->set_h_size_flags(SIZE_EXPAND_FILL);
 	file_list_vb->add_child(path_hb);
@@ -4999,7 +5388,7 @@ FileSystemDock::FileSystemDock() {
 
 	thumbnail_size_slider = memnew(HSlider);
 	thumbnail_size_slider->set_value(EDITOR_GET("docks/filesystem/thumbnail_size"));
-	thumbnail_size_slider->set_min(32);
+	thumbnail_size_slider->set_min(16); // The lowest position is the list view (Unity: from list to large icons).
 	thumbnail_size_slider->set_max(224);
 	thumbnail_size_slider->set_step(16);
 	thumbnail_size_slider->set_custom_minimum_size(Size2(64 * EDSCALE, 0));

@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NetBitWriter" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes values bit by bit into a byte array for the network.
+	</brief_description>
+	<description>
+		Packs values into as few bits as needed, so that a state costs a few bytes instead of the full size of every value. Floats and vectors are stored with a fixed number of bits inside a range ([method write_float]), rotations as three small numbers ([method write_quaternion]), counts as variable length numbers ([method write_varint]). Read the data back with [NetBitReader], using the same calls in the same order.
+		[NetStateSchema] does this for a whole object, including differences to an earlier state. Use this class directly for your own messages.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes everything written so far.
+			</description>
+		</method>
+		<method name="get_bit_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of bits written.
+			</description>
+		</method>
+		<method name="get_bytes" qualifiers="const">
+			<return type="PackedByteArray" />
+			<description>
+				Returns the data. The last byte is filled up with zero bits.
+			</description>
+		</method>
+		<method name="quantize_float" qualifiers="static">
+			<return type="float" />
+			<param index="0" name="value" type="float" />
+			<param index="1" name="min" type="float" />
+			<param index="2" name="max" type="float" />
+			<param index="3" name="bits" type="int" />
+			<description>
+				Returns what [param value] becomes after it is written with [method write_float] and read again. Use it to know what the receiver sees.
+			</description>
+		</method>
+		<method name="write_angle">
+			<return type="void" />
+			<param index="0" name="radians" type="float" />
+			<param index="1" name="bits" type="int" default="12" />
+			<description>
+				Writes an angle in radians, wrapped to one turn, with [param bits] bits (12 bits are about 0.09 degrees).
+			</description>
+		</method>
+		<method name="write_bits">
+			<return type="void" />
+			<param index="0" name="value" type="int" />
+			<param index="1" name="bits" type="int" />
+			<description>
+				Writes the lowest [param bits] bits of [param value] (0 to 64).
+			</description>
+		</method>
+		<method name="write_bool">
+			<return type="void" />
+			<param index="0" name="value" type="bool" />
+			<description>
+				Writes one bit.
+			</description>
+		</method>
+		<method name="write_bytes">
+			<return type="void" />
+			<param index="0" name="data" type="PackedByteArray" />
+			<description>
+				Writes whole bytes.
+			</description>
+		</method>
+		<method name="write_float">
+			<return type="void" />
+			<param index="0" name="value" type="float" />
+			<param index="1" name="min" type="float" />
+			<param index="2" name="max" type="float" />
+			<param index="3" name="bits" type="int" />
+			<description>
+				Writes [param value], clamped to [param min] to [param max], with [param bits] bits (1 to 32). The step is [code](max - min) / (2^bits - 1)[/code].
+			</description>
+		</method>
+		<method name="write_quaternion">
+			<return type="void" />
+			<param index="0" name="value" type="Quaternion" />
+			<param index="1" name="bits_per_component" type="int" default="10" />
+			<description>
+				Writes a rotation with 2 + 3 × [param bits_per_component] bits ("smallest three": the largest component is left out and calculated by the reader). With 10 bits the error is below 0.2 degrees.
+			</description>
+		</method>
+		<method name="write_uint">
+			<return type="void" />
+			<param index="0" name="value" type="int" />
+			<param index="1" name="bits" type="int" />
+			<description>
+				Writes a non-negative number that must fit in [param bits] bits.
+			</description>
+		</method>
+		<method name="write_varint">
+			<return type="void" />
+			<param index="0" name="value" type="int" />
+			<description>
+				Writes a number with 8 bits for values below 128, 16 bits below 16384, and so on.
+			</description>
+		</method>
+		<method name="write_vector2">
+			<return type="void" />
+			<param index="0" name="value" type="Vector2" />
+			<param index="1" name="min" type="float" />
+			<param index="2" name="max" type="float" />
+			<param index="3" name="bits" type="int" />
+			<description>
+				Writes both components like [method write_float].
+			</description>
+		</method>
+		<method name="write_vector3">
+			<return type="void" />
+			<param index="0" name="value" type="Vector3" />
+			<param index="1" name="min" type="float" />
+			<param index="2" name="max" type="float" />
+			<param index="3" name="bits" type="int" />
+			<description>
+				Writes the three components like [method write_float].
+			</description>
+		</method>
+		<method name="write_zigzag">
+			<return type="void" />
+			<param index="0" name="value" type="int" />
+			<description>
+				Writes a signed number as a variable length number; small values of either sign are short.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -326,10 +326,11 @@ void RaycastOcclusionCull::scenario_remove_instance(RID p_scenario, RID p_instan
 }
 
 void RaycastOcclusionCull::Scenario::_update_dirty_instance_thread(int p_idx, RID *p_instances) {
-	_update_dirty_instance(p_idx, p_instances);
+	// Update without nested parallel updates: we are running on a pool and no pool threads may be available.
+	_update_dirty_instance(p_idx, p_instances, false);
 }
 
-void RaycastOcclusionCull::Scenario::_update_dirty_instance(int p_idx, RID *p_instances) {
+void RaycastOcclusionCull::Scenario::_update_dirty_instance(int p_idx, RID *p_instances, bool p_parallel) {
 	OccluderInstance *occ_inst = instances.getptr(p_instances[p_idx]);
 
 	if (!occ_inst) {
@@ -350,7 +351,7 @@ void RaycastOcclusionCull::Scenario::_update_dirty_instance(int p_idx, RID *p_in
 	const Vector3 *read_ptr = occ->vertices.ptr();
 	float *write_ptr = occ_inst->xformed_vertices.ptr();
 
-	if (vertices_size > 1024) {
+	if (p_parallel && vertices_size > 1024) {
 		TransformThreadData td;
 		td.xform = occ_inst->xform;
 		td.read = read_ptr;
@@ -428,6 +429,7 @@ void RaycastOcclusionCull::Scenario::update() {
 			WorkerThreadPool::get_singleton()->wait_for_task_completion(commit_task);
 			commit_task = WorkerThreadPool::INVALID_TASK_ID;
 			current_scene_idx = 1 - current_scene_idx;
+			geometry_count = pending_geometry_count;
 		} else {
 			return;
 		}
@@ -449,7 +451,7 @@ void RaycastOcclusionCull::Scenario::update() {
 	} else {
 		// Few instances, use threading on the vertex transforms
 		for (unsigned int i = 0; i < dirty_instances_array.size(); i++) {
-			_update_dirty_instance(i, dirty_instances_array.ptr());
+			_update_dirty_instance(i, dirty_instances_array.ptr(), true);
 		}
 	}
 
@@ -471,13 +473,17 @@ void RaycastOcclusionCull::Scenario::update() {
 	next_scene = rtcNewScene(raycast_singleton->ebr_device);
 	rtcSetSceneBuildQuality(next_scene, RTCBuildQuality(raycast_singleton->build_quality));
 
+	pending_geometry_count = 0;
+
 	for (const KeyValue<RID, OccluderInstance> &E : instances) {
 		const OccluderInstance *occ_inst = &E.value;
 		const Occluder *occ = raycast_singleton->occluder_owner.get_or_null(occ_inst->occluder);
 
-		if (!occ || !occ_inst->enabled) {
+		if (!occ || !occ_inst->enabled || occ->indices.is_empty()) {
 			continue;
 		}
+
+		pending_geometry_count++;
 
 		RTCGeometry geom = rtcNewGeometry(raycast_singleton->ebr_device, RTC_GEOMETRY_TYPE_TRIANGLE);
 		// We already added the padding for embree, now we subtract from the buffer size before handing it over.
@@ -621,6 +627,14 @@ void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D &p_cam_
 
 	Scenario &scenario = scenarios[buffer.scenario_rid];
 	scenario.update();
+
+	if (scenario.geometry_count == 0) {
+		// No occluders: nothing can be occluded. Skip the camera rays, the raycast and the mips.
+		// The scene update above still runs, so new occluders are noticed.
+		buffer.set_occluders_present(false);
+		return;
+	}
+	buffer.set_occluders_present(true);
 
 	Rect2 vp_rect = _get_viewport_rect(p_cam_projection);
 	Vector2 bottom_left = vp_rect.position;

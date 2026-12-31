@@ -1,0 +1,20 @@
+; Engine configuration file.
+; Measures what the camera's near and far planes do: depth precision (z-fighting), culling and frame cost.
+; Run with tools/godot-noa/camera_far_bench.sh (needs a window; Xvfb with software Vulkan / OpenGL is enough).
+
+config_version=5
+
+[application]
+
+config/name="Camera far bench"
+run/main_scene="res://bench.tscn"
+
+[display]
+
+window/size/viewport_width=64
+window/size/viewport_height=64
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+anti_aliasing/quality/msaa_3d=0

@@ -1,0 +1,20 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_console_simulator = env_modules.Clone()
+
+# Godot source files
+module_obj = []
+
+# The simulator is a development tool: it exists in editor builds only (a game started from the editor runs with the editor
+# binary) and needs the platform_services module. Templates and exports contain nothing of it.
+env_console_simulator.add_source_files(module_obj, "register_types.cpp")
+if env.editor_build and "platform_services" in env.module_list:
+    env_console_simulator.add_source_files(module_obj, "console_profile.cpp")
+    env_console_simulator.add_source_files(module_obj, "console_overlay.cpp")
+    env_console_simulator.add_source_files(module_obj, "console_simulator.cpp")
+
+env.modules_sources += module_obj

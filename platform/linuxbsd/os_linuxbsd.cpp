@@ -213,6 +213,44 @@ String OS_LinuxBSD::get_unique_id() const {
 	return machine_id;
 }
 
+int OS_LinuxBSD::get_physical_processor_count() const {
+	// Every logical CPU lists the CPUs that share its core (itself and its SMT siblings). Counting the distinct lists
+	// gives the number of cores. Without the sysfs folder (some containers) the logical count is returned.
+	const int logical = get_processor_count();
+	Ref<DirAccess> dir = DirAccess::open("/sys/devices/system/cpu");
+	if (dir.is_null()) {
+		return logical;
+	}
+	HashSet<String> cores;
+	for (const String &name : dir->get_directories()) {
+		if (!name.begins_with("cpu") || name.length() < 4 || !name.substr(3).is_valid_int()) {
+			continue;
+		}
+		const String path = vformat("/sys/devices/system/cpu/%s/topology/thread_siblings_list", name);
+		if (!FileAccess::exists(path)) {
+			continue;
+		}
+		// Files in /sys report a size of 4096 but hold a few bytes: read only what the file returns (get_file_as_string
+		// would parse the rest of the buffer too, which is not text and prints "Unicode parsing error" at start).
+		Ref<FileAccess> list_file = FileAccess::open(path, FileAccess::READ);
+		if (list_file.is_null()) {
+			continue;
+		}
+		uint8_t buffer[256];
+		const uint64_t read_bytes = list_file->get_buffer(buffer, sizeof(buffer));
+		String siblings;
+		siblings.append_utf8(reinterpret_cast<const char *>(buffer), read_bytes);
+		siblings = siblings.strip_edges();
+		if (!siblings.is_empty()) {
+			cores.insert(siblings);
+		}
+	}
+	if (cores.is_empty()) {
+		return logical;
+	}
+	return CLAMP(int(cores.size()), 1, logical);
+}
+
 String OS_LinuxBSD::get_processor_name() const {
 #if defined(__FreeBSD__)
 	const int mib[2] = { CTL_HW, HW_MODEL };

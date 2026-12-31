@@ -51,10 +51,12 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/plugins/editor_plugin_list.h"
 #include "editor/run/editor_run_bar.h"
+#include "editor/scene/3d/noa_scene_toolbar.h"
 #include "editor/scene/3d/node_3d_editor_constants.h"
 #include "editor/scene/3d/node_3d_editor_gizmos.h"
 #include "editor/scene/3d/node_3d_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/translations/editor_translation_preview_button.h"
 #include "scene/3d/audio_stream_player_3d.h"
 #include "scene/3d/camera_3d.h"
@@ -7332,6 +7334,9 @@ Node3DEditorViewport::Node3DEditorViewport(Node3DEditor *p_spatial_editor, int p
 	rotation_control->set_h_size_flags(SIZE_SHRINK_END);
 	rotation_control->set_viewport(this);
 	rotation_control->set_focus_mode(FOCUS_CLICK);
+	if (NoaUIMode::is_unity()) {
+		top_right_vbox->add_child(memnew(NoaSceneToolbar(this)));
+	}
 	top_right_vbox->add_child(rotation_control);
 
 	frame_time_panel = memnew(PanelContainer);

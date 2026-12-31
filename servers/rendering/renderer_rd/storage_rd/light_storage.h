@@ -78,6 +78,7 @@ private:
 		RSE::LightOmniShadowMode omni_shadow_mode = RSE::LIGHT_OMNI_SHADOW_DUAL_PARABOLOID;
 		RSE::LightDirectionalShadowMode directional_shadow_mode = RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL;
 		bool directional_blend_splits = false;
+		RSE::LightDirectionalSplitMode directional_split_mode = RSE::LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT;
 		RSE::LightDirectionalSkyMode directional_sky_mode = RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY;
 		Vector2 area_size = Vector2(1, 1);
 		bool area_normalize_energy = true;
@@ -133,6 +134,19 @@ private:
 
 		ForwardID forward_id = -1;
 
+		// Depth of the static shadow casters, one per shadow pass (see the static shadow cache).
+		struct StaticShadowCopy {
+			RID texture;
+			uint64_t content_id = 0;
+			uint32_t extent = 0;
+			uint64_t bytes = 0;
+			uint64_t last_used_frame = 0;
+			uint64_t lod_signature = 0; // The levels of detail the copy was drawn with.
+			uint64_t built_frame = 0;
+		} static_shadow_copy[6];
+		uint32_t static_shadow_restores = 0;
+		uint32_t static_shadow_stores = 0;
+
 		LightInstance() {}
 	};
 
@@ -158,7 +172,8 @@ private:
 		float specular_amount;
 		float shadow_opacity;
 
-		float pad[2];
+		float area_shadow_shape; // area lights: 1 = soft shadow kernel spans the rectangle
+		float pad;
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;
@@ -456,6 +471,15 @@ private:
 		int current_light = 0;
 	} directional_shadow;
 
+	/* STATIC SHADOW CACHE */
+
+	bool static_shadow_cache_enabled = false;
+	uint64_t static_shadow_cache_budget = 0;
+	uint64_t static_shadow_cache_lod_max_age = 0; // Frames a copy may keep outdated levels of detail (0: never).
+	uint64_t static_shadow_cache_bytes = 0;
+	bool static_shadow_cache_failed = false; // Copying depth did not work on this device.
+	LocalVector<RID> static_shadow_cache_lights; // Lights that hold at least one copy.
+
 	/* SHADOW CUBEMAPS */
 
 	struct ShadowCubemap {
@@ -469,10 +493,18 @@ private:
 	/* PIPELINE HINTS */
 
 	bool shadow_cubemaps_used = false;
+	bool reflection_probes_used = false;
 	bool shadow_dual_paraboloid_used = false;
 
 public:
 	static LightStorage *get_singleton();
+
+	// How many lightmaps (LightmapGI nodes) can be drawn with baked light at the same time.
+	static uint32_t get_max_visible_lightmaps(uint32_t p_capacity);
+
+	// The lightmap instances to draw: all of them in their order when they fit, otherwise the ones nearest to the
+	// camera (distance to the baked bounds, 0 inside), so that only far parts of a level lose their baked light.
+	void select_nearest_lightmaps(const PagedArray<RID> &p_lightmaps, const Vector3 &p_camera_position, uint32_t p_max, LocalVector<RID> &r_selected);
 
 	LightStorage();
 	virtual ~LightStorage();
@@ -528,6 +560,8 @@ public:
 	virtual void light_directional_set_shadow_mode(RID p_light, RSE::LightDirectionalShadowMode p_mode) override;
 	virtual void light_directional_set_blend_splits(RID p_light, bool p_enable) override;
 	virtual bool light_directional_get_blend_splits(RID p_light) const override;
+	virtual void light_directional_set_split_mode(RID p_light, RSE::LightDirectionalSplitMode p_mode) override;
+	virtual RSE::LightDirectionalSplitMode light_directional_get_split_mode(RID p_light) const override;
 	virtual void light_directional_set_sky_mode(RID p_light, RSE::LightDirectionalSkyMode p_mode) override;
 	virtual RSE::LightDirectionalSkyMode light_directional_get_sky_mode(RID p_light) const override;
 
@@ -870,6 +904,9 @@ public:
 	void free_light_data();
 	void set_max_lights(const uint32_t p_max_lights);
 	RID get_omni_light_buffer() { return omni_light_buffer; }
+	// How many omni and spot lights the buffers hold for the render that was set up last (see update_light_buffers).
+	uint32_t get_omni_light_count() const { return omni_light_count; }
+	uint32_t get_spot_light_count() const { return spot_light_count; }
 	RID get_spot_light_buffer() { return spot_light_buffer; }
 	RID get_area_light_buffer() { return area_light_buffer; }
 	RID get_directional_light_buffer() { return directional_light_buffer; }
@@ -1206,6 +1243,23 @@ public:
 	static RD::DataFormat get_shadow_atlas_depth_format(bool p_16_bits);
 	static uint32_t get_shadow_atlas_depth_usage_bits();
 
+	/* STATIC SHADOW CACHE */
+
+	virtual bool shadow_static_cache_available() const override { return static_shadow_cache_enabled && !static_shadow_cache_failed; }
+	virtual uint32_t shadow_static_cache_extent(RID p_shadow_atlas, RID p_light_instance) override;
+	virtual bool shadow_static_cache_matches(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent) const override;
+	virtual bool shadow_static_cache_can_store(RID p_light_instance, int p_pass, uint32_t p_extent) const override;
+	virtual void shadow_static_cache_release(RID p_light_instance) override;
+	virtual void shadow_static_cache_take_stats(RID p_light_instance, uint32_t &r_restores, uint32_t &r_stores) override;
+	// True if the stored copy may be used for casters with these levels of detail: they are the same ones, or
+	// the copy is younger than the lod_max_age setting.
+	bool shadow_static_cache_lod_ok(RID p_light_instance, int p_pass, uint64_t p_lod_signature, uint64_t p_frame) const;
+	virtual void shadow_static_cache_sweep(uint64_t p_frame) override;
+	// Puts the stored copy back. Returns false if there is none that matches.
+	bool shadow_static_cache_restore(RID p_light_instance, int p_pass, uint64_t p_content_id, uint64_t p_lod_signature, uint32_t p_extent, RID p_dst_texture, const Vector2i &p_dst_pos, uint32_t p_dst_layer, uint64_t p_frame);
+	// Copies what was drawn so far into the light's stored copy.
+	bool shadow_static_cache_store(RID p_light_instance, int p_pass, uint64_t p_content_id, uint64_t p_lod_signature, uint32_t p_extent, RID p_src_texture, const Vector2i &p_src_pos, uint32_t p_src_layer, uint64_t p_frame);
+
 	/* DIRECTIONAL SHADOW */
 
 	virtual void directional_shadow_atlas_set_size(int p_size, bool p_16_bits = true) override;
@@ -1241,6 +1295,7 @@ public:
 	/* PIPELINE HINTS */
 
 	bool get_shadow_cubemaps_used() const;
+	bool get_reflection_probes_used() const;
 	bool get_shadow_dual_paraboloid_used() const;
 };
 

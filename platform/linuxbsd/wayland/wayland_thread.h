@@ -660,6 +660,9 @@ private:
 		SafeFlag thread_done;
 		Mutex mutex;
 
+		// Written by `destroy` to wake the events thread out of `poll`.
+		int wakeup_fd = -1;
+
 		struct wl_display *wl_display = nullptr;
 	};
 

@@ -63,12 +63,18 @@ public:
 		REFLECTION_SOURCE_SKY,
 	};
 
+	enum SSAOMethod {
+		SSAO_METHOD_ASSAO,
+		SSAO_METHOD_GTAO,
+	};
+
 	enum ToneMapper {
 		TONE_MAPPER_LINEAR,
 		TONE_MAPPER_REINHARDT,
 		TONE_MAPPER_FILMIC,
 		TONE_MAPPER_ACES,
 		TONE_MAPPER_AGX,
+		TONE_MAPPER_NEUTRAL,
 	};
 
 	enum SDFGIYScale {
@@ -133,6 +139,7 @@ private:
 	float bg_sky_custom_fov = 0.0;
 	Vector3 bg_sky_rotation;
 	Color bg_color;
+	bool bg_alpha_enabled = false;
 	int bg_canvas_max_layer = 0;
 	int bg_camera_feed_id = 1;
 	float bg_energy_multiplier = 1.0;
@@ -171,6 +178,7 @@ private:
 	float ssao_detail = 0.5;
 	float ssao_horizon = 0.06;
 	float ssao_sharpness = 0.98;
+	SSAOMethod ssao_method = SSAO_METHOD_ASSAO;
 	float ssao_direct_light_affect = 0.0;
 	float ssao_ao_channel_affect = 0.0;
 	void _update_ssao();
@@ -290,6 +298,8 @@ public:
 	Vector3 get_sky_rotation() const;
 	void set_bg_color(const Color &p_color);
 	Color get_bg_color() const;
+	void set_bg_alpha_enabled(bool p_enabled);
+	bool is_bg_alpha_enabled() const;
 	void set_bg_energy_multiplier(float p_energy);
 	float get_bg_energy_multiplier() const;
 	void set_bg_intensity(float p_energy);
@@ -348,6 +358,8 @@ public:
 	float get_ssao_detail() const;
 	void set_ssao_horizon(float p_horizon);
 	float get_ssao_horizon() const;
+	void set_ssao_method(SSAOMethod p_method);
+	SSAOMethod get_ssao_method() const;
 	void set_ssao_sharpness(float p_sharpness);
 	float get_ssao_sharpness() const;
 	void set_ssao_direct_light_affect(float p_direct_light_affect);
@@ -514,6 +526,7 @@ public:
 VARIANT_ENUM_CAST(Environment::BGMode)
 VARIANT_ENUM_CAST(Environment::AmbientSource)
 VARIANT_ENUM_CAST(Environment::ReflectionSource)
+VARIANT_ENUM_CAST(Environment::SSAOMethod)
 VARIANT_ENUM_CAST(Environment::ToneMapper)
 VARIANT_ENUM_CAST(Environment::SDFGIYScale)
 VARIANT_ENUM_CAST(Environment::GlowBlendMode)

@@ -37,6 +37,7 @@
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server_types.h"
 
+class RenderingShaderContainerFormat;
 class StringBuilder;
 
 class ShaderRD {
@@ -64,6 +65,7 @@ private:
 	Vector<uint32_t> variant_to_group;
 	HashMap<int, LocalVector<int>> group_to_variant_map;
 	Vector<bool> group_enabled;
+	Vector<bool> group_optional; // Godot-Noa: groups the shader baker can leave out because most games never use them.
 
 	Vector<RD::PipelineImmutableSampler> immutable_samplers;
 	Vector<uint64_t> dynamic_buffers;
@@ -150,11 +152,14 @@ private:
 
 	static String shader_cache_user_dir;
 	static String shader_cache_res_dir;
+	static String shader_cache_bundled_dir;
 	static bool shader_cache_cleanup_on_start;
 	static bool shader_cache_save_compressed;
 	static bool shader_cache_save_compressed_zstd;
 	static bool shader_cache_save_debug;
 	bool shader_cache_user_dir_valid = false;
+	bool compile_high_priority = true;
+	RID priority_version;
 	bool shader_cache_res_dir_valid = false;
 
 	enum StageType {
@@ -232,7 +237,24 @@ public:
 	}
 
 	bool version_is_valid(RID p_version);
+	// Never blocks. True once every enabled group of the version has finished compiling (successfully or not), so version_is_valid() will not stall.
+	bool version_is_ready(RID p_version);
+	// Shader compilation tasks normally run with high priority because the renderer waits for them. When nothing waits
+	// (asynchronous shader compilation) they can run in the background and leave worker threads free for the game.
+	void set_compile_high_priority(bool p_high_priority) { compile_high_priority = p_high_priority; }
+	bool is_compile_high_priority() const { return compile_high_priority; }
+	// This version always compiles with high priority, as the renderer needs it right away (e.g. the default material).
+	void set_priority_version(RID p_version) { priority_version = p_version; }
 	bool version_is_group_compiled(RID p_version, int p_group);
+
+	struct GroupProgress {
+		int group = 0;
+		uint32_t variants_done = 0;
+		uint32_t variants_total = 0;
+	};
+	// Never blocks. Adds the groups of the version whose compile tasks are still queued or running, with how many of their
+	// variants are done (a group at 0 has not been started by any worker thread yet). For diagnostics only.
+	void version_get_pending_groups(RID p_version, LocalVector<GroupProgress> &r_groups);
 
 	bool version_free(RID p_version);
 
@@ -245,6 +267,9 @@ public:
 	// Enable/disable groups for things that might be enabled at run time.
 	void enable_group(int p_group);
 	bool is_group_enabled(int p_group) const;
+	// Godot-Noa: marks a group that only some games need (for example variants for TAA motion vectors or lightmaps).
+	void set_group_optional(int p_group, bool p_optional);
+	bool is_group_optional(int p_group) const;
 	int64_t get_group_count() const;
 	const LocalVector<int> &get_group_to_variants(int p_group) const;
 
@@ -259,12 +284,14 @@ public:
 	static void set_shader_cache_user_dir(const String &p_dir);
 	static const String &get_shader_cache_user_dir();
 	static void set_shader_cache_res_dir(const String &p_dir);
+	// Read-only cache that ships next to the editor binary (see tools/godot-noa/shader_cache). Looked at after the user and res caches.
+	static void set_shader_cache_bundled_dir(const String &p_dir);
 	static const String &get_shader_cache_res_dir();
 	static void set_shader_cache_save_compressed(bool p_enable);
 	static void set_shader_cache_save_compressed_zstd(bool p_enable);
 	static void set_shader_cache_save_debug(bool p_enable);
 
-	static Vector<RD::ShaderStageSPIRVData> compile_stages(const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers);
+	static Vector<RD::ShaderStageSPIRVData> compile_stages(const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers, const RenderingShaderContainerFormat *p_format = nullptr);
 	static PackedByteArray save_shader_cache_bytes(const LocalVector<int> &p_variants, const Vector<Vector<uint8_t>> &p_variant_data);
 
 	Vector<String> version_build_variant_stage_sources(RID p_version, int p_variant);

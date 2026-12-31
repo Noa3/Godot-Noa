@@ -30,8 +30,10 @@
 
 #include "resource_importer_ogg_vorbis.h"
 
+#include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
+#include "scene/resources/audio/audio_stream_disk.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/import/audio_stream_import_settings.h"
@@ -78,6 +80,9 @@ void ResourceImporterOggVorbis::get_import_options(const String &p_path, List<Im
 	r_options->push_back(ImportOption(PropertyInfo(Variant::FLOAT, "bpm", PROPERTY_HINT_RANGE, "0,400,0.01,or_greater"), 0));
 	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "beat_count", PROPERTY_HINT_RANGE, "0,512,or_greater"), 0));
 	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "bar_beats", PROPERTY_HINT_RANGE, "2,32,or_greater"), 4));
+	// Godot-Noa: In Memory keeps the whole file in memory (as before). Streamed From Disk reads it while it plays;
+	// use it for music, long speech and ambience. See docs/godot-noa/AUDIO_STREAMING.md.
+	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "load_mode", PROPERTY_HINT_ENUM, "In Memory,Streamed From Disk"), 0));
 }
 
 #ifdef TOOLS_ENABLED
@@ -100,7 +105,18 @@ Error ResourceImporterOggVorbis::import(ResourceUID::ID p_source_id, const Strin
 	int beat_count = p_options["beat_count"];
 	int bar_beats = p_options["bar_beats"];
 
-	Ref<AudioStreamOggVorbis> ogg_vorbis_stream = AudioStreamOggVorbis::load_from_file(p_source_file);
+	const bool streamed = int(p_options["load_mode"]) == 1;
+
+	Vector<int64_t> page_offsets;
+	Vector<uint8_t> file_bytes;
+	Ref<AudioStreamOggVorbis> ogg_vorbis_stream;
+	if (streamed) {
+		file_bytes = FileAccess::get_file_as_bytes(p_source_file);
+		ERR_FAIL_COND_V_MSG(file_bytes.is_empty(), ERR_CANT_OPEN, vformat("Cannot open file '%s'.", p_source_file));
+		ogg_vorbis_stream = AudioStreamOggVorbis::load_from_buffer_with_offsets(file_bytes, &page_offsets);
+	} else {
+		ogg_vorbis_stream = AudioStreamOggVorbis::load_from_file(p_source_file);
+	}
 	if (ogg_vorbis_stream.is_null()) {
 		return ERR_CANT_OPEN;
 	}
@@ -110,6 +126,25 @@ Error ResourceImporterOggVorbis::import(ResourceUID::ID p_source_id, const Strin
 	ogg_vorbis_stream->set_bpm(bpm);
 	ogg_vorbis_stream->set_beat_count(beat_count);
 	ogg_vorbis_stream->set_bar_beats(bar_beats);
+
+	if (streamed) {
+		// The Ogg file goes next to the resource; the packet sequence then reads its pages from there instead of
+		// holding them in memory.
+		const String data_path = p_save_path + "." + AudioStreamDiskFile::EXTENSION;
+		{
+			Ref<FileAccess> out = FileAccess::open(data_path, FileAccess::WRITE);
+			ERR_FAIL_COND_V_MSG(out.is_null(), ERR_CANT_CREATE, vformat("Can't write '%s'.", data_path));
+			out->store_buffer(file_bytes.ptr(), file_bytes.size());
+		}
+		Ref<AudioStreamDiskFile> disk_file;
+		disk_file.instantiate();
+		disk_file->set_size(file_bytes.size());
+		disk_file->set_path(data_path, true);
+		ogg_vorbis_stream->get_packet_sequence()->make_file_backed(disk_file, page_offsets);
+		if (r_gen_files) {
+			r_gen_files->push_back(data_path);
+		}
+	}
 
 	return ResourceSaver::save(ogg_vorbis_stream, p_save_path + ".oggvorbisstr");
 }

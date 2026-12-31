@@ -55,7 +55,8 @@ private:
 		float max_luminance;
 		float min_luminance;
 		float exposure_adjust;
-		float pad[3];
+		int32_t base_size[2]; // Size of the measured picture in pixels.
+		int32_t scale; // Pixels of the measured picture that one texel of the source covers (1, 8, 64, ...).
 	};
 
 	struct LuminanceReduce {
@@ -92,6 +93,7 @@ public:
 
 	private:
 		bool prefer_raster_effects;
+		bool whole_picture = false;
 
 	public:
 		Vector<RID> reduce;
@@ -101,6 +103,11 @@ public:
 		virtual void free_data() override;
 
 		void set_prefer_raster_effects(bool p_prefer_raster_effects);
+		// Compute path only: round the size of each level up and weight partial blocks by their area, so that the
+		// whole picture is measured. The default drops the remainder of every level (see the project setting
+		// "rendering/camera/auto_exposure/measure_whole_picture"). The raster path always covers the whole picture.
+		void set_whole_picture(bool p_whole_picture);
+		bool get_whole_picture() const { return whole_picture && !prefer_raster_effects; }
 	};
 
 	Ref<LuminanceBuffers> get_luminance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers);

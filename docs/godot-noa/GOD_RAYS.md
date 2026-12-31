@@ -1,62 +1,41 @@
-# Volumetrisches Licht und Nebel: God Rays und Plan
+# Volumetric light and fog: god rays and plan
 
-Ziel: Lichtstrahlen und Nebel, die man hinzufügen kann, in 3D und später auch in 2D, mit einfacher Bedienung. Alles
-ist abschaltbar, ein Spiel ohne diese Effekte enthält ihren Code nicht, bestehende Projekte sehen unverändert aus.
+Goal: rays of light and fog that can be added to a scene, in 3D and later in 2D, with simple controls. Everything can be switched off, a game without these effects does not contain their code, and existing projects look the same.
 
-Quellen: öffentliche Veröffentlichungen und Doku zu Lichtstrahlen im Bildraum (radiales Verwischen zur Sonne,
-Mitarbeiter-Beiträge in GPU Gems 3, Kap. 13) und zu Froxel-Nebel (Wronski 2014, Hillaire 2015). Kein Unity- oder
-Unreal-Code.
+Sources: public publications and documentation on screen-space light shafts (radial blur towards the sun, contributions in GPU Gems 3, chapter 13) and on froxel fog (Wronski 2014, Hillaire 2015). No Unity or Unreal code.
 
-## Was Godot heute hat (am Code geprüft, 4.9-dev)
+## What Godot has today (checked against the code, 4.9-dev)
 
-| Baustein | Stand |
+| Building block | State |
 |---|---|
-| `Environment.volumetric_fog_*` | Froxel-Nebel (Voxel im Sichtkegel), nur Forward+. Schattenwerfende Lichter erzeugen Lichtstrahlen im Nebel. Grob (Auflösung steckt in der Froxel-Zahl), kann bei Bewegung flimmern, `temporal_reproject` ist ein Kompromiss gegen Flimmern und Geisterbilder. |
-| `FogVolume` | Lokale Nebel-Bereiche (Box, Ellipsoid, Kegel, Zylinder, global) mit eigenem Material, nur Forward+. |
-| Mobile, Compatibility | Kein Volumetric Fog, keine FogVolumes. Nur der einfache Tiefennebel (`fog_*`). |
-| 2D | Nichts Vergleichbares. `Light2D` mit `PointLight2D`/`DirectionalLight2D` und `LightOccluder2D` für Schatten. |
+| `Environment.volumetric_fog_*` | Froxel fog (voxels in the view frustum), Forward+ only. Lights that cast shadows produce light shafts in the fog. Coarse (the resolution is in the froxel count), can flicker when moving, `temporal_reproject` is a compromise between flicker and ghosting. |
+| `FogVolume` | Local fog areas (box, ellipsoid, cone, cylinder, global) with their own material, Forward+ only. |
+| Mobile, Compatibility | No volumetric fog, no FogVolumes. Only the simple depth fog (`fog_*`). |
+| 2D | Nothing comparable. `Light2D` with `PointLight2D`/`DirectionalLight2D` and `LightOccluder2D` for shadows. |
 
-## Stufenplan
+## Plan
 
-1. **God Rays von der Sonne im Bildraum** (dieser PR, `PostProcessGodRays`, Modul `post_process`): läuft in Forward+ und
-   Mobile, braucht weder Volumetric Fog noch Schattenkarten.
-2. Compatibility-Renderer (Web, schwache Hardware): gleiche Strahlen als Raster-Variante, weil es dort keine
-   Compositor-Effekte gibt.
-3. Lichtkegel einzelner Spot- und Omni-Lichter (Scheinwerfer, Laterne) mit Schatten, soweit es ohne Froxel geht.
-4. Besseres Volumetric Fog in Forward+: schärfere Strahlen, weniger Flimmern, sinnvolle Voreinstellungen je
-   Qualitätsstufe.
-5. Einfach benutzen: fertige Voreinstellungen (Morgennebel, staubiger Raum, Wald) und leicht platzierbare lokale
-   Nebel-Bereiche.
-6. 2D: Lichtstrahlen und Nebel, die auf `Light2D` und Occluder reagieren (mit dem Thread „2D auf Unity-Niveau“
-   abstimmen).
+1. **God rays from the sun in screen space** (this PR, `PostProcessGodRays`, module `post_process`): runs in Forward+ and Mobile, needs neither volumetric fog nor shadow maps.
+2. Compatibility renderer (web, weak hardware): the same rays as a raster variant, because there are no compositor effects there.
+3. Light cones of single spot and omni lights (headlight, lantern) with shadows, as far as it goes without froxels.
+4. Better volumetric fog in Forward+: sharper rays, less flicker, sensible presets per quality level.
+5. Easy to use: ready-made presets (morning mist, dusty room, forest) and local fog areas that are easy to place.
+6. 2D: light shafts and fog that react to `Light2D` and occluders (to be agreed with the thread "2D at Unity level").
 
-Abstimmung mit anderen Bereichen: Effekte als Bildnachbearbeitung gehören in `post_process` (hier); Atmosphäre, Wolken,
-Wolkenschatten und Wetter sind im Modul `atmosphere`/`weather` (Strahlen sollen später zu Wolkenschatten passen);
-Qualitätsstufen und Vorlagen macht der Grafik-Thread.
+Coordination with other areas: effects that post-process the image belong in `post_process` (here); atmosphere, clouds, cloud shadows and weather live in the modules `atmosphere` and `weather` (the rays should later match the cloud shadows); quality levels and templates are done by the graphics thread.
 
-## Stufe 1: `PostProcessGodRays`
+## Stage 1: `PostProcessGodRays`
 
-Ein Effekt im `PostProcessProfile` wie Vignette oder Filmkorn, also über ein `PostProcessVolume3D` (global oder
-Bereich mit Überblendung, Priorität, Gewicht).
+An effect in the `PostProcessProfile` like vignette or film grain, so it works through a `PostProcessVolume3D` (global or an area with blending, priority, weight).
 
-Ablauf (zwei Compute-Durchläufe, vor dem Tonemapping):
+Flow (two compute passes, before tonemapping):
 
-1. **Strahlen** (halbe Bildgröße): Für jedes Pixel wird auf dem Bildschirm zur Sonne hin marschiert (`samples` Schritte,
-   `reach` Anteil des Weges, jedes Pixel startet leicht versetzt, ohne zeitliches Flimmern). An jedem Schritt zählt, wie viel
-   Himmel zu sehen ist (Tiefenpuffer: nichts gezeichnet = Himmel), gewichtet damit, wie nah die Richtung der Sonne liegt
-   (`spread` in Grad). Was zwischen Pixel und Sonne steht, nimmt dem Pixel das Licht und wirft damit einen Strahl.
-   Außerhalb des Bildes wird Himmel angenommen.
-2. **Anwenden** (volle Größe): Das Ergebnis wird mit Bilinear-Filter hochgerechnet, mit `tint` und der Farbe der Sonne
-   eingefärbt, mit der Entfernung zum Pixel ausgeblendet (`fade_distance`: ein Pixel direkt vor der Kamera hat kaum Luft
-   davor) und zum Bild addiert.
+1. **Rays** (half the image size): for every pixel the shader walks across the screen towards the sun (`samples` steps, `reach` is the fraction of the way, every pixel starts slightly offset, without flicker over time). At each step it counts how much sky is visible (depth buffer: nothing drawn = sky), weighted by how close the direction is to the sun (`spread` in degrees). Whatever stands between the pixel and the sun takes the light away from the pixel and so casts a ray. Outside the image, sky is assumed.
+2. **Apply** (full size): the result is scaled up with a bilinear filter, tinted with `tint` and the colour of the sun, faded with the distance to the pixel (`fade_distance`: a pixel right in front of the camera has hardly any air in front of it) and added to the image.
 
-Die Sonne ist standardmäßig das hellste sichtbare `DirectionalLight3D` in der Welt der Kamera (wird zwischengespeichert,
-eine Suche ohne Treffer wiederholt sich nur alle 60 Bilder). Seine Farbe färbt die Strahlen ein, seine Energie bis 1
-blendet sie ab (Abend, Nacht). Alternativ `use_directional_light = false` und `sun_direction` selbst setzen.
-Dreht sich die Kamera zur Seite, blenden die Strahlen aus (bei 90° zur Sonne sind sie weg).
+By default the sun is the brightest visible `DirectionalLight3D` in the world of the camera (cached; a search without a result is repeated only every 60 frames). Its colour tints the rays, its energy up to 1 fades them (evening, night). Alternatively set `use_directional_light = false` and set `sun_direction` yourself. When the camera turns to the side, the rays fade out (at 90° to the sun they are gone).
 
-Aus, solange kein Volume mit dem Effekt die Kamera erreicht oder `intensity`/`strength` 0 ist (dann läuft kein
-Durchlauf). Mit `module_post_process_enabled=no` ist alles aus dem Build.
+Off while no volume with the effect reaches the camera or `intensity`/`strength` is 0 (then no pass runs). With `module_post_process_enabled=no` everything is gone from the build.
 
 ```gdscript
 var rays := PostProcessGodRays.new()
@@ -68,24 +47,18 @@ volume.profile = profile
 add_child(volume)
 ```
 
-Test: `tests/god_rays` (Sonne tief vor der Kamera, Säulen, Boden). Aufrufe nach `--`: `--rays=<Stärke>`, `--elevation=`,
-`--azimuth=`, `--yaw=`, `--spread=`, `--reach=`, `--samples=`, `--fade=`, `--manual`, `--night`, `--scale=`, `--time=<n>`
-(gibt die Bildzeit aus), `--out=`.
+Test: `tests/god_rays` (sun low in front of the camera, pillars, floor). Arguments after `--`: `--rays=<strength>`, `--elevation=`, `--azimuth=`, `--yaw=`, `--spread=`, `--reach=`, `--samples=`, `--fade=`, `--manual`, `--night`, `--scale=`, `--time=<n>` (prints the frame time), `--out=`.
 
-### Grenzen
+### Limits
 
-- Es ist ein Bildeffekt: Er beleuchtet keinen Nebel in der Luft und kennt keine Wolkenformen. Für Strahlen durchs
-  Fenster in einen staubigen Raum ist `volumetric_fog` mit schattenwerfendem Licht (Forward+) der richtige Weg.
-- Die Sonne muss vor der Kamera stehen. Wer wegschaut, sieht keine Strahlen.
-- Gegenstände im Bild, die nur im Farbbild vorkommen (Glas, Partikel), blockieren nichts: nur der Tiefenpuffer zählt.
-- Nur ein Strahlenursprung (eine Sonne). Mehrere Lichter kommen mit Stufe 3.
-- Orthogonale Kameras: der Effekt geht von einer perspektivischen Kamera aus.
-- Compatibility-Renderer: noch nicht (Stufe 2).
-- Wolken: die Strahlen sehen nur, ob Himmel da ist, nicht wie hell er ist. Strahlen durch Wolkenlücken folgen mit dem
-  Wolken-Thema.
+- It is an image effect: it does not light fog in the air and does not know the shapes of clouds. For rays through a window into a dusty room, `volumetric_fog` with a light that casts shadows (Forward+) is the right way.
+- The sun has to be in front of the camera. Looking away shows no rays.
+- Things in the image that exist only in the colour image (glass, particles) block nothing: only the depth buffer counts.
+- Only one ray origin (one sun). More lights come with stage 3.
+- Orthogonal cameras: the effect assumes a perspective camera.
+- Compatibility renderer: not yet (stage 2).
+- Clouds: the rays only see whether there is sky, not how bright it is. Rays through gaps in the clouds will follow with the cloud topic.
 
-### Messungen (Cloud, Software-Vulkan lavapipe, 960×540)
+### Measurements (cloud, software Vulkan lavapipe, 960×540)
 
-Forward+ und Mobile liefern fast dasselbe Bild (mittlere Abweichung 2 von 255); der manuelle Sonnenvektor zeigt dasselbe wie
-das Licht (Abweichung 1). Mit Energie 0 verschwinden die Strahlen. Bildzeiten sind auf Software-Vulkan nicht
-aussagekräftig; sie sind am PC zu messen (`--time=300`, mit und ohne `--rays`, auch mit `--samples=24` und `--scale=0.5`).
+Forward+ and Mobile give almost the same image (mean difference 2 of 255); the manual sun vector shows the same as the light (difference 1). With energy 0 the rays disappear. Frame times on software Vulkan say little; measure them on the PC (`--time=300`, with and without `--rays`, also with `--samples=24` and `--scale=0.5`).

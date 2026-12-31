@@ -42,6 +42,13 @@ jobs:
             instrumented_tests: true
             scons-flags: arch=arm64
 
+          # GodotN: what a C# game needs on Android. Release, because that is what is shipped.
+          - name: Template arm64 w/ Mono (target=template_release, arch=arm64, module_mono_enabled=yes)
+            cache-name: android-template-arm64-mono
+            target: template_release
+            instrumented_tests: false
+            scons-flags: arch=arm64 module_mono_enabled=yes
+
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -114,7 +121,7 @@ jobs:
         continue-on-error: true
 
       - name: Generate Godot templates
-        if: matrix.target == 'template_debug'
+        if: matrix.target == 'template_debug' || matrix.target == 'template_release'
         run: |
           cd platform/android/java
           ./gradlew generateGodotTemplates

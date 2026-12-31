@@ -1,0 +1,14 @@
+config_version=5
+
+[application]
+config/name="Spot668"
+run/main_scene="res://main.tscn"
+
+[rendering]
+global_illumination/bblight/rt_probes=2
+
+raytracing/enabled=true
+raytracing/default_mode=0
+global_illumination/sdfgi/frames_to_converge=0
+global_illumination/bblight/enabled=true
+global_illumination/bblight/quality=3

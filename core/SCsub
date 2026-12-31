@@ -208,6 +208,15 @@ gen_encrypt = env.CommandNoCache(
 )
 env.add_source_files(env.core_sources, gen_encrypt)
 
+# Godot-Noa: PCK tamper-detection hash slot, always zero at compile time;
+# only the editor's export step ever writes a real value into it.
+gen_pck_integrity = env.CommandNoCache(
+    "pck_integrity_hash.gen.cpp",
+    env.Value("godot-noa-pck-integrity-v1"),
+    env.Run(core_builders.pck_integrity_hash_builder),
+)
+env.add_source_files(env.core_sources, gen_pck_integrity)
+
 # Certificates
 env.CommandNoCache(
     "#core/io/certs_compressed.gen.h",

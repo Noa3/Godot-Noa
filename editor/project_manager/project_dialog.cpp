@@ -31,22 +31,29 @@
 #include "project_dialog.h"
 
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "core/version.h"
 #include "editor/editor_string_names.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "editor/project_manager/project_agent_guide.h"
 #include "editor/project_manager/project_operations.h"
 #include "editor/project_manager/project_template_manager.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/version_control/editor_vcs_interface.h"
+#include "main/main.h"
+#include "scene/gui/box_container.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
+#include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/link_button.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/progress_bar.h"
 #include "scene/gui/separator.h"
 #include "scene/gui/texture_rect.h"
 #include "scene/resources/image_texture.h"
@@ -125,6 +132,11 @@ void ProjectDialog::_validate_path() {
 
 	bool is_working_on_origin = (chosen_destination_path == chosen_origin_path);
 
+	if (is_origin_unity && is_working_on_origin) {
+		_set_message(TTRC("A Unity project is copied, never converted in place. Choose a destination folder outside of the Unity folder."), MESSAGE_ERROR, DESTINATION_PATH);
+		return;
+	}
+
 	if (validate_destination) {
 		is_folder_empty = true;
 		bool created_dir_exists = true;
@@ -171,6 +183,9 @@ void ProjectDialog::_update_destination_auto_dir() {
 		new_auto_dir = project_name->get_text();
 	} else {
 		new_auto_dir = origin_path->get_text().get_file().get_basename();
+		if (is_origin_unity) {
+			new_auto_dir += "_godot";
+		}
 	}
 	int naming_convention = (int)EDITOR_GET("project_manager/directory_naming_convention");
 	switch (naming_convention) {
@@ -259,8 +274,13 @@ void ProjectDialog::_origin_path_changed() {
 		origin_path->set_text(new_path);
 	}
 
-	if (mode == MODE_IMPORT && (ask_for_path || was_origin_zip != is_origin_zip)) {
-		if (is_origin_zip) {
+	// A Unity project folder (no project.godot) needs a destination like a ZIP file: it is copied, the original stays untouched.
+	const bool was_origin_unity = is_origin_unity;
+	is_origin_unity = !is_origin_zip && ProjectOperations::unity_project_detect && ProjectOperations::unity_project_prepare && !new_path.is_empty() &&
+			!FileAccess::exists(new_path.path_join("project.godot")) && ProjectOperations::unity_project_detect(new_path);
+
+	if (mode == MODE_IMPORT && (ask_for_path || was_origin_zip != is_origin_zip || was_origin_unity != is_origin_unity)) {
+		if (is_origin_zip || is_origin_unity) {
 			destination_path_container->show();
 			destination_path->set_text(default_destination_dir);
 			_reset_auto_dir();
@@ -516,6 +536,69 @@ void ProjectDialog::_nonempty_confirmation_ok_pressed() {
 	ok_pressed();
 }
 
+namespace {
+struct UnityCopyJob {
+	String origin;
+	String destination;
+	String error;
+	Error result = OK;
+	ProjectOperations::UnityCopyProgress progress;
+	SafeFlag finished;
+};
+
+void _unity_copy_thread(void *p_job) {
+	UnityCopyJob *job = static_cast<UnityCopyJob *>(p_job);
+	job->result = ProjectOperations::copy_unity_project(job->origin, job->destination, &job->progress, job->error);
+	job->finished.set();
+}
+} // namespace
+
+// Copies the Unity folder (without Library, Temp, Logs, obj, Builds and .git) on a thread while a small window shows the progress.
+// The original is only read.
+Error ProjectDialog::_copy_unity_with_progress(const String &p_origin, const String &p_destination, String &r_err_str) {
+	UnityCopyJob job;
+	job.origin = p_origin;
+	job.destination = p_destination;
+
+	AcceptDialog *progress_dialog = memnew(AcceptDialog);
+	progress_dialog->set_title(TTR("Copying the Unity project"));
+	progress_dialog->set_exclusive(true);
+	progress_dialog->get_ok_button()->set_text(TTR("Cancel"));
+	VBoxContainer *box = memnew(VBoxContainer);
+	box->set_custom_minimum_size(Size2(420, 0) * EDSCALE);
+	Label *label = memnew(Label);
+	label->set_text(TTR("Reading the project..."));
+	box->add_child(label);
+	ProgressBar *bar = memnew(ProgressBar);
+	bar->set_max(1000);
+	bar->set_value(0);
+	box->add_child(bar);
+	progress_dialog->add_child(box);
+	add_child(progress_dialog);
+	progress_dialog->popup_centered();
+
+	Thread thread;
+	thread.start(_unity_copy_thread, &job);
+	while (!job.finished.is_set()) {
+		const int64_t total = job.progress.bytes_total.get();
+		const int64_t done = job.progress.bytes_done.get();
+		if (total > 0) {
+			bar->set_value(1000.0 * done / total);
+			label->set_text(vformat(TTR("Copied %d of %d MB (%d files)"), (int)(done / (1024 * 1024)), (int)(total / (1024 * 1024)), job.progress.files_done.get()));
+		}
+		if (!progress_dialog->is_visible()) {
+			job.progress.cancel.set(); // The button closes the window: that is "Cancel".
+		}
+		Main::iteration();
+		OS::get_singleton()->delay_usec(16000);
+	}
+	thread.wait_to_finish();
+	progress_dialog->hide();
+	progress_dialog->queue_free();
+	r_err_str = job.error;
+	return job.result;
+}
+
 void ProjectDialog::ok_pressed() {
 	if (template_downloading) {
 		return;
@@ -538,7 +621,7 @@ void ProjectDialog::ok_pressed() {
 
 	// Before we create a project, check that the target folder is empty.
 	// If not, we need to ask the user if they're sure they want to do this.
-	if (!is_folder_empty) {
+	if (!is_folder_empty && !is_origin_unity) {
 		if (!nonempty_confirmation) {
 			nonempty_confirmation = memnew(ConfirmationDialog);
 			nonempty_confirmation->set_flag(Window::FLAG_RESIZE_DISABLED, true);
@@ -583,6 +666,11 @@ void ProjectDialog::ok_pressed() {
 
 		chosen_settings["application/config/name"] = project_name->get_text().strip_edges();
 
+		// New projects start with the cheap handling of silent sounds. Existing projects keep their setting, which is off
+		// (see docs/godot-noa/AUDIO_MESSUNG.md). A template can still override them.
+		chosen_settings["audio/voices/virtual_loops"] = true;
+		chosen_settings["audio/voices/inaudible_threshold_db"] = -70.0;
+
 		const String template_id = _get_selected_template_id();
 		const ProjectTemplateManager::Template *project_template = template_id.is_empty() ? nullptr : template_manager->find_template(template_id);
 		if (project_template) {
@@ -602,6 +690,11 @@ void ProjectDialog::ok_pressed() {
 				dialog_error->set_text(TTR("The project was created, but the template could not be added:") + "\n\n" + install_error);
 				dialog_error->popup_centered();
 			}
+		}
+
+		// After the template, so a file of the template is never replaced.
+		if (agent_guide_check_box->is_pressed()) {
+			ProjectAgentGuide::write(project_destination_path);
 		}
 	} else {
 		HashMap<String, Variant> changed_settings;
@@ -624,10 +717,28 @@ void ProjectDialog::ok_pressed() {
 				dialog_error->popup_centered();
 				return;
 			}
+		} else if (is_origin_unity) {
+			String copy_error;
+			err = _copy_unity_with_progress(project_origin_path, project_destination_path, copy_error);
+			if (err != OK) {
+				dialog_error->set_text(copy_error);
+				dialog_error->popup_centered();
+				return;
+			}
 		} else if (project_destination_path != project_origin_path) {
 			err = ProjectOperations::duplicate_project(project_origin_path, project_destination_path);
 			if (err != OK) {
 				dialog_error->set_text(vformat(TTR("Couldn't duplicate project (error %d)."), err));
+				dialog_error->popup_centered();
+				return;
+			}
+		}
+
+		if (!is_origin_zip && ProjectOperations::unity_project_prepare && !FileAccess::exists(project_destination_path.path_join("project.godot"))) {
+			// Unity project folder: create project.godot (and .gdignore files for Unity's generated folders).
+			err = ProjectOperations::unity_project_prepare(project_destination_path);
+			if (err != OK) {
+				dialog_error->set_text(vformat(TTR("Couldn't convert the Unity project (error %d)."), err));
 				dialog_error->popup_centered();
 				return;
 			}
@@ -1142,6 +1253,12 @@ ProjectDialog::ProjectDialog() {
 	vcs_metadata_selection->select((int)EditorVCSInterface::VCSMetadata::GIT);
 	vcs_metadata_selection->set_accessibility_name(TTRC("Version Control Metadata:"));
 	default_files_container->add_child(vcs_metadata_selection);
+
+	// Off by default. Only new projects can get the guide; nothing is ever written into an existing project.
+	agent_guide_check_box = memnew(CheckBox);
+	agent_guide_check_box->set_text(TTRC("Add an agent guide (AGENTS.md)"));
+	agent_guide_check_box->set_tooltip_text(TTRC("Writes a short AGENTS.md for coding agents into the new project: the commands to check the project, look up the API and take a screenshot, and the mistakes that cost the most time. The engine does not read it and exports do not contain it."));
+	default_files_container->add_child(agent_guide_check_box);
 
 	Control *spacer = memnew(Control);
 	spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);

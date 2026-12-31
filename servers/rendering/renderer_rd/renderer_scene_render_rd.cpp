@@ -36,6 +36,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/image.h"
+#include "servers/rendering/renderer_geometry_instance.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/pipeline_hash_map_rd.h"
@@ -46,6 +47,7 @@
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/rendering_server_default.h"
 #include "servers/rendering/rendering_server_enums.h"
+#include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/shader_include_db.h"
 #include "servers/rendering/storage/camera_attributes_storage.h"
 
@@ -486,7 +488,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 	bool can_use_storage = _render_buffers_can_be_storage();
 
 	RSE::ViewportScaling3DMode scale_mode = rb->get_scaling_3d_mode();
-	bool use_upscaled_texture = rb->has_upscaled_texture() && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS);
+	bool use_upscaled_texture = rb->has_upscaled_texture() && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR3 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN);
 	SpatialUpscaler *spatial_upscaler = nullptr;
 	if (can_use_effects) {
 		if (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR) {
@@ -499,7 +501,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 	}
 
 	// SMAA causes issues when enabled with temporal upscalers.
-	bool temporal_upscaler_active = scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL;
+	bool temporal_upscaler_active = scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR3 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL;
 	bool use_fxaa = rb->get_screen_space_aa() == RSE::VIEWPORT_SCREEN_SPACE_AA_FXAA;
 	bool use_smaa = smaa && rb->get_screen_space_aa() == RSE::VIEWPORT_SCREEN_SPACE_AA_SMAA && !temporal_upscaler_active;
 	// If doing bilinear or nearest scaling + FXAA / SMAA, the framebuffer must be scaled in a framebuffer copy after AA is applied.
@@ -1924,6 +1926,9 @@ BitField<RSE::RenderingNotReadyReason> RendererSceneRenderRD::get_not_ready_reas
 	if (pipeline_hash_map_rd_compilations_in_flight.get() > 0) {
 		reasons.set_flag(RSE::RENDERING_NOT_READY_PIPELINE_COMPILATION);
 	}
+	if (RenderShaderCompile::pending_instances.get() > 0) {
+		reasons.set_flag(RSE::RENDERING_NOT_READY_SHADER_COMPILATION);
+	}
 	return reasons;
 }
 
@@ -2095,4 +2100,45 @@ RendererSceneRenderRD::~RendererSceneRenderRD() {
 
 	RSG::light_storage->directional_shadow_atlas_set_size(0);
 	cull_argument.reset(); //avoid exit error
+}
+
+void RendererSceneRenderRD::_run_shadow_cache_copy(const ShadowCacheCopy &p_copy) {
+	if (!p_copy.valid) {
+		return;
+	}
+	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
+	if (p_copy.restore) {
+		light_storage->shadow_static_cache_restore(p_copy.light, p_copy.pass, p_copy.id, p_copy.lod_signature, p_copy.extent, p_copy.texture, p_copy.position, p_copy.layer, RSG::rasterizer->get_frame_number());
+	} else {
+		light_storage->shadow_static_cache_store(p_copy.light, p_copy.pass, p_copy.id, p_copy.lod_signature, p_copy.extent, p_copy.texture, p_copy.position, p_copy.layer, RSG::rasterizer->get_frame_number());
+	}
+}
+
+void RendererSceneRenderRD::_shadow_cache_plan(const RenderShadowData &p_data, RID p_light, int p_pass, RID p_texture, const Vector2i &p_position, uint32_t p_layer, uint32_t p_extent, float p_lod_distance_multiplier, float p_screen_mesh_lod_threshold, const Transform3D &p_main_cam_transform, bool &r_reuse, ShadowCacheCopy &r_before, ShadowCacheCopy &r_after) {
+	r_reuse = false;
+	r_before = ShadowCacheCopy();
+	r_after = ShadowCacheCopy();
+
+	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
+	if (p_data.cache_extent != p_extent || p_texture.is_null() || !light_storage->shadow_static_cache_available()) {
+		return;
+	}
+	ShadowCacheCopy copy;
+	copy.valid = true;
+	copy.light = p_light;
+	copy.pass = p_pass;
+	copy.id = p_data.cache_id;
+	copy.lod_signature = _shadow_lod_signature(p_data.static_instances, p_lod_distance_multiplier, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLE_LOD ? 0.0f : p_screen_mesh_lod_threshold, p_main_cam_transform);
+	copy.extent = p_extent;
+	copy.texture = p_texture;
+	copy.position = p_position;
+	copy.layer = p_layer;
+	if (p_data.cache_mode == RenderShadowData::CACHE_REUSE && light_storage->shadow_static_cache_matches(p_light, p_pass, p_data.cache_id, p_extent) && light_storage->shadow_static_cache_lod_ok(p_light, p_pass, copy.lod_signature, RSG::rasterizer->get_frame_number())) {
+		copy.restore = true;
+		r_before = copy;
+		r_reuse = true;
+	} else if (light_storage->shadow_static_cache_can_store(p_light, p_pass, p_extent)) {
+		copy.restore = false;
+		r_after = copy;
+	}
 }

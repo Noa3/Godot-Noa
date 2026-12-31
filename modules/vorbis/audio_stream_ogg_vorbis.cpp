@@ -251,6 +251,15 @@ int AudioStreamPlaybackOggVorbis::get_loop_count() const {
 	return loops;
 }
 
+bool AudioStreamPlaybackOggVorbis::get_loop_range(double &r_begin, double &r_end) const {
+	if (vorbis_stream.is_null() || !(looping_override ? looping : vorbis_stream->loop)) {
+		return false;
+	}
+	r_begin = vorbis_stream->get_loop_offset();
+	r_end = vorbis_stream->get_length();
+	return r_end > r_begin;
+}
+
 double AudioStreamPlaybackOggVorbis::get_playback_position() const {
 	return double(frames_mixed) / (double)vorbis_data->get_sampling_rate();
 }
@@ -411,14 +420,53 @@ AudioStreamPlaybackOggVorbis::~AudioStreamPlaybackOggVorbis() {
 	}
 }
 
+bool AudioStreamOggVorbis::is_streamed() const {
+	return packet_sequence.is_valid() && packet_sequence->is_file_backed();
+}
+
+Ref<AudioStreamPlaybackResampled> AudioStreamOggVorbis::create_disk_decoder() const {
+	Ref<AudioStreamPlayback> playback = const_cast<AudioStreamOggVorbis *>(this)->_instantiate_decoder();
+	return Ref<AudioStreamPlaybackResampled>(Object::cast_to<AudioStreamPlaybackResampled>(playback.ptr()));
+}
+
+Ref<OggPacketSequence> AudioStreamOggVorbis::_get_memory_sequence() {
+	MutexLock lock(memory_mutex);
+	if (!memory_checked) {
+		memory_checked = true;
+		const Ref<Resource> file = packet_sequence->get_stream_file();
+		const String path = file.is_valid() ? file->get_path() : String();
+		if (!path.is_empty() && AudioStreamDiskFile::needs_memory_copy(path)) {
+			const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(path);
+			Ref<AudioStreamOggVorbis> parsed = bytes.is_empty() ? Ref<AudioStreamOggVorbis>() : load_from_buffer(bytes);
+			if (parsed.is_valid() && parsed->get_packet_sequence().is_valid()) {
+				WARN_PRINT(vformat("'%s' is in an encrypted PCK, where every open file is decrypted into memory, so it cannot be streamed from disk. It is kept in memory instead.", path));
+				memory_sequence = parsed->get_packet_sequence();
+			}
+		}
+	}
+	return memory_sequence;
+}
+
 Ref<AudioStreamPlayback> AudioStreamOggVorbis::instantiate_playback() {
+	ERR_FAIL_COND_V(packet_sequence.is_null(), nullptr);
+	if (packet_sequence->is_file_backed()) {
+		const Ref<OggPacketSequence> in_memory = _get_memory_sequence();
+		if (in_memory.is_null()) {
+			return AudioStreamPlaybackDisk::create(Ref<AudioStream>(this), this);
+		}
+		return _instantiate_decoder(in_memory);
+	}
+	return _instantiate_decoder();
+}
+
+Ref<AudioStreamPlayback> AudioStreamOggVorbis::_instantiate_decoder(const Ref<OggPacketSequence> &p_sequence) {
 	Ref<AudioStreamPlaybackOggVorbis> ovs;
 
 	ERR_FAIL_COND_V(packet_sequence.is_null(), nullptr);
 
 	ovs.instantiate();
 	ovs->vorbis_stream = Ref<AudioStreamOggVorbis>(this);
-	ovs->vorbis_data = packet_sequence;
+	ovs->vorbis_data = p_sequence.is_valid() ? p_sequence : packet_sequence;
 	ovs->frames_mixed = 0;
 	ovs->active = false;
 	ovs->loops = 0;
@@ -576,6 +624,10 @@ Ref<AudioSample> AudioStreamOggVorbis::generate_sample() const {
 }
 
 Ref<AudioStreamOggVorbis> AudioStreamOggVorbis::load_from_buffer(const Vector<uint8_t> &p_stream_data) {
+	return load_from_buffer_with_offsets(p_stream_data, nullptr);
+}
+
+Ref<AudioStreamOggVorbis> AudioStreamOggVorbis::load_from_buffer_with_offsets(const Vector<uint8_t> &p_stream_data, Vector<int64_t> *r_page_offsets) {
 	Ref<AudioStreamOggVorbis> ogg_vorbis_stream;
 	ogg_vorbis_stream.instantiate();
 
@@ -594,6 +646,8 @@ Ref<AudioStreamOggVorbis> AudioStreamOggVorbis::load_from_buffer(const Vector<ui
 	size_t cursor = 0;
 	size_t packet_count = 0;
 	bool done = false;
+	// Where the packet that has not ended yet started (the first page that holds bytes of it), for r_page_offsets.
+	int64_t pending_start = -1;
 	while (!done) {
 		err = ogg_sync_check(&sync_state);
 		ERR_FAIL_COND_V_MSG(err != 0, Ref<AudioStreamOggVorbis>(), "Ogg sync error " + itos(err));
@@ -623,7 +677,21 @@ Ref<AudioStreamOggVorbis> AudioStreamOggVorbis::load_from_buffer(const Vector<ui
 		err = ogg_sync_check(&sync_state);
 		ERR_FAIL_COND_V_MSG(err != 0, Ref<AudioStreamOggVorbis>(), "Ogg sync error " + itos(err));
 
-		// Have a page now.
+		// Have a page now. It ends where the data that sync_state still holds begins (ogg_sync_state is a public struct).
+		const int64_t page_end = (int64_t)cursor - (int64_t)(sync_state.fill - sync_state.returned);
+		const int64_t page_start = page_end - page.header_len - page.body_len;
+		const bool page_continued = ogg_page_continued(&page) != 0;
+		const int page_completed = ogg_page_packets(&page);
+		const int last_lacing = page.header[26] > 0 ? page.header[27 + page.header[26] - 1] : 0;
+		const int64_t entry_start = (page_continued && pending_start >= 0) ? pending_start : page_start;
+		if (last_lacing == 255) {
+			if (page_completed > 0 || !page_continued || pending_start < 0) {
+				pending_start = page_start;
+			}
+		} else {
+			pending_start = -1;
+		}
+
 		if (!initialized_stream) {
 			if (ogg_stream_init(&stream_state, ogg_page_serialno(&page))) {
 				ERR_FAIL_V_MSG(Ref<AudioStreamOggVorbis>(), "Failed allocating memory for Ogg Vorbis stream.");
@@ -679,6 +747,10 @@ Ref<AudioStreamOggVorbis> AudioStreamOggVorbis::load_from_buffer(const Vector<ui
 		}
 		if (initialized_stream && packet_data.size() > 0) {
 			ogg_packet_sequence->push_page(ogg_page_granulepos(&page), packet_data);
+			if (r_page_offsets) {
+				r_page_offsets->push_back(entry_start);
+				r_page_offsets->push_back(page_end);
+			}
 		}
 	}
 	if (initialized_stream) {
@@ -725,6 +797,7 @@ void AudioStreamOggVorbis::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_tags", "tags"), &AudioStreamOggVorbis::set_tags);
 	ClassDB::bind_method(D_METHOD("get_tags"), &AudioStreamOggVorbis::get_tags);
+	ClassDB::bind_method(D_METHOD("is_streamed"), &AudioStreamOggVorbis::is_streamed);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "packet_sequence", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_packet_sequence", "get_packet_sequence");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "bpm", PROPERTY_HINT_RANGE, "0,400,0.01,or_greater"), "set_bpm", "get_bpm");

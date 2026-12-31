@@ -33,6 +33,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
+#include "core/os/startup_timeline.h"
 #include "scene/resources/bit_map.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -152,11 +153,14 @@ Error CompressedTexture2D::load(const String &p_path) {
 
 	RETURN_IF_ERROR(_load_data(p_path, lw, lh, image, request_3d, request_normal, request_roughness, mipmap_limit));
 
-	if (texture.is_valid()) {
-		RID new_texture = RS::get_singleton()->texture_2d_create(image);
-		RS::get_singleton()->texture_replace(texture, new_texture);
-	} else {
-		texture = RS::get_singleton()->texture_2d_create(image);
+	{
+		StartupTimelineScope upload_scope("texture.upload", image->get_data().size());
+		if (texture.is_valid()) {
+			RID new_texture = RS::get_singleton()->texture_2d_create(image);
+			RS::get_singleton()->texture_replace(texture, new_texture);
+		} else {
+			texture = RS::get_singleton()->texture_2d_create(image);
+		}
 	}
 	if (lw || lh) {
 		RS::get_singleton()->texture_set_size_override(texture, lw, lh);
@@ -307,6 +311,8 @@ void CompressedTexture2D::reload_from_file() {
 }
 
 Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f) {
+	// Time spent reading and unpacking a texture file. The decoders below are counted on their own.
+	StartupTimelineScope timeline_scope("texture.read");
 	uint32_t data_format = f->get_32();
 	uint32_t w = f->get_16();
 	uint32_t h = f->get_16();
@@ -330,10 +336,13 @@ Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f) {
 			}
 
 			Ref<Image> img;
-			if (data_format == DATA_FORMAT_PNG && Image::png_unpacker) {
-				img = Image::png_unpacker(pv);
-			} else if (data_format == DATA_FORMAT_WEBP && Image::webp_unpacker) {
-				img = Image::webp_unpacker(pv);
+			{
+				StartupTimelineScope decode_scope("texture.decode", pv.size());
+				if (data_format == DATA_FORMAT_PNG && Image::png_unpacker) {
+					img = Image::png_unpacker(pv);
+				} else if (data_format == DATA_FORMAT_WEBP && Image::webp_unpacker) {
+					img = Image::webp_unpacker(pv);
+				}
 			}
 
 			if (img.is_null() || img->is_empty()) {
@@ -398,7 +407,10 @@ Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f) {
 			f->get_buffer(wr, size);
 		}
 		Ref<Image> img;
-		img = Image::basis_universal_unpacker(pv);
+		{
+			StartupTimelineScope decode_scope("texture.decode", size);
+			img = Image::basis_universal_unpacker(pv);
+		}
 		if (img.is_null() || img->is_empty()) {
 			ERR_FAIL_COND_V(img.is_null() || img->is_empty(), Ref<Image>());
 		}

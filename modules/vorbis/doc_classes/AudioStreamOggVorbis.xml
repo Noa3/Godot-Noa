@@ -12,6 +12,12 @@
 		<link title="Runtime file loading and saving">$DOCS_URL/tutorials/io/runtime_file_loading_and_saving.html</link>
 	</tutorials>
 	<methods>
+		<method name="is_streamed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this stream is played from a file on disk instead of from memory. This is the case for streams imported with [b]Load Mode[/b] set to [b]Streamed From Disk[/b]. Its [member packet_sequence] then reads its pages from that file.
+			</description>
+		</method>
 		<method name="load_from_buffer" qualifiers="static">
 			<return type="AudioStreamOggVorbis" />
 			<param index="0" name="stream_data" type="PackedByteArray" />

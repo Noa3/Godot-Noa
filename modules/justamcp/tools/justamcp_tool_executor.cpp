@@ -27,6 +27,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
 #include "justamcp_tool_executor.h"
 
 #include "../justamcp_mcp_spec.h"
@@ -74,7 +75,9 @@
 #include "justamcp_spatial_tools.h"
 #include "justamcp_spriteframes_tools.h"
 #include "justamcp_theme_tools.h"
+#ifdef MODULE_TILEMAP_ENABLED
 #include "justamcp_tilemap_tools.h"
+#endif
 #include "justamcp_tool_dispatcher.h"
 #include "justamcp_tool_schema_builder.h"
 #include "justamcp_tool_schema_cache.h"
@@ -87,7 +90,6 @@
 #include "core/os/os.h"
 #include "core/templates/hash_set.h"
 
-#include "modules/modules_enabled.gen.h"
 
 #ifdef TOOLS_ENABLED
 #include "../justamcp_editor_plugin.h"
@@ -241,9 +243,11 @@ JustAMCPToolExecutor::~JustAMCPToolExecutor() {
 	if (theme_tools) {
 		memdelete(theme_tools);
 	}
+#ifdef MODULE_TILEMAP_ENABLED
 	if (tilemap_tools) {
 		memdelete(tilemap_tools);
 	}
+#endif
 #ifdef MODULE_AUTOWORK_ENABLED
 	if (autowork_tools) {
 		memdelete(autowork_tools);
@@ -339,9 +343,11 @@ void JustAMCPToolExecutor::set_editor_plugin(JustAMCPEditorPlugin *p_plugin) {
 	if (theme_tools) {
 		theme_tools->set_editor_plugin(p_plugin);
 	}
+#ifdef MODULE_TILEMAP_ENABLED
 	if (tilemap_tools) {
 		tilemap_tools->set_editor_plugin(p_plugin);
 	}
+#endif
 #ifdef MODULE_AUTOWORK_ENABLED
 	if (autowork_tools) {
 		autowork_tools->set_editor_plugin(p_plugin);
@@ -407,7 +413,9 @@ void JustAMCPToolExecutor::_init_tools() {
 	scene_3d_tools = memnew(JustAMCPScene3DTools);
 	shader_tools = memnew(JustAMCPShaderTools);
 	theme_tools = memnew(JustAMCPThemeTools);
+#ifdef MODULE_TILEMAP_ENABLED
 	tilemap_tools = memnew(JustAMCPTileMapTools);
+#endif
 	spriteframes_tools = memnew(JustAMCPSpriteFramesTools);
 	ergonomics_tools = memnew(JustAMCPErgonomicsTools);
 	debugger_tools = memnew(JustAMCPDebuggerTools);
@@ -800,7 +808,13 @@ Dictionary JustAMCPToolExecutor::execute_tool(const String &p_tool_name, const D
 Dictionary JustAMCPToolExecutor::execute_tool_inner(const String &p_tool_name, const Dictionary &p_args) {
 	Dictionary result;
 
-	if (!scene_tools || !resource_tools || !animation_tools || !project_tools || !profiling_tools || !export_tools || !batch_tools || !script_tools || !node_tools || !audio_tools || !blueprint_tools || !input_tools || !particle_tools || !physics_tools || !scene_3d_tools || !shader_tools || !theme_tools || !tilemap_tools || !analysis_tools || !asset_tools || !draw_tools || !environment_tools) {
+#ifdef MODULE_TILEMAP_ENABLED
+	const bool tilemap_ready = tilemap_tools != nullptr;
+#else
+	const bool tilemap_ready = true; // The tilemap tools are not part of a build without the tilemap module.
+#endif
+
+	if (!scene_tools || !resource_tools || !animation_tools || !project_tools || !profiling_tools || !export_tools || !batch_tools || !script_tools || !node_tools || !audio_tools || !blueprint_tools || !input_tools || !particle_tools || !physics_tools || !scene_3d_tools || !shader_tools || !theme_tools || !tilemap_ready || !analysis_tools || !asset_tools || !draw_tools || !environment_tools) {
 		result["ok"] = false;
 		result["error"] = "Tools not initialized";
 		return result;
@@ -826,7 +840,7 @@ Dictionary JustAMCPToolExecutor::execute_tool_inner(const String &p_tool_name, c
 	if (!tool_found) {
 		Dictionary err;
 		err["code"] = -32601;
-		err["message"] = "Tool not found or disabled: " + p_tool_name;
+		err["message"] = "Tool not found or disabled: " + p_tool_name + ". A tool that is switched off is turned on with the setting blazium/justamcp/tools/<category>/<tool name> (editor setting, or project setting when the editor runs headless); an MCP client cannot change it.";
 		result["ok"] = false;
 		result["error"] = err;
 		return result;
@@ -840,7 +854,7 @@ Dictionary JustAMCPToolExecutor::execute_tool_inner(const String &p_tool_name, c
 	if (!allow_disabled_dispatch && !JustAMCPToolDispatcher::is_tool_enabled(full_name, listed_category)) {
 		Dictionary err;
 		err["code"] = -32601;
-		err["message"] = "Tool is disabled: " + p_tool_name;
+		err["message"] = "Tool is disabled: " + p_tool_name + ". Turn it on with the setting blazium/justamcp/tools/" + listed_category + "/" + full_name + " (editor setting, or project setting when the editor runs headless); an MCP client cannot change it.";
 		result["ok"] = false;
 		result["error"] = err;
 		return result;

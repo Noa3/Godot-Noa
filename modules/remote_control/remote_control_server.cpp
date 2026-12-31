@@ -138,18 +138,40 @@ int RemoteControlServer::configured_port() {
 	return 6508;
 }
 
+static bool _is_loopback_bind(const String &p_bind) {
+	const String bind = p_bind.strip_edges().to_lower();
+	return bind.is_empty() || bind == "localhost" || bind == "::1" || bind == "[::1]" || bind.begins_with("127.");
+}
+
 String RemoteControlServer::configured_bind_address() {
-	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("blazium/remote_control/bind_address")) {
-		return String(GLOBAL_GET("blazium/remote_control/bind_address"));
+	// An explicit command line flag always wins: whoever starts the process chooses the address.
+	List<String> args = OS::get_singleton()->get_cmdline_args();
+	for (const String &arg : args) {
+		if (arg.begins_with("--remote-control-bind=")) {
+			return arg.get_slice("=", 1);
+		}
 	}
-	return "127.0.0.1";
+	String project_bind = "127.0.0.1";
+	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("blazium/remote_control/bind_address")) {
+		project_bind = String(GLOBAL_GET("blazium/remote_control/bind_address"));
+	}
+#ifdef TOOLS_ENABLED
+	// A project that is merely opened in the editor must not open a network listener (a committed
+	// project.godot with bind_address and token would expose the editor of everyone who clones it).
+	if (!_is_loopback_bind(project_bind)) {
+		WARN_PRINT(vformat("RemoteControl: ignoring blazium/remote_control/bind_address=\"%s\" from the project in the editor; binding to 127.0.0.1. Pass --remote-control-bind=<address> on the command line to listen on another address.", project_bind));
+		return "127.0.0.1";
+	}
+#endif
+	return project_bind;
 }
 
 String RemoteControlServer::configured_token() {
 	List<String> args = OS::get_singleton()->get_cmdline_args();
 	for (const String &arg : args) {
 		if (arg.begins_with("--remote-control-token=")) {
-			return arg.get_slice("=", 1);
+			// Everything after the first "=": a token may contain "=" (base64 padding).
+			return arg.substr(String("--remote-control-token=").length());
 		}
 	}
 	// Only for the process that was asked to serve: games started from the editor inherit the environment.
@@ -781,6 +803,7 @@ Error RemoteControlServer::start() {
 
 	bool did_own_listen = false;
 	int listen_port = 0;
+	String actual_bind = cfg_bind;
 	if (!http->is_listening()) {
 		Error err = http->listen(port, cfg_bind, false);
 		if (err != OK) {
@@ -791,6 +814,12 @@ Error RemoteControlServer::start() {
 		listen_port = port;
 	} else {
 		listen_port = http->get_port();
+		// The listener belongs to another module and may be bound differently from what was asked for here.
+		const String real_bind = http->get_bind_address();
+		if (!real_bind.is_empty() && real_bind != cfg_bind) {
+			WARN_PRINT(vformat("RemoteControl: reusing the HTTP listener that is already bound to %s:%d; the configured address %s is ignored.", real_bind, listen_port, cfg_bind));
+			actual_bind = real_bind;
+		}
 	}
 
 	http->set_cors_enabled(true);
@@ -804,12 +833,12 @@ Error RemoteControlServer::start() {
 		MutexLock lock(server_state_mutex);
 		token = cfg_token;
 		allow_eval = cfg_allow_eval;
-		bind_address = cfg_bind;
+		bind_address = actual_bind;
 		owns_listen = did_own_listen;
 		active_port = listen_port;
 		started = true;
 	}
-	print_line(vformat("RemoteControl: listening on %s:%d (routes /v1/*)", cfg_bind, listen_port));
+	print_line(vformat("RemoteControl: listening on %s:%d (routes /v1/*)", actual_bind, listen_port));
 	return OK;
 }
 

@@ -775,6 +775,22 @@
 				[b]Note:[/b] Unlike most other annotations, the argument of the [annotation @icon] annotation must be a string literal (constant expressions are not supported).
 			</description>
 		</annotation>
+		<annotation name="@native">
+			<return type="void" />
+			<description>
+				[b]Godot-Noa only.[/b] Marks a function that an export may translate to native code, for speed. Stock Godot does not know this annotation and cannot open a script that uses it.
+				The function always stays valid GDScript with exactly the same result: in the editor, in debug builds and in a game exported without native code it runs in the GDScript VM as usual. Only an export with a C compiler available turns it into a native function. A function that cannot be translated (for example because it calls engine methods or uses untyped variables) keeps running in the VM, and the editor shows the reason at the function.
+				Suited are pure calculations on typed values: [int], [float], [bool], [Vector2], [Vector3] and packed arrays.
+				[codeblock]
+				@native
+				func sum_squares(values: PackedFloat32Array) -&gt; float:
+					var total := 0.0
+					for v in values:
+						total += v * v
+					return total
+				[/codeblock]
+			</description>
+		</annotation>
 		<annotation name="@onready">
 			<return type="void" />
 			<description>

@@ -129,8 +129,17 @@ namespace GodotTools.Export
                     $"Resource of type {Internal.CSharpLanguageType} has an invalid file extension: {path}",
                     nameof(path));
 
+            bool includeScriptsContent = (bool)GetOption("dotnet/include_scripts_content");
+
             if (!ProjectContainsDotNet())
             {
+                if (!includeScriptsContent)
+                {
+                    // The export still fails below, but never let the raw source reach the pack.
+                    // The exception is only logged by the instance bridge, so Skip() would not be reached otherwise.
+                    AddScriptStubAndSkip(path);
+                }
+
                 GetExportPlatform().AddMessage(EditorExportPlatform.ExportMessageType.Error, "Export .NET Project", $"This project contains C# files but no solution file was found at the following path: {GodotSharpDirs.ProjectSlnPath}\n" +
                     "A solution file is required for projects with C# files. Please ensure that the solution file exists in the specified location and try again.");
                 throw new InvalidOperationException($"{path} is a C# file but no solution file exists.");
@@ -138,19 +147,22 @@ namespace GodotTools.Export
 
             // TODO: What if the source file is not part of the game's C# project?
 
-            bool includeScriptsContent = (bool)GetOption("dotnet/include_scripts_content");
-
             if (!includeScriptsContent)
             {
-                // We don't want to include the source code on exported games.
-
-                // Sadly, Godot prints errors when adding an empty file (nothing goes wrong, it's just noise).
-                // Because of this, we add a file which contains a line break.
-                AddFile(path, System.Text.Encoding.UTF8.GetBytes("\n"), remap: false);
-
-                // Tell the Godot exporter that we already took care of the file.
-                Skip();
+                AddScriptStubAndSkip(path);
             }
+        }
+
+        private void AddScriptStubAndSkip(string path)
+        {
+            // We don't want to include the source code on exported games.
+
+            // Sadly, Godot prints errors when adding an empty file (nothing goes wrong, it's just noise).
+            // Because of this, we add a file which contains a line break.
+            AddFile(path, System.Text.Encoding.UTF8.GetBytes("\n"), remap: false);
+
+            // Tell the Godot exporter that we already took care of the file.
+            Skip();
         }
 
         public override void _ExportBegin(string[] features, bool isDebug, string path, uint flags)
@@ -179,7 +191,7 @@ namespace GodotTools.Export
             if (!TryDeterminePlatformFromOSName(osName, out string? platform))
                 throw new NotSupportedException("Target platform not supported.");
 
-            if (!new[] { OS.Platforms.Windows, OS.Platforms.LinuxBSD, OS.Platforms.MacOS, OS.Platforms.Android, OS.Platforms.iOS }
+            if (!new[] { OS.Platforms.Windows, OS.Platforms.LinuxBSD, OS.Platforms.MacOS, OS.Platforms.Android, OS.Platforms.iOS, OS.Platforms.Web }
                     .Contains(platform))
             {
                 throw new NotImplementedException("Target platform not yet implemented.");
@@ -225,6 +237,11 @@ namespace GodotTools.Export
                 }
             }
 
+            if (features.Contains("wasm32"))
+            {
+                publishConfig.Archs.Add("wasm32");
+            }
+
             var targets = new List<PublishConfig> { publishConfig };
 
             if (platform == OS.Platforms.iOS)
@@ -242,7 +259,7 @@ namespace GodotTools.Export
 
             List<string> outputPaths = new();
 
-            bool embedBuildResults = ((bool)GetOption("dotnet/embed_build_outputs") || platform == OS.Platforms.Android) && platform != OS.Platforms.MacOS;
+            bool embedBuildResults = ((bool)GetOption("dotnet/embed_build_outputs") || platform == OS.Platforms.Android || platform == OS.Platforms.Web) && platform != OS.Platforms.MacOS;
 
             var exportedJars = new HashSet<string>();
 
@@ -349,6 +366,15 @@ namespace GodotTools.Export
                             // We get called back for both directories and files, but we only package files for now.
                             if (isFile)
                             {
+                                if (platform == OS.Platforms.Web && !path.EndsWith(".dll"))
+                                {
+                                    // The runtime pack and the publish output contain more than the managed assemblies:
+                                    // static libraries (`.a`), JavaScript and C sources, ICU data, manifests, etc. The
+                                    // runtime is linked into the export template so only the assemblies are needed
+                                    // (we currently don't support Webcil wrapped wasm files).
+                                    return;
+                                }
+
                                 if (embedBuildResults)
                                 {
                                     if (platform == OS.Platforms.Android)
@@ -516,6 +542,7 @@ namespace GodotTools.Export
                 "arm64-v8a" => "arm64",
                 "arm32" => "arm",
                 "arm64" => "arm64",
+                "wasm32" => "wasm",
                 _ => throw new ArgumentOutOfRangeException(nameof(arch), arch, "Unexpected architecture")
             };
         }

@@ -1,0 +1,10 @@
+; Engine configuration file.
+; Test and demo project of the Precipitation Kit package. Only addons/precipitation_kit/ is shipped.
+
+config_version=5
+
+[application]
+
+config/name="Precipitation Kit"
+run/main_scene="res://addons/precipitation_kit/demo/precipitation_demo.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")

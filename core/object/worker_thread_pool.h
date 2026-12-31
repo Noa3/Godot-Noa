@@ -60,15 +60,40 @@ private:
 		virtual ~BaseTemplateUserdata() {}
 	};
 
+	// Group scheduling: aim for this many batches per worker, and never claim more than the cap in one go.
+	// A thread runs the elements of its batch one after the other, so an element that waits for another element of the same
+	// group can block for good (documented in WorkerThreadPool.xml).
+	static const uint32_t GROUP_BATCHES_PER_WORKER = 16;
+	static const uint32_t GROUP_MAX_BATCH = 1024;
+
+	// Groups that ask for the automatic number of tasks (add_*_group_task with tasks = -1) start with a few tasks and
+	// wake more only when the work that is left is worth the wake-up (see _group_ramp_up). GROUP_PROBE_BATCH is the
+	// size of the elements a task runs to measure how long an element takes, group_start_tasks the first wave.
+	static const uint32_t GROUP_PROBE_BATCH = 8; // At most; a small group probes with a sixteenth of its elements.
+	static const uint32_t GROUP_PROBE_BATCHES = 2;
+
 	struct Group {
 		GroupID self = -1;
 		SafeNumeric<uint32_t> index;
+		// Keep the counter that every worker bumps while claiming work away from the one bumped when
+		// finishing it: with many cores they would otherwise share a cache line and fight over it.
+		uint8_t cache_line_padding[64] = {};
 		SafeNumeric<uint32_t> completed_index;
 		uint32_t max = 0;
 		Semaphore done_semaphore;
 		SafeFlag completed;
 		SafeNumeric<uint32_t> finished;
-		uint32_t tasks_used = 0;
+		// Tasks posted so far. It only grows while the group ramps up, and only before the group completes
+		// (a task that wakes more runs before it reports its own batch as done).
+		SafeNumeric<uint32_t> tasks_used;
+		// What is needed to post more tasks later: tasks not posted yet, and the prototype of a task.
+		SafeNumeric<uint32_t> ramp_pending;
+		bool high_priority = false;
+		Callable callable;
+		void (*native_group_func)(void *, uint32_t) = nullptr;
+		void *native_func_userdata = nullptr;
+		BaseTemplateUserdata *template_userdata = nullptr;
+		String description;
 	};
 
 	struct Task {
@@ -81,6 +106,9 @@ private:
 		Semaphore done_semaphore; // For user threads awaiting.
 		bool completed : 1;
 		bool pending_notify_yield_over : 1;
+		// Set by `notify_yield_over()` for a task that is yielding. Kept per task (and not per thread), so a task
+		// nested on the same thread (run while this one waits) cannot take the notification meant for it.
+		bool yield_is_over : 1;
 		bool is_pump_task : 1;
 		Group *group = nullptr;
 		SelfList<Task> task_elem;
@@ -94,6 +122,7 @@ private:
 		Task() :
 				completed(false),
 				pending_notify_yield_over(false),
+				yield_is_over(false),
 				is_pump_task(false),
 				task_elem(this) {}
 	};
@@ -115,7 +144,6 @@ private:
 		uint32_t index = 0;
 		Thread thread;
 		bool signaled : 1;
-		bool yield_is_over : 1;
 		bool pre_exited_languages : 1;
 		bool exited_languages : 1;
 		bool has_pump_task : 1; // Threads can only have one pump task.
@@ -126,7 +154,6 @@ private:
 
 		ThreadData() :
 				signaled(false),
-				yield_is_over(false),
 				pre_exited_languages(false),
 				exited_languages(false),
 				has_pump_task(false) {}
@@ -177,6 +204,16 @@ private:
 	static void _thread_function(void *p_user);
 
 	void _process_task(Task *p_task);
+
+	uint32_t group_width = 0; // Tasks of a group with the automatic task count, at most.
+	uint32_t group_ramp_min_us = 200; // Work per worker (microseconds) that justifies waking another one; 0 = wake all at once.
+	uint32_t group_start_tasks = 2; // Tasks of the first wave of a group with the automatic task count.
+	uint32_t _group_get_final_users(Group *p_group);
+	void _group_test_delay();
+	void _group_check_final_users(Group *p_group, uint32_t p_max_users);
+	SafeNumeric<uint32_t> group_test_delay_usec; // Set by tests only.
+	SafeNumeric<uint32_t> group_accounting_errors; // Only ever raised if the accounting that frees groups is broken.
+	void _group_ramp_up(Group *p_group, uint32_t p_remaining_elements, uint64_t p_probe_usec, uint32_t p_probe_elements);
 
 	void _post_tasks(Task **p_tasks, uint32_t p_count, bool p_high_priority, MutexLock<BinaryMutex> &p_lock, bool p_pump_task);
 	void _notify_threads(const ThreadData *p_current_thread_data, uint32_t p_process_count, uint32_t p_promote_count);
@@ -295,7 +332,19 @@ public:
 	static void thread_exit_unlock_allowance_zone(uint32_t p_zone_id) {}
 #endif
 
-	void init(int p_thread_count = -1, float p_low_priority_task_ratio = 0.3);
+	// Sleeps like `OS::delay_usec()`, but lets go of the locks the calling thread registered with
+	// `thread_enter_unlock_allowance_zone()` while it sleeps. Use it instead of a plain sleep when polling
+	// for work another thread does, so that thread cannot get stuck on a lock this thread holds.
+	static void thread_sleep_unlocking_allowance_zones(uint32_t p_usec);
+
+	// p_group_width: most tasks of a group that asks for the automatic count (0 = the number of physical cores).
+	// p_group_ramp_min_us: see group_ramp_min_us.
+	void init(int p_thread_count = -1, float p_low_priority_task_ratio = 0.3, int p_group_width = 0, int p_group_ramp_min_us = 200);
+	// Changes the group settings of init() while the pool runs (groups that already started keep their plan). A width of 0 or less means the number of physical cores. Used by tests.
+	// Number of groups that were freed with a stale count of users (always 0 unless the accounting is broken).
+	uint32_t get_group_accounting_errors() const { return group_accounting_errors.get(); }
+	void set_group_test_delay(uint32_t p_usec) { group_test_delay_usec.set(p_usec); }
+	void set_group_tuning(int p_group_width, int p_group_ramp_min_us, int p_group_start_tasks = 2);
 	void exit_languages_threads();
 	void finish();
 	WorkerThreadPool(bool p_singleton = true);

@@ -787,6 +787,7 @@ Error HTTPServer::listen(int p_port, const String &p_bind_address, bool p_use_tl
 
 	Error err = server->listen(p_port, bind_ip);
 	if (err == OK) {
+		bind_address = String(bind_ip);
 		server_quit.clear();
 		server_thread.start(_server_thread_poll, this);
 	}
@@ -827,6 +828,11 @@ bool HTTPServer::is_listening() const {
 int HTTPServer::get_port() const {
 	MutexLock lock(server_lock);
 	return server->get_local_port();
+}
+
+String HTTPServer::get_bind_address() const {
+	MutexLock lock(server_lock);
+	return server->is_listening() ? bind_address : String();
 }
 
 void HTTPServer::register_route(const String &p_method, const String &p_path, const Callable &p_callback) {

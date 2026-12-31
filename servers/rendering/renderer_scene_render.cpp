@@ -194,6 +194,14 @@ Basis RendererSceneRender::environment_get_sky_orientation(RID p_env) const {
 	return environment_storage.environment_get_sky_orientation(p_env);
 }
 
+void RendererSceneRender::environment_set_bg_alpha(RID p_env, bool p_enabled) {
+	environment_storage.environment_set_bg_alpha(p_env, p_enabled);
+}
+
+bool RendererSceneRender::environment_get_bg_alpha(RID p_env) const {
+	return environment_storage.environment_get_bg_alpha(p_env);
+}
+
 Color RendererSceneRender::environment_get_bg_color(RID p_env) const {
 	return environment_storage.environment_get_bg_color(p_env);
 }
@@ -498,6 +506,14 @@ float RendererSceneRender::environment_get_ssao_detail(RID p_env) const {
 
 float RendererSceneRender::environment_get_ssao_horizon(RID p_env) const {
 	return environment_storage.environment_get_ssao_horizon(p_env);
+}
+
+void RendererSceneRender::environment_set_ssao_method(RID p_env, RSE::EnvironmentSSAOMethod p_method) {
+	environment_storage.environment_set_ssao_method(p_env, p_method);
+}
+
+RSE::EnvironmentSSAOMethod RendererSceneRender::environment_get_ssao_method(RID p_env) const {
+	return environment_storage.environment_get_ssao_method(p_env);
 }
 
 float RendererSceneRender::environment_get_ssao_sharpness(RID p_env) const {

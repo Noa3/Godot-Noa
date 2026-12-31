@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="MovieCapture" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Controls the Movie Maker from a running game: which viewport is recorded, at which size, when recording starts and stops, and how many samples and settle frames make one movie frame.
+	</brief_description>
+	<description>
+		The Movie Maker ([code]--write-movie &lt;file&gt;[/code], see [MovieWriter]) records the game offline: every frame is rendered completely and the game advances by exactly one frame time, so the result is perfect even when the computer cannot run the game in real time. By default it records the main window from the first frame until the game quits. [MovieCapture] changes that from script. It does nothing (and [method is_available] is [code]false[/code]) when the game was not started with [code]--write-movie[/code].
+		[b]Source and size.[/b] [member source_viewport] is any viewport, usually a [SubViewport] with its own size. This records at any resolution, independent of the window, up to what the graphics card supports. [member output_size] sets the size of the movie; the first recorded frame fixes it. A source of another size is scaled and cropped to it.
+		[b]Start and stop.[/b] Call [method stop] at the start of the game and [method start] when the recording should begin, or set the project setting [code]editor/movie_writer/start_paused[/code]. [method stop] lets a movie frame that is in progress finish. [method finish] closes the file at once. The game keeps running while recording is stopped (at the same fixed frame time, with the audio drained).
+		[b]Samples per frame.[/b] With [member samples_per_frame] above 1, the game runs that many times faster than the movie and the movie frame is the average of the pictures. This gives motion blur and antialiasing that match the real movement. [member shutter] is the part of the frame time that is averaged ([code]0.5[/code] is the 180 degree shutter of film). The audio of the samples adds up to exactly one frame of audio.
+		[b]Settle frames.[/b] With [member settle_frames] above 0, the game stands still (time scale 0) for that many extra frames before each picture is taken. Effects that build up over several frames, such as path tracing, temporal antialiasing or global illumination probes, converge on the still scene. Sounds are paused during these frames, too.
+		[codeblock]
+		func _ready():
+		    if MovieCapture.is_available():
+		        MovieCapture.stop()
+		        MovieCapture.samples_per_frame = 8
+		        MovieCapture.settle_frames = 4
+		        await get_tree().create_timer(2.0).timeout
+		        MovieCapture.start()
+		[/codeblock]
+		The module can be left out of a build with [code]module_recorder_enabled=no[/code]. Slim export templates leave it out when the project does not use this class.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="find_ffmpeg" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path of the ffmpeg that video files ([code].mp4[/code], [code].mkv[/code], [code].webm[/code], [code].mov[/code]) are encoded with: the project setting [code]editor/movie_writer/ffmpeg/path[/code], else the first [code]ffmpeg[/code] on [code]PATH[/code]. Empty if there is none. Godot-Noa never bundles or downloads ffmpeg; it is started as a separate program with its arguments as a list, not through a shell.
+			</description>
+		</method>
+		<method name="finish">
+			<return type="void" />
+			<description>
+				Stops recording and closes the movie file now. Nothing more is written afterwards.
+			</description>
+		</method>
+		<method name="get_fps" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the frame rate of the movie, or 0 when the Movie Maker is not active.
+			</description>
+		</method>
+		<method name="get_ffmpeg_encoders" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the video and audio encoders of the ffmpeg from [method find_ffmpeg], for example [code]libsvtav1[/code] or [code]h264_nvenc[/code]. Empty if there is no ffmpeg.
+			</description>
+		</method>
+		<method name="get_frames_written" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many movie frames have been written.
+			</description>
+		</method>
+		<method name="get_info" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a dictionary with [code]available[/code], [code]recording[/code], [code]fps[/code], [code]frames_written[/code], [code]size[/code], [code]begun[/code] (the file was opened), [code]failed[/code], [code]finished[/code], [code]samples_per_frame[/code] and [code]settle_frames[/code].
+			</description>
+		</method>
+		<method name="get_recorded_time" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the length of the movie so far in seconds.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the game runs with the Movie Maker and the movie is not finished.
+			</description>
+		</method>
+		<method name="is_recording" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while frames are written, including a movie frame that is still in progress after [method stop].
+			</description>
+		</method>
+		<method name="start">
+			<return type="void" />
+			<description>
+				Starts or resumes writing frames. Recording starts at the next whole movie frame.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Pauses writing frames. A movie frame that is in progress is completed first. Call [method start] to continue in the same file.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="min_free_space_mb" type="int" setter="set_min_free_space_mb" getter="get_min_free_space_mb">
+			Recording stops cleanly and the file is closed when the free disk space of the output folder falls below this many megabytes. The default comes from the project setting [code]editor/movie_writer/min_free_space_mb[/code] (512). 0 turns the check off.
+		</member>
+		<member name="output_size" type="Vector2i" setter="set_output_size" getter="get_output_size">
+			Size of the movie in pixels. [code](0, 0)[/code] uses the size of the source. Can only change before the first frame is written. Default: the project settings [code]editor/movie_writer/output_width[/code] and [code]output_height[/code].
+		</member>
+		<member name="samples_per_frame" type="int" setter="set_samples_per_frame" getter="get_samples_per_frame">
+			How many pictures of the game are averaged into one movie frame (motion blur and antialiasing). 1 turns it off. Can only change between movie frames. The game runs [code]samples_per_frame[/code] times the movie frame rate while this is above 1, so physics and animation see smaller steps.
+		</member>
+		<member name="settle_frames" type="int" setter="set_settle_frames" getter="get_settle_frames">
+			How many frames the game stands still before each picture is taken, so that path tracing, temporal antialiasing and other effects that build up over several frames can converge. 0 takes the picture right after the game advanced.
+		</member>
+		<member name="shutter" type="float" setter="set_shutter" getter="get_shutter">
+			Part of the frame time that is averaged when [member samples_per_frame] is above 1: only the first [code]shutter * samples_per_frame[/code] samples count. 1.0 blurs over the whole frame, 0.5 gives the 180 degree look of film.
+		</member>
+		<member name="source_viewport" type="RID" setter="set_source_viewport" getter="get_source_viewport">
+			The viewport that is recorded, from [method Viewport.get_viewport_rid]. An invalid [RID] (the default) records the main window.
+		</member>
+	</members>
+</class>

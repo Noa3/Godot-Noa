@@ -1,0 +1,12 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://tool_node.gd" id="1"]
+[ext_resource type="Script" path="res://side_effect_resource.gd" id="2"]
+
+[sub_resource type="Resource" id="Resource_1"]
+script = ExtResource("2")
+value = 7
+
+[node name="Leaf" type="Node3D"]
+script = ExtResource("1")
+metadata/res = SubResource("Resource_1")

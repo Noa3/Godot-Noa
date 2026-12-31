@@ -41,6 +41,7 @@
 #include "core/variant/callable.h"
 #include "core/variant/variant.h"
 #include "servers/display/display_server.h"
+#include "servers/memory_budget.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -108,6 +109,60 @@ uint64_t TextureStreaming::get_memory_budget_bytes_used() {
 	return texture_streaming_total_memory.load(std::memory_order_relaxed);
 }
 
+uint8_t TextureStreaming::get_start_small_mip(uint32_t p_width, uint32_t p_height, uint32_t p_max_size) {
+	const uint32_t dim = MAX(p_width, p_height);
+	uint8_t mip = 0;
+	while (mip < MAX_LOD_LEVEL && (dim >> mip) > MAX(1u, p_max_size)) {
+		mip++;
+	}
+	// Never past the end of the mip chain (the last level is 1 pixel).
+	while (mip > 0 && (dim >> mip) == 0) {
+		mip--;
+	}
+	return mip;
+}
+
+float TextureStreaming::get_sharpness() const {
+	const uint32_t total = visible_total.load(std::memory_order_relaxed);
+	if (total == 0) {
+		return 1.0f;
+	}
+	const uint32_t pending = MIN(total, visible_pending.load(std::memory_order_relaxed));
+	return 1.0f - float(pending) / float(total);
+}
+
+void TextureStreaming::_emit_visible_sharp() {
+	emit_signal(SNAME("visible_sharp"));
+}
+
+Dictionary TextureStreaming::get_load_stats() const {
+	Dictionary d;
+	d["reloads"] = load_stats.reloads.load(std::memory_order_relaxed);
+	d["bytes_read"] = load_stats.bytes_read.load(std::memory_order_relaxed);
+	d["read_usec"] = load_stats.read_usec.load(std::memory_order_relaxed);
+	d["image_usec"] = load_stats.image_usec.load(std::memory_order_relaxed);
+	d["submit_usec"] = load_stats.submit_usec.load(std::memory_order_relaxed);
+	d["throttle_usec"] = load_stats.throttle_usec.load(std::memory_order_relaxed);
+	return d;
+}
+
+void TextureStreaming::reset_load_stats() {
+	load_stats.reloads.store(0, std::memory_order_relaxed);
+	load_stats.bytes_read.store(0, std::memory_order_relaxed);
+	load_stats.read_usec.store(0, std::memory_order_relaxed);
+	load_stats.image_usec.store(0, std::memory_order_relaxed);
+	load_stats.submit_usec.store(0, std::memory_order_relaxed);
+	load_stats.throttle_usec.store(0, std::memory_order_relaxed);
+}
+
+void TextureStreaming::record_reload(uint64_t p_bytes, uint64_t p_read_usec, uint64_t p_image_usec, uint64_t p_submit_usec) {
+	load_stats.reloads.fetch_add(1, std::memory_order_relaxed);
+	load_stats.bytes_read.fetch_add(p_bytes, std::memory_order_relaxed);
+	load_stats.read_usec.fetch_add(p_read_usec, std::memory_order_relaxed);
+	load_stats.image_usec.fetch_add(p_image_usec, std::memory_order_relaxed);
+	load_stats.submit_usec.fetch_add(p_submit_usec, std::memory_order_relaxed);
+}
+
 void TextureStreaming::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_min_lod_override"), &TextureStreaming::get_min_lod_override);
 	ClassDB::bind_method(D_METHOD("set_min_lod_override", "min_lod"), &TextureStreaming::set_min_lod_override);
@@ -122,10 +177,21 @@ void TextureStreaming::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "memory_budget_mb_override", PROPERTY_HINT_RANGE, "0,65535,1"), "set_memory_budget_mb_override", "get_memory_budget_mb_override");
 
 	ClassDB::bind_method(D_METHOD("get_memory_budget_bytes_used"), &TextureStreaming::get_memory_budget_bytes_used);
+	ClassDB::bind_method(D_METHOD("get_load_stats"), &TextureStreaming::get_load_stats);
+	ClassDB::bind_method(D_METHOD("reset_load_stats"), &TextureStreaming::reset_load_stats);
 
 	ClassDB::bind_method(D_METHOD("flush_texture_streaming"), &TextureStreaming::flush_texture_streaming);
 
+	ClassDB::bind_method(D_METHOD("set_start_small", "enabled"), &TextureStreaming::set_start_small);
+	ClassDB::bind_method(D_METHOD("is_start_small"), &TextureStreaming::is_start_small);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "start_small"), "set_start_small", "is_start_small");
+	ClassDB::bind_method(D_METHOD("set_start_small_max_size", "size"), &TextureStreaming::set_start_small_max_size);
+	ClassDB::bind_method(D_METHOD("get_start_small_max_size"), &TextureStreaming::get_start_small_max_size);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "start_small_max_size", PROPERTY_HINT_RANGE, "1,8192,1,suffix:px"), "set_start_small_max_size", "get_start_small_max_size");
+	ClassDB::bind_method(D_METHOD("get_sharpness"), &TextureStreaming::get_sharpness);
+
 	ADD_SIGNAL(MethodInfo("flush_completed"));
+	ADD_SIGNAL(MethodInfo("visible_sharp"));
 }
 
 RID TextureStreaming::texture_configure_streaming(RID p_texture, Image::Format p_format, int p_width, int p_height, int p_min_lod, int p_max_lod, Callable p_reload_callable) {
@@ -234,6 +300,11 @@ void TextureStreaming::register_project_settings() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/memory_budget_mb"), 512);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/max_ops_per_second"), 200);
 
+	// Godot-Noa: start with small mips (off: the fixed max_lod is the first level, as before).
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/textures/streaming/start_small/enabled"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/start_small/max_size", PROPERTY_HINT_RANGE, "16,2048,1,or_greater,suffix:px"), 128);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/start_small/max_mb_per_second", PROPERTY_HINT_RANGE, "0,4096,1,or_greater,suffix:MB/s"), 0);
+
 	// Mip level settings: 0 = full resolution (best quality), higher = lower resolution
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/min_lod", PROPERTY_HINT_RANGE, "0,13,1"), 0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/max_lod", PROPERTY_HINT_RANGE, "0,13,1"), 3);
@@ -249,6 +320,9 @@ TextureStreaming::TextureStreaming() {
 	// Load initial settings.
 	setting_streaming_is_enabled = GLOBAL_GET("rendering/textures/streaming/enabled");
 	setting_max_ops_per_second = GLOBAL_GET("rendering/textures/streaming/max_ops_per_second");
+	setting_start_small = GLOBAL_GET("rendering/textures/streaming/start_small/enabled");
+	setting_start_small_max_size = uint32_t(MAX(1, int(GLOBAL_GET("rendering/textures/streaming/start_small/max_size"))));
+	setting_start_small_mb_per_second = uint32_t(MAX(0, int(GLOBAL_GET("rendering/textures/streaming/start_small/max_mb_per_second"))));
 	setting_min_lod = uint8_t(CLAMP(int(GLOBAL_GET("rendering/textures/streaming/min_lod")), int(MIN_LOD_LEVEL), int(MAX_LOD_LEVEL)));
 	setting_max_lod = uint8_t(CLAMP(int(GLOBAL_GET("rendering/textures/streaming/max_lod")), int(MIN_LOD_LEVEL), int(MAX_LOD_LEVEL)));
 	setting_budget_mb = GLOBAL_GET("rendering/textures/streaming/memory_budget_mb");
@@ -275,6 +349,9 @@ TextureStreaming::~TextureStreaming() {
 
 void TextureStreaming::_on_settings_changed() {
 	setting_max_ops_per_second = GLOBAL_GET("rendering/textures/streaming/max_ops_per_second");
+	setting_start_small = GLOBAL_GET("rendering/textures/streaming/start_small/enabled");
+	setting_start_small_max_size = uint32_t(MAX(1, int(GLOBAL_GET("rendering/textures/streaming/start_small/max_size"))));
+	setting_start_small_mb_per_second = uint32_t(MAX(0, int(GLOBAL_GET("rendering/textures/streaming/start_small/max_mb_per_second"))));
 	setting_min_lod = uint8_t(CLAMP(int(GLOBAL_GET("rendering/textures/streaming/min_lod")), int(MIN_LOD_LEVEL), int(MAX_LOD_LEVEL)));
 	setting_max_lod = uint8_t(CLAMP(int(GLOBAL_GET("rendering/textures/streaming/max_lod")), int(MIN_LOD_LEVEL), int(MAX_LOD_LEVEL)));
 	setting_budget_mb = GLOBAL_GET("rendering/textures/streaming/memory_budget_mb");
@@ -610,7 +687,7 @@ void TextureStreaming::_feedback_buffer_process(uint64_t p_ticks_msec) {
 		// Per-texture overrides are hard bounds. System overrides/project settings
 		// are intersected with those bounds rather than replacing them.
 		uint8_t system_min_lod = _get_system_min_lod();
-		uint8_t system_max_lod = _get_system_max_lod();
+		uint8_t system_max_lod = _get_system_max_lod(state->width, state->height);
 		uint8_t texture_min_lod = state->min_lod_override != LOD_NO_OVERRIDE ? state->min_lod_override - 1 : MIN_LOD_LEVEL;
 		uint8_t texture_max_lod = state->max_lod_override != LOD_NO_OVERRIDE ? state->max_lod_override - 1 : MAX_LOD_LEVEL;
 
@@ -677,7 +754,14 @@ void TextureStreaming::_feedback_buffer_process(uint64_t p_ticks_msec) {
 
 	// Phase 2: Budget fitting - iteratively reduce textures until within memory budget.
 	uint64_t assigned_bytes = total_requested_bytes;
-	const uint64_t budget_bytes = setting_budget_enabled ? uint64_t(_get_memory_budget_mb()) * 1024ull * 1024ull : 0;
+	uint64_t budget_bytes = setting_budget_enabled ? uint64_t(_get_memory_budget_mb()) * 1024ull * 1024ull : 0;
+	// Godot-Noa: a shared VRAM budget (godot_noa/memory/budget/vram_mb) takes the place of memory_budget_mb; streaming keeps
+	// at least half of it and gets what the other consumers do not hold. Without it, memory_budget_mb works as before.
+	const uint64_t shared_budget_bytes = MemoryBudget::get_streaming_budget_bytes();
+	if (shared_budget_bytes > 0) {
+		// A script that sets memory_budget_mb_override wins over the shared budget.
+		budget_bytes = setting_budget_mb_override != UINT32_MAX ? uint64_t(setting_budget_mb_override) * 1024ull * 1024ull : shared_budget_bytes;
+	}
 	if (budget_bytes > 0) {
 		// Symmetric hysteresis with a 10% total deadband.
 		const uint64_t budget_high = budget_bytes + (budget_bytes / 20); // +5% = trigger reduction
@@ -741,6 +825,15 @@ void TextureStreaming::_feedback_buffer_process(uint64_t p_ticks_msec) {
 
 	// Phase 3: Apply fitted mip levels and queue reloads on the I/O thread.
 	uint64_t memory = 0;
+	uint32_t visible_count = 0;
+	uint32_t visible_unsharp = 0;
+	// Godot-Noa: with start small, new reloads are queued by importance instead of in list order.
+	struct ReloadEntry {
+		uint32_t priority;
+		RID state_rid;
+		bool operator<(const ReloadEntry &p_other) const { return priority < p_other.priority; }
+	};
+	LocalVector<ReloadEntry> reload_entries;
 	for (uint32_t i = 0; i < fit_candidates.size(); i++) {
 		FitCandidate &candidate = fit_candidates[i];
 		StreamingState *state = candidate.state;
@@ -758,17 +851,52 @@ void TextureStreaming::_feedback_buffer_process(uint64_t p_ticks_msec) {
 
 		memory += state->get_bytes_at_mip(cur);
 
+		// Recently seen by the shader feedback: counts for get_sharpness().
+		if (state->requested_tick_msec > 0 && p_ticks_msec - state->requested_tick_msec < VISIBLE_MSEC) {
+			visible_count++;
+			if (cur != candidate.target_mip) {
+				visible_unsharp++;
+			}
+		}
+
 		// Queue a reload if the current mip still differs from fit_mip.
 		// Use candidate.target_mip directly — this thread is the sole writer of fit_mip.
 		if (cur != candidate.target_mip) {
 			uint8_t old_pending = state->pending_reload_mip.exchange(candidate.target_mip, std::memory_order_relaxed);
 			if (old_pending == INVALID_MIP) {
-				io_command_queue.push_internal("_do_texture_reload", this, &TextureStreaming::_do_texture_reload, candidate.state_rid);
+				if (setting_start_small) {
+					// Large on screen (low target mip) first, then the biggest jump in quality.
+					const uint32_t gap = cur > candidate.target_mip ? uint32_t(cur - candidate.target_mip) : 0;
+					const uint32_t priority = (uint32_t(MAX_LOD_LEVEL - MIN(candidate.target_mip, MAX_LOD_LEVEL)) << 8) | MIN(gap, 255u);
+					reload_entries.push_back({ priority, candidate.state_rid });
+				} else {
+					io_command_queue.push_internal("_do_texture_reload", this, &TextureStreaming::_do_texture_reload, candidate.state_rid);
+				}
 			}
 		}
 	}
 
+	if (!reload_entries.is_empty()) {
+		SortArray<ReloadEntry> sorter;
+		sorter.sort(reload_entries.ptr(), reload_entries.size());
+		for (int64_t i = int64_t(reload_entries.size()) - 1; i >= 0; i--) { // Highest priority first.
+			io_command_queue.push_internal("_do_texture_reload", this, &TextureStreaming::_do_texture_reload, reload_entries[i].state_rid);
+		}
+	}
+
+	visible_total.store(visible_count, std::memory_order_relaxed);
+	visible_pending.store(visible_unsharp, std::memory_order_relaxed);
+	if (visible_unsharp > 0) {
+		visible_was_sharp = false;
+	} else if (visible_count > 0 && !visible_was_sharp) {
+		visible_was_sharp = true;
+		callable_mp(this, &TextureStreaming::_emit_visible_sharp).call_deferred();
+	}
+
 	texture_streaming_total_memory.store(memory, std::memory_order_relaxed);
+	// What streaming holds now and what it is shrinking to: the difference is on its way out (it shrinks one mip per
+	// operation), so the other consumers are not asked to give back for it.
+	MemoryBudget::set_streaming_bytes(memory, MIN(memory, assigned_bytes));
 }
 
 void TextureStreaming::_texture_reload_thread_func(void *p_udata) {
@@ -824,6 +952,7 @@ void TextureStreaming::_do_texture_reload(RID p_state_rid) {
 				const uint64_t ahead = next_io_op_ticks - current_ticks;
 				if (ahead >= sleep_threshold_usec) {
 					OS::get_singleton()->delay_usec(ahead);
+					load_stats.throttle_usec.fetch_add(ahead, std::memory_order_relaxed);
 				}
 			} else {
 				// reset so credit can't accumulate across I/O stalls.
@@ -832,9 +961,24 @@ void TextureStreaming::_do_texture_reload(RID p_state_rid) {
 		}
 	}
 
+	// Godot-Noa: start small limits the bytes read and uploaded per second (reading the sharp mips of many
+	// textures at once would stall the frame that uploads them).
+	const bool byte_throttle = setting_start_small && setting_start_small_mb_per_second > 0 && !is_flushing;
+	if (byte_throttle) {
+		const uint64_t now_ticks = OS::get_singleton()->get_ticks_usec();
+		const uint64_t not_before = next_io_byte_ticks.load(std::memory_order_relaxed);
+		if (not_before > now_ticks + 2000) {
+			OS::get_singleton()->delay_usec(not_before - now_ticks);
+			load_stats.throttle_usec.fetch_add(not_before - now_ticks, std::memory_order_relaxed);
+		}
+	}
+
 	uint8_t next_mip;
 	if (is_flushing) {
 		// During flush, jump directly to target mip level.
+		next_mip = target_mip;
+	} else if (setting_start_small && target_mip < current) {
+		// Start small: going sharper reads the mip once instead of one level at a time.
 		next_mip = target_mip;
 	} else if (target_mip < current) {
 		next_mip = current - 1; // Improving quality.
@@ -845,6 +989,12 @@ void TextureStreaming::_do_texture_reload(RID p_state_rid) {
 	// Perform the actual texture reload at the new mip level.
 	state->reload_callable.call(next_mip);
 	state->current_mip.store(next_mip, std::memory_order_relaxed);
+
+	if (byte_throttle) {
+		const uint64_t cost_usec = state->get_bytes_at_mip(next_mip) * 1000000ull / (uint64_t(setting_start_small_mb_per_second) * 1048576ull);
+		const uint64_t base = MAX(next_io_byte_ticks.load(std::memory_order_relaxed), OS::get_singleton()->get_ticks_usec());
+		next_io_byte_ticks.store(base + cost_usec, std::memory_order_relaxed);
+	}
 
 	// If we haven't reached the target yet, requeue to keep stepping.
 	// Re-read fit_mip in case the processing thread updated it since we started.

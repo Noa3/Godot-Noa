@@ -108,6 +108,44 @@ float OggPacketSequence::get_length() const {
 	return granule_pos / sampling_rate;
 }
 
+void OggPacketSequence::set_stream_file(const Ref<Resource> &p_file) {
+	data_version++;
+	stream_file = p_file;
+}
+
+Ref<Resource> OggPacketSequence::get_stream_file() const {
+	return stream_file;
+}
+
+void OggPacketSequence::set_page_file_offsets(const PackedInt64Array &p_offsets) {
+	data_version++;
+	page_file_offsets.clear();
+	for (int64_t o : p_offsets) {
+		page_file_offsets.push_back(o);
+	}
+}
+
+PackedInt64Array OggPacketSequence::get_page_file_offsets() const {
+	PackedInt64Array ret;
+	for (int64_t o : page_file_offsets) {
+		ret.push_back(o);
+	}
+	return ret;
+}
+
+int64_t OggPacketSequence::get_page_count() const {
+	return is_file_backed() ? page_granule_positions.size() : page_data.size();
+}
+
+void OggPacketSequence::make_file_backed(const Ref<Resource> &p_file, const Vector<int64_t> &p_offsets) {
+	ERR_FAIL_COND(p_file.is_null());
+	ERR_FAIL_COND(p_offsets.size() != page_data.size() * 2);
+	data_version++;
+	stream_file = p_file;
+	page_file_offsets = p_offsets;
+	page_data.clear();
+}
+
 Ref<OggPacketSequencePlayback> OggPacketSequence::instantiate_playback() {
 	Ref<OggPacketSequencePlayback> playback;
 	playback.instantiate();
@@ -129,13 +167,127 @@ void OggPacketSequence::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("get_length"), &OggPacketSequence::get_length);
 
+	ClassDB::bind_method(D_METHOD("set_stream_file", "file"), &OggPacketSequence::set_stream_file);
+	ClassDB::bind_method(D_METHOD("get_stream_file"), &OggPacketSequence::get_stream_file);
+	ClassDB::bind_method(D_METHOD("set_page_file_offsets", "offsets"), &OggPacketSequence::set_page_file_offsets);
+	ClassDB::bind_method(D_METHOD("get_page_file_offsets"), &OggPacketSequence::get_page_file_offsets);
+
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "packet_data", PROPERTY_HINT_ARRAY_TYPE, "PackedByteArray", PROPERTY_USAGE_NO_EDITOR), "set_packet_data", "get_packet_data");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_INT64_ARRAY, "granule_positions", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_packet_granule_positions", "get_packet_granule_positions");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "sampling_rate", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_sampling_rate", "get_sampling_rate");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "stream_file", PROPERTY_HINT_RESOURCE_TYPE, "Resource", PROPERTY_USAGE_NO_EDITOR), "set_stream_file", "get_stream_file");
+	ADD_PROPERTY(PropertyInfo(Variant::PACKED_INT64_ARRAY, "page_file_offsets", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_page_file_offsets", "get_page_file_offsets");
+}
+
+bool OggPacketSequencePlayback::_load_page(int64_t p_page) const {
+	if (loaded_page == p_page) {
+		return true;
+	}
+	const OggPacketSequence *seq = ogg_packet_sequence.ptr();
+	ERR_FAIL_INDEX_V(p_page * 2 + 1, seq->page_file_offsets.size(), false);
+	if (file.is_null()) {
+		file = FileAccess::open(seq->stream_file->get_path(), FileAccess::READ);
+		ERR_FAIL_COND_V_MSG(file.is_null(), false, vformat("Can't open the audio file '%s' to stream it.", seq->stream_file->get_path()));
+	}
+	const int64_t start = seq->page_file_offsets[p_page * 2];
+	const int64_t end = seq->page_file_offsets[p_page * 2 + 1];
+	ERR_FAIL_COND_V(end <= start, false);
+
+	file->seek(start);
+	loaded_page = -1;
+	loaded_packets.clear();
+
+	ogg_sync_state sync_state;
+	ogg_sync_init(&sync_state);
+	char *sync_buf = ogg_sync_buffer(&sync_state, end - start);
+	const uint64_t got = file->get_buffer((uint8_t *)sync_buf, end - start);
+	if (got != (uint64_t)(end - start)) {
+		ogg_sync_clear(&sync_state);
+		ERR_FAIL_V_MSG(false, "Can't read an Ogg page of a streamed audio file.");
+	}
+	ogg_sync_wrote(&sync_state, got);
+
+	// The range starts at the first page that holds bytes of the packets ending on the last page of the range. Only
+	// the packets that end on that last page belong to this entry.
+	ogg_stream_state stream_state;
+	bool stream_initialized = false;
+	ogg_page page;
+	ogg_packet packet;
+	Vector<PackedByteArray> last_page_packets;
+	while (ogg_sync_pageout(&sync_state, &page) == 1) {
+		if (!stream_initialized) {
+			ogg_stream_init(&stream_state, ogg_page_serialno(&page));
+			stream_initialized = true;
+		}
+		ogg_stream_pagein(&stream_state, &page);
+		last_page_packets.clear();
+		int desync_iters = 0;
+		while (true) {
+			const int r = ogg_stream_packetout(&stream_state, &packet);
+			if (r == 0) {
+				break;
+			}
+			if (r < 0) {
+				// The first packet of a range can be the tail of one that started before it; the stream reports it once.
+				if (++desync_iters > 100) {
+					break;
+				}
+				continue;
+			}
+			if (packet.bytes > 0) {
+				PackedByteArray data;
+				data.resize(packet.bytes);
+				memcpy(data.ptrw(), packet.packet, packet.bytes);
+				last_page_packets.push_back(data);
+			}
+		}
+	}
+	if (stream_initialized) {
+		ogg_stream_clear(&stream_state);
+	}
+	ogg_sync_clear(&sync_state);
+
+	loaded_packets = last_page_packets;
+	loaded_page = p_page;
+	return true;
+}
+
+bool OggPacketSequencePlayback::_page_has_packets(int64_t p_page) const {
+	if (ogg_packet_sequence->is_file_backed()) {
+		return true;
+	}
+	return ogg_packet_sequence->page_data[p_page].size() > 0;
 }
 
 bool OggPacketSequencePlayback::next_ogg_packet(ogg_packet **p_packet) const {
 	ERR_FAIL_COND_V(data_version != ogg_packet_sequence->data_version, false);
+	if (ogg_packet_sequence->is_file_backed()) {
+		const int64_t page_count = ogg_packet_sequence->page_granule_positions.size();
+		ERR_FAIL_COND_V(page_count == 0, false);
+		ERR_FAIL_COND_V(page_cursor >= page_count, false);
+		if (!_load_page(page_cursor)) {
+			return false;
+		}
+		while (packet_cursor >= loaded_packets.size()) {
+			packet_cursor = 0;
+			page_cursor++;
+			if (page_cursor >= page_count) {
+				return false;
+			}
+			if (!_load_page(page_cursor)) {
+				return false;
+			}
+		}
+		packet->b_o_s = page_cursor == 0 && packet_cursor == 0;
+		packet->e_o_s = page_cursor == page_count - 1 && packet_cursor == loaded_packets.size() - 1;
+		packet->granulepos = packet_cursor == loaded_packets.size() - 1 ? ogg_packet_sequence->page_granule_positions[page_cursor] : -1;
+		packet->packetno = packetno++;
+		packet->bytes = loaded_packets[packet_cursor].size();
+		packet->packet = (unsigned char *)(loaded_packets[packet_cursor].ptr());
+		*p_packet = packet;
+		packet_cursor++;
+		return true;
+	}
 	ERR_FAIL_COND_V(ogg_packet_sequence->page_data.is_empty(), false);
 	ERR_FAIL_COND_V(ogg_packet_sequence->page_granule_positions.is_empty(), false);
 	ERR_FAIL_COND_V(page_cursor >= ogg_packet_sequence->page_data.size(), false);
@@ -176,7 +328,7 @@ uint32_t OggPacketSequencePlayback::seek_page_internal(int64_t granule, uint32_t
 	uint32_t bisection_page = -1;
 	// Don't include before_page_inclusive because that always succeeds and will cause infinite recursion later.
 	for (uint32_t test_page = actual_middle_page; test_page < before_page_inclusive; test_page++) {
-		if (ogg_packet_sequence->page_data[test_page].size() > 0) {
+		if (_page_has_packets(test_page)) {
 			bisection_page = test_page;
 			break;
 		}
@@ -184,7 +336,7 @@ uint32_t OggPacketSequencePlayback::seek_page_internal(int64_t granule, uint32_t
 	// Check if we have to go backwards.
 	if (bisection_page == (unsigned int)-1) {
 		for (uint32_t test_page = actual_middle_page; test_page >= after_page_inclusive; test_page--) {
-			if (ogg_packet_sequence->page_data[test_page].size() > 0) {
+			if (_page_has_packets(test_page)) {
 				bisection_page = test_page;
 				break;
 			}
@@ -203,7 +355,7 @@ uint32_t OggPacketSequencePlayback::seek_page_internal(int64_t granule, uint32_t
 }
 
 bool OggPacketSequencePlayback::seek_page(int64_t p_granule_pos) {
-	int correct_page = seek_page_internal(p_granule_pos, 0, ogg_packet_sequence->page_data.size() - 1);
+	int correct_page = seek_page_internal(p_granule_pos, 0, ogg_packet_sequence->get_page_count() - 1);
 	if (correct_page == -1) {
 		return false;
 	}
@@ -222,7 +374,7 @@ int64_t OggPacketSequencePlayback::get_page_number() const {
 }
 
 bool OggPacketSequencePlayback::set_page_number(int64_t p_page_number) {
-	if (p_page_number >= 0 && p_page_number < ogg_packet_sequence->page_data.size()) {
+	if (p_page_number >= 0 && p_page_number < ogg_packet_sequence->get_page_count()) {
 		page_cursor = p_page_number;
 		packet_cursor = 0;
 		packetno = 0;

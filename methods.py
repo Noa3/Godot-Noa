@@ -365,13 +365,27 @@ def sort_module_list(env):
 
     frontier = list(env.module_list.keys())
     explored = []
+    stalled = 0
     while len(frontier):
         cur = frontier.pop()
+        if stalled > len(frontier) + 1:
+            # Every module left waits for a dependency that will never be explored (a required module that is not in
+            # the list, for example because it was disabled by disable_3d=yes). Say which, instead of looping forever.
+            missing = sorted({d for m in frontier + [cur] for d in deps.get(m, []) if d not in explored})
+            raise RuntimeError(
+                "Module dependency cycle or missing required module. Waiting for: "
+                + ", ".join(missing)
+                + " (needed by: "
+                + ", ".join(sorted(frontier + [cur]))
+                + ")"
+            )
         deps_list = deps[cur] if cur in deps else []
         if len(deps_list) and any([d not in explored for d in deps_list]):
             # Will explore later, after its dependencies
             frontier.insert(0, cur)
+            stalled += 1
             continue
+        stalled = 0
         explored.append(cur)
     for k in explored:
         env.module_list.move_to_end(k)

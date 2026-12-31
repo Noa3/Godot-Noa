@@ -152,6 +152,11 @@ private:
 		bool emitting = false;
 		bool one_shot = false;
 		float amount_ratio = 1.0;
+		// Distance reduction and particle limit, see ParticleBudget. applied_ratio < 0 means "not set yet".
+		float applied_ratio = -1.0;
+		float view_distance = -1.0;
+		uint64_t view_distance_frame = UINT64_MAX;
+		bool distance_reduction = true;
 		int amount = 0;
 		double lifetime = 1.0;
 		double pre_process_time = 0.0;
@@ -239,6 +244,7 @@ private:
 
 		Transform3D emission_transform;
 		Vector3 emitter_velocity;
+		Vector3 pending_world_shift; // Godot-Noa
 		float interp_to_end = 0.0;
 
 		HashSet<RID> collisions;
@@ -328,6 +334,10 @@ public:
 	virtual void particles_set_emitting(RID p_particles, bool p_emitting) override;
 	virtual void particles_set_amount(RID p_particles, int p_amount) override;
 	virtual void particles_set_amount_ratio(RID p_particles, float p_amount_ratio) override;
+	virtual void particles_set_distance_reduction(RID p_particles, bool p_enable) override;
+	virtual float particles_get_applied_amount_ratio(RID p_particles) override;
+	virtual void particles_set_view_distance(RID p_particles, float p_distance) override;
+	void _update_applied_ratios();
 	virtual void particles_set_lifetime(RID p_particles, double p_lifetime) override;
 	virtual void particles_set_one_shot(RID p_particles, bool p_one_shot) override;
 	virtual void particles_set_pre_process_time(RID p_particles, double p_time) override;
@@ -368,6 +378,7 @@ public:
 
 	virtual void particles_set_emission_transform(RID p_particles, const Transform3D &p_transform) override;
 	virtual void particles_set_emitter_velocity(RID p_particles, const Vector3 &p_velocity) override;
+	virtual void particles_shift_world(RID p_particles, const Vector3 &p_offset) override;
 	virtual void particles_set_interp_to_end(RID p_particles, float p_interp) override;
 
 	virtual bool particles_get_emitting(RID p_particles) override;

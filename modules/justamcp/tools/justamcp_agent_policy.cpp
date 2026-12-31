@@ -31,6 +31,8 @@
 
 #include "justamcp_agent_policy.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
 #include "../justamcp_mcp_spec.h"
 #include "../justamcp_read_limits.h"
 #include "../justamcp_server.h"
@@ -57,8 +59,10 @@
 #include "core/templates/hash_set.h"
 #include "scene/main/node.h"
 
+#ifdef MODULE_TILEMAP_ENABLED
 #include "modules/tilemap/tile_map.h"
 #include "modules/tilemap/tile_map_layer.h"
+#endif
 
 struct JustAMCPAgentSession {
 	String id;
@@ -674,6 +678,19 @@ static Dictionary _session_dict(const JustAMCPAgentSession &p_session) {
 
 String JustAMCPAgentPolicy::instance_bearer() {
 	MutexLock lock(g_policy_mutex);
+	if (g_bearer.is_empty() && OS::get_singleton()) {
+		// A client or a test script can choose the token: set BLAZIUM_MCP_TOKEN (at least 16 of A-Z a-z 0-9 . _ -)
+		// in the editor's environment. This is how a headless editor gets a token the client already knows.
+		const String from_env = OS::get_singleton()->get_environment("BLAZIUM_MCP_TOKEN").strip_edges();
+		bool env_ok = from_env.length() >= 16 && from_env.length() <= 200;
+		for (int i = 0; env_ok && i < from_env.length(); i++) {
+			const char32_t c = from_env[i];
+			env_ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+		}
+		if (env_ok) {
+			g_bearer = from_env;
+		}
+	}
 	if (g_bearer.is_empty()) {
 		uint8_t bytes[16] = {};
 		if (CryptoCore::generate_random(bytes, sizeof(bytes)) == OK) {
@@ -919,7 +936,7 @@ bool JustAMCPAgentPolicy::before_execute(const String &p_tool_name, const Dictio
 			}
 
 			const bool read = _read_tool(effective_name);
-			const bool is_eval_tool = (effective_name == "eval_expression" || effective_name == "execute_gdscript_snippet" || effective_name == "runtime_execute_gdscript" || effective_name == "runtime_eval" || effective_name == "debug_eval" || effective_name == "remote_control_eval");
+			const bool is_eval_tool = (effective_name == "eval_expression" || effective_name == "execute_gdscript_snippet" || effective_name == "runtime_execute_gdscript" || effective_name == "runtime_eval" || effective_name == "debug_eval" || effective_name == "remote_control_eval" || effective_name == "remote_control_run_headless_script");
 			if (is_eval_tool && !allow_eval()) {
 				r_early = _err("denied: eval tools are disabled by policy (blazium/justamcp/allow_eval=false)");
 				r_early["error_category"] = "denied";
@@ -1409,6 +1426,7 @@ int JustAMCPAgentPolicy::undo_snapshots(int p_steps) {
 				const Vector2i atlas(int(row.get("atlas_x", -1)), int(row.get("atlas_y", -1)));
 				const int source_id = int(row.get("source_id", -1));
 				const int alternative = int(row.get("alternative", 0));
+#ifdef MODULE_TILEMAP_ENABLED
 				if (bool(row.get("layer_node", false))) {
 					if (TileMapLayer *layer = Object::cast_to<TileMapLayer>(object)) {
 						layer->set_cell(coords, source_id, atlas, alternative);
@@ -1416,6 +1434,9 @@ int JustAMCPAgentPolicy::undo_snapshots(int p_steps) {
 				} else if (TileMap *map = Object::cast_to<TileMap>(object)) {
 					map->set_cell(int(row.get("layer_index", 0)), coords, source_id, atlas, alternative);
 				}
+#else
+				ERR_CONTINUE_MSG(true, "Tile edits cannot be restored without the tilemap module.");
+#endif
 			}
 			g_policy_mutex.lock();
 		} else if (entry.has_setting) {

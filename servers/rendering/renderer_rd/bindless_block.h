@@ -38,6 +38,8 @@ class BindlessBlock {
 public:
 	constexpr static uint32_t MAX_BINDLESS_TEXTURES = 128000;
 
+	// True for a plain 2D texture; arrays, cube maps and 3D textures do not fit the texture2D table.
+	bool is_supported_texture(RID p_texture) const;
 	uint32_t add_texture(RID p_texture);
 
 	void initialize(RenderingDevice *p_rd);

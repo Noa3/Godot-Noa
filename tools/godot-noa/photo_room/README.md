@@ -68,6 +68,10 @@ REFERENCE=/mnt/project-files/photo-room/reference.png MODES="default preset pt" 
 
 `ok` is within half a stop of Cycles, `near` within one stop. A run is only better than another where both its regions and the picture show it. The numbers are for the linear tonemapper; a picture with AgX and glow for the eye comes from `LOOK=1 ./run_photo_room.sh ...` (reference and runs get the suffix `_look`).
 
+## Colors
+
+`scene.json` holds linear colors. Blender uses them as they are; Godot reads a `Color` property as sRGB and converts it to linear itself (sky, albedo, light color), so `main.gd` converts them the other way first. Textures are sRGB in both engines. Without this the Godot sky and every flat color came out darker than in Cycles (a first version had this error: its indirect light was 1.3 stops low in every run).
+
 ## Light units
 
 Blender's sun strength is an irradiance: a white plane facing a sun of strength 1 gives 1/pi (measured with `blender_reference.py --calibrate`). Godot's light energy 1 gives 0.9645 (`main.gd --calibrate` saves that white plane as a picture; its center pixel, converted from sRGB to linear, is the value); the factor between them is `SUN_UNITS` in `blender_reference.py`. The calibration is repeated whenever the lighting model changes.

@@ -7,11 +7,17 @@ extends Node3D
 #   --mode=default|preset|pt   what to render; the project settings come from make_project.py, this only adds the
 #                              Environment part (default: nothing, preset: the photo look environment, pt: path tracing)
 #   --out=<file.png>           where to save (default user://photo_room.png); frame times go to <file>.json
-#   --frames=<n>               frames to render before the picture (default 150)
+#   --frames=<n>               at least this many frames before the picture (default 150; 600 for pt). The picture is taken
+#                              only when the renderer is ready (no shader still compiling in the background, for pt also
+#                              no ray tracing shader pending) for 30 frames in a row, so it never shows a placeholder look
 #   --level=<1..4>             force RenderQuality.set_level() (Low..Ultra), to measure a level on any card
 #   --look                     AgX tone mapping and glow, for the side-by-side picture (default: linear, for numbers)
 #   --pt-samples=<n>           path tracing samples per pixel (default 2)
 #   --calibrate                white plane under the sun, no ambient light: the picture shows light energy 1
+
+# The frame times and the picture come from the last frames, taken once the renderer has been ready for that many.
+const MEASURED_FRAMES := 30
+const MAX_FRAMES := 20000
 
 const PRESET_PROPERTIES := [
 	"sdfgi_enabled", "sdfgi_use_occlusion", "sdfgi_min_cell_size", "ssr_enabled",
@@ -28,6 +34,8 @@ var calibrate := false
 
 var _scene: Dictionary
 var _frame := 0
+var _ready_frames := 0
+var _gave_up := false
 var _gpu_ms: Array[float] = []
 var _wall_ms: Array[float] = []
 var _viewport_rid: RID
@@ -61,8 +69,10 @@ func _ready() -> void:
 	RenderingServer.viewport_set_measure_render_time(_viewport_rid, true)
 
 
+# scene.json holds linear colors (Blender takes them as they are). Godot reads a Color property as sRGB and converts it to linear
+# itself (sky, albedo, light color), so the value is converted the other way first. Textures are sRGB in both engines.
 func _c(a: Array) -> Color:
-	return Color(a[0], a[1], a[2])
+	return Color(a[0], a[1], a[2]).linear_to_srgb()
 
 
 func _v(a: Array) -> Vector3:
@@ -217,12 +227,28 @@ func _build_calibration() -> void:
 	cam.make_current()
 
 
+func _is_renderer_ready() -> bool:
+	if RenderingServer.get_rendering_not_ready_reasons() != 0:
+		return false
+	# Ray tracing hit shaders compile in the background and until they are done a path traced picture shows the plain look.
+	if RenderingServer.has_method("get_raytracing_pending_shader_count") and RenderingServer.get_raytracing_pending_shader_count() > 0:
+		return false
+	return true
+
+
 func _process(delta: float) -> void:
 	_frame += 1
-	if _frame > total_frames - 30:
-		_wall_ms.append(delta * 1000.0)
-		_gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(_viewport_rid))
-	if _frame >= total_frames:
+	_wall_ms.append(delta * 1000.0)
+	_gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(_viewport_rid))
+	if _wall_ms.size() > MEASURED_FRAMES:
+		_wall_ms.pop_front()
+		_gpu_ms.pop_front()
+	_ready_frames = _ready_frames + 1 if _is_renderer_ready() else 0
+	if _frame >= total_frames and _ready_frames >= MEASURED_FRAMES:
+		_finish()
+	elif _frame >= MAX_FRAMES:
+		_gave_up = true
+		push_error("Photo room: the renderer was not ready after %d frames, the picture is not valid" % MAX_FRAMES)
 		_finish()
 
 
@@ -244,7 +270,8 @@ func _finish() -> void:
 		print("CALIBRATE light energy 1.0, white plane -> pixel sRGB %.4f, linear %.4f" % [c.r, c.srgb_to_linear().r])
 	var stats := {
 		"mode": mode,
-		"frames": total_frames,
+		"frames": _frame,
+		"valid": not _gave_up,
 		"gpu_ms": snappedf(_mean(_gpu_ms), 0.001),
 		"wall_ms": snappedf(_mean(_wall_ms), 0.001),
 		"adapter": RenderingServer.get_video_adapter_name(),

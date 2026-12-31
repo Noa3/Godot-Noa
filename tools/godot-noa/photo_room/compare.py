@@ -89,8 +89,8 @@ def main():
         "",
         "## Whole picture",
         "",
-        "| Run | mean absolute error (sRGB, of 255) | PSNR (dB) | mean abs. stops over the regions | adapter | level | GPU ms | frame ms |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Run | mean absolute error (sRGB, of 255) | PSNR (dB) | mean abs. stops over the regions | adapter | level | frames | GPU ms | frame ms |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     ref_srgb = np.asarray(Image.open(args.ref).convert("RGB"), dtype=np.float64)
     for n, path in runs.items():
@@ -104,13 +104,14 @@ def main():
             with open(js) as f:
                 stats = json.load(f)
         lines.append(
-            "| {} | {:.2f} | {:.2f} | {:.2f} | {} | {} | {} | {} |".format(
-                n,
+            "| {} | {:.2f} | {:.2f} | {:.2f} | {} | {} | {} | {} | {} |".format(
+                n + ("" if stats.get("valid", True) else " (NOT VALID: the renderer was never ready)"),
                 err.mean(),
                 psnr,
                 float(np.mean(abs_stops[n])),
                 stats.get("adapter", "?"),
                 stats.get("level", "?"),
+                stats.get("frames", "?"),
                 stats.get("gpu_ms", "?"),
                 stats.get("wall_ms", "?"),
             )

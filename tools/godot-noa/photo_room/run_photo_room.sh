@@ -8,7 +8,8 @@
 #   GPU_INDEX=<n>              --gpu-index for Godot (to pick the RTX 5090 or the AMD iGPU; list with --verbose)
 #   FORCE_LEVEL=<1..4>         force the quality level (use 3 on the iGPU to measure the photo look's cost; without it
 #                              the automatic level picks Low there and the photo look draws nothing)
-#   FRAMES=<n>                 frames before the picture (default 150)
+#   FRAMES=<n>                 at least this number of frames before the picture (default 150, 600 for pt). The run also waits until the
+#                              renderer is ready (shaders compiled), so a picture never shows a placeholder look
 #   PYTHON_BPY=<python>        a Python with the bpy module, for the Cycles reference (default python3)
 #   REFERENCE=<png>            skip Cycles and use this reference picture
 #   RENDER_DRIVER=vulkan       passed to --rendering-driver
@@ -26,7 +27,6 @@ WORK=$(mkdir -p "$2" && realpath "$2")
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../.." && pwd)
 MODES=${MODES:-"default preset"}
-FRAMES=${FRAMES:-150}
 PYTHON_BPY=${PYTHON_BPY:-python3}
 RENDER_DRIVER=${RENDER_DRIVER:-vulkan}
 
@@ -55,7 +55,8 @@ for MODE in $MODES; do
 	echo "== Godot run: $MODE"
 	ARGS=(--path "$PROJECT" --rendering-driver "$RENDER_DRIVER" --resolution 960x540)
 	if [ -n "${GPU_INDEX:-}" ]; then ARGS+=(--gpu-index "$GPU_INDEX"); fi
-	EXTRA=(--mode="$MODE" --out="$OUT" --frames="$FRAMES" "${LOOK_ARG[@]}")
+	if [ "$MODE" = pt ]; then MODE_FRAMES=${FRAMES:-600}; else MODE_FRAMES=${FRAMES:-150}; fi
+	EXTRA=(--mode="$MODE" --out="$OUT" --frames="$MODE_FRAMES" "${LOOK_ARG[@]}")
 	if [ -n "${FORCE_LEVEL:-}" ]; then EXTRA+=(--level="$FORCE_LEVEL"); fi
 	# The project has to be imported once so that the scripts and scenes are found.
 	"$GODOT" "${ARGS[@]}" --headless --import > "$WORK/import_$MODE.log" 2>&1 || true

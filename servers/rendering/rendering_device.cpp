@@ -5348,6 +5348,66 @@ bool RenderingDevice::uniform_sets_have_linear_pools() const {
 /**** PIPELINES ****/
 /*******************/
 
+namespace {
+// Counts the render pipelines created and how many would be left if some state were dynamic (setting
+// `rendering/rendering_device/pipeline_cache/log_variant_stats`, off by default). Every render pipeline goes through
+// RenderingDevice::render_pipeline_create(), so this sees the scene shader pipelines too, not only PipelineCacheRD ones.
+struct PipelineVariantStats {
+	Mutex mutex;
+	HashSet<uint32_t> keys_without_cull;
+	HashSet<uint32_t> keys_without_cull_depth_primitive;
+	uint64_t total = 0;
+};
+
+PipelineVariantStats &_get_pipeline_variant_stats() {
+	static PipelineVariantStats stats;
+	return stats;
+}
+
+void _count_pipeline_variant(RID p_shader, RD::FramebufferFormatID p_framebuffer_format, RD::VertexFormatID p_vertex_format, RD::RenderPrimitive p_primitive, const RD::PipelineRasterizationState &p_raster, const RD::PipelineMultisampleState &p_multisample, const RD::PipelineDepthStencilState &p_depth_stencil, const RD::PipelineColorBlendState &p_blend, uint32_t p_render_pass, const Vector<RD::PipelineSpecializationConstant> &p_specialization_constants) {
+	static const bool enabled = GLOBAL_GET("rendering/rendering_device/pipeline_cache/log_variant_stats");
+	if (!enabled) {
+		return;
+	}
+	// Hash of everything that makes pipelines different, in two steps: first without cull mode and front face (the state
+	// VK_EXT_extended_dynamic_state makes dynamic), then also without the depth test state and the primitive type. Hash
+	// collisions only make the numbers a little small.
+	uint32_t h = hash_murmur3_one_64(p_shader.get_id());
+	h = hash_murmur3_one_32(uint32_t(p_framebuffer_format), h);
+	h = hash_murmur3_one_32(uint32_t(p_vertex_format), h);
+	h = hash_murmur3_one_32(p_render_pass, h);
+	for (const RD::PipelineSpecializationConstant &sc : p_specialization_constants) {
+		h = hash_murmur3_one_32(sc.constant_id, h);
+		h = hash_murmur3_one_32(uint32_t(sc.type), h);
+		h = hash_murmur3_one_32(sc.int_value, h);
+	}
+	h = hash_murmur3_one_32(uint32_t(p_raster.wireframe), h);
+	h = hash_murmur3_one_32(uint32_t(p_multisample.sample_count) | (uint32_t(p_multisample.enable_alpha_to_coverage) << 8), h);
+	h = hash_murmur3_one_32(uint32_t(p_raster.enable_depth_clamp) | (uint32_t(p_raster.discard_primitives) << 1) | (uint32_t(p_raster.depth_bias_enabled) << 2), h);
+	h = hash_murmur3_one_float(p_raster.depth_bias_constant_factor, h);
+	h = hash_murmur3_one_float(p_raster.depth_bias_slope_factor, h);
+	h = hash_murmur3_one_32(uint32_t(p_blend.enable_logic_op), h);
+	for (const RD::PipelineColorBlendState::Attachment &a : p_blend.attachments) {
+		uint32_t v = uint32_t(a.enable_blend) | (uint32_t(a.write_r) << 1) | (uint32_t(a.write_g) << 2) | (uint32_t(a.write_b) << 3) | (uint32_t(a.write_a) << 4);
+		v |= uint32_t(a.src_color_blend_factor) << 8 | uint32_t(a.dst_color_blend_factor) << 13 | uint32_t(a.src_alpha_blend_factor) << 18 | uint32_t(a.dst_alpha_blend_factor) << 23;
+		h = hash_murmur3_one_32(v, h);
+		h = hash_murmur3_one_32(uint32_t(a.color_blend_op) | (uint32_t(a.alpha_blend_op) << 8), h);
+	}
+	h = hash_murmur3_one_32(uint32_t(p_depth_stencil.enable_stencil), h);
+	uint32_t h2 = h; // Without the depth test state and the primitive type.
+	h = hash_murmur3_one_32(uint32_t(p_depth_stencil.enable_depth_test) | (uint32_t(p_depth_stencil.enable_depth_write) << 1) | (uint32_t(p_depth_stencil.depth_compare_operator) << 2) | (uint32_t(p_primitive) << 8), h);
+
+	PipelineVariantStats &stats = _get_pipeline_variant_stats();
+	MutexLock lock(stats.mutex);
+	stats.total++;
+	stats.keys_without_cull.insert(h);
+	stats.keys_without_cull_depth_primitive.insert(h2);
+	if (stats.total % 10 == 0) {
+		print_line(vformat("PIPELINE_VARIANTS total=%d without_cull_and_front_face=%d without_cull_front_depth_test_primitive=%d", stats.total, stats.keys_without_cull.size(), stats.keys_without_cull_depth_primitive.size()));
+	}
+}
+} //namespace
+
 RID RenderingDevice::render_pipeline_create(RID p_shader, FramebufferFormatID p_framebuffer_format, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, const PipelineRasterizationState &p_rasterization_state, const PipelineMultisampleState &p_multisample_state, const PipelineDepthStencilState &p_depth_stencil_state, const PipelineColorBlendState &p_blend_state, BitField<PipelineDynamicStateFlags> p_dynamic_state_flags, uint32_t p_for_render_pass, const Vector<PipelineSpecializationConstant> &p_specialization_constants) {
 	// Needs a shader.
 	Shader *shader = shader_owner.get_or_null(p_shader);
@@ -5465,6 +5525,8 @@ RID RenderingDevice::render_pipeline_create(RID p_shader, FramebufferFormatID p_
 			}
 		}
 	}
+
+	_count_pipeline_variant(p_shader, p_framebuffer_format, p_vertex_format, p_render_primitive, p_rasterization_state, p_multisample_state, p_depth_stencil_state, p_blend_state, p_for_render_pass, p_specialization_constants);
 
 	RenderPipeline pipeline;
 	pipeline.driver_id = driver->render_pipeline_create(

@@ -47,6 +47,7 @@ Die Grenzen gelten **oder**: eine reicht. Eine Regel ganz ohne Grenze startet ni
 | `ThermalReactionResolution` | 3D-Auflösung (`scaling_3d_scale`) mal `factor`, nie unter `minimum_scale`. Der größte Hebel gegen eine heiße GPU; mit FSR kaum sichtbar |
 | `ThermalReactionMaxFps` | Bildraten-Grenze (`Engine.max_fps`). Hilft in 2D und 3D. Eine niedrigere Grenze des Spiels bleibt |
 | `ThermalReactionQualityCap` | Qualitätsstufe (`RenderQuality`) höchstens auf `max_level`. Hebt nie an. Bei *Custom* wartet sie, außer `apply_when_custom` |
+| `ThermalReactionHeadroom` | begrenzt, wie viele Stufen der automatischen Grafik (`RenderQuality.auto_headroom`) an sein dürfen (`max_steps`). Im Akku-Modus (Handy, Laptop im Akkubetrieb) gibt das Spiel dann zuerst die Renderauflösung her, danach Effekte. Anders als `ThermalReactionQualityCap` bleibt die automatische Stufe dabei am Leben (ein Skript, das die Stufe setzt, beendet sie). Ohne `auto_headroom` meldet der Bericht, dass es nichts zu begrenzen gibt |
 | `ThermalReactionProperty` | eine beliebige Eigenschaft eines Knotens: setzen, mit Faktor malnehmen, nach oben oder unten begrenzen. Pfade mit Doppelpunkt wie im Inspector (`environment:glow_enabled`) |
 | `ThermalReactionGroup` | dieselbe Eigenschaft bei allen Knoten einer Gruppe (zum Beispiel `amount_ratio` aller Partikel in `heavy_effects`). Später hinzukommende Knoten werden beim nächsten Messen erfasst |
 | eigene | `ThermalReaction` erweitern und `apply`, `tick`, `restore` überschreiben, oder nur die Signale benutzen |
@@ -93,7 +94,7 @@ Das gibt `RESULT: PASS` aus. Geprüft werden unter anderem: die Android-Umrechnu
 - Die Wärme-Quelle ist je Gerät eine **Zahl für das ganze Gerät**. Welcher Teil (CPU oder GPU) heiß ist, sagt Android nicht; die Reaktionen sollten deshalb beide entlasten (Auflösung für die GPU, Bildrate für beides).
 - Eine Reaktion wirkt nur, wenn sie etwas findet: ein falscher Knotenpfad oder ein Build ohne `RenderQuality` steht als "problem" im Bericht, nicht im Spiel.
 - `ThermalReactionResolution` wirkt auf 3D im Hauptfenster. Für `SubViewport`s nimm `ThermalReactionProperty` mit dem Pfad des Viewports.
-- Nicht enthalten: Konsolen (der Fork hat keinen Konsolen-Export), Vorhersage der Temperatur über den Wärmeverlauf, Reaktionen auf Akkustand.
+- Nicht enthalten: Konsolen (der Fork hat keinen Konsolen-Export), Vorhersage der Temperatur über den Wärmeverlauf, Reaktionen auf den Akkustand (Android meldet ihn über `BatteryManager`; dafür gibt es noch keine Quelle, und ohne Handy ließe sie sich nicht prüfen).
 
 ## Herkunft und Lizenz
 

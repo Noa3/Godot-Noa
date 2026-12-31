@@ -30,14 +30,18 @@
 
 #include "bb_terrain_foliage.h"
 
+#include "bb_terrain_state.h"
+
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hashfuncs.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/3d/world_3d.h"
 #include "servers/rendering/rendering_server.h"
 
 Ref<Shader> BBTerrainFoliage::wind_shader;
+Ref<Shader> BBTerrainFoliage::wind_shader_state;
 
 static const char *FOLIAGE_WIND_SHADER_CODE = R"(
 // Godot-Noa: wind for BBTerrainFoliage. The plant sways more the higher the vertex is above its root.
@@ -51,6 +55,7 @@ uniform float wind_strength = 0.25;
 uniform float wind_speed = 1.5;
 uniform float wind_scale = 0.15;
 uniform float wind_height = 1.0;
+//@state_declarations
 
 void vertex() {
 	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -60,6 +65,7 @@ void vertex() {
 	float weight = clamp(VERTEX.y / max(wind_height, 0.01), 0.0, 1.0);
 	weight *= weight;
 	vec3 offset = vec3(gust + flutter, 0.0, (gust - flutter) * 0.5) * wind_strength * weight;
+//@state_vertex
 	VERTEX += inverse(mat3(MODEL_MATRIX)) * offset;
 }
 
@@ -71,6 +77,34 @@ void fragment() {
 	ROUGHNESS = 0.85;
 }
 )";
+
+// Godot-Noa: plants that were walked or driven over (the plant stand of a SurfaceStateMap) lie down towards the
+// direction of the movement and are crushed shorter. Only used while such a node is in the tree.
+static const char *FOLIAGE_STATE_DECLARATIONS = R"(
+uniform float trample_lie_angle = 1.45;
+uniform float trample_crush : hint_range(0.0, 0.9) = 0.75;
+)";
+
+static const char *FOLIAGE_STATE_VERTEX = R"(
+	vec3 state_root = MODEL_MATRIX[3].xyz;
+	SurfaceState st = sample_surface_state(state_root);
+	float lie = st.weight * (1.0 - st.stand);
+	if (lie > 0.001) {
+		float jitter = fract(sin(dot(state_root.xz, vec2(12.9898, 78.233))) * 43758.5453);
+		float a = st.lean + (jitter - 0.5) * 0.7;
+		float tip = clamp(VERTEX.y / max(wind_height, 0.01), 0.0, 1.0);
+		float ang = trample_lie_angle * lie * tip;
+		float h = VERTEX.y * (1.0 - trample_crush * lie);
+		offset += vec3(cos(a), 0.0, sin(a)) * (h * sin(ang)) + vec3(0.0, h * cos(ang) - VERTEX.y, 0.0);
+	}
+)";
+
+static String _foliage_state_shader_code() {
+	String code = FOLIAGE_WIND_SHADER_CODE;
+	code = code.replace("//@state_declarations", BBTerrainState::include_code() + String(FOLIAGE_STATE_DECLARATIONS));
+	code = code.replace("//@state_vertex", FOLIAGE_STATE_VERTEX);
+	return code;
+}
 
 static float _foliage_random(uint32_t p_seed, int p_cx, int p_cz, int p_index, int p_channel) {
 	uint32_t h = hash_murmur3_one_32(p_seed);
@@ -84,6 +118,57 @@ static float _foliage_random(uint32_t p_seed, int p_cx, int p_cz, int p_index, i
 
 void BBTerrainFoliage::cleanup_static() {
 	wind_shader.unref();
+	wind_shader_state.unref();
+}
+
+Ref<Shader> BBTerrainFoliage::_get_wind_shader() {
+	if (state_map_id.is_valid()) {
+		if (wind_shader_state.is_null()) {
+			wind_shader_state.instantiate();
+			wind_shader_state->set_code(_foliage_state_shader_code());
+		}
+		return wind_shader_state;
+	}
+	if (wind_shader.is_null()) {
+		wind_shader.instantiate();
+		wind_shader->set_code(FOLIAGE_WIND_SHADER_CODE);
+	}
+	return wind_shader;
+}
+
+// With a SurfaceStateMap in the scene the wind material reads the plant stand; without one it is the original shader.
+void BBTerrainFoliage::_update_state_map() {
+	ObjectID found;
+	if (use_surface_state) {
+		found = BBTerrainState::find_map(this);
+	}
+	if (found == state_map_id) {
+		return;
+	}
+	state_map_id = found;
+	if (wind_material.is_valid()) {
+		wind_material->set_shader(_get_wind_shader());
+	}
+}
+
+void BBTerrainFoliage::_node_added(Node *p_node) {
+	if (BBTerrainState::is_map(p_node)) {
+		callable_mp(this, &BBTerrainFoliage::_update_state_map).call_deferred();
+	}
+}
+
+void BBTerrainFoliage::_node_removed(Node *p_node) {
+	if (state_map_id.is_valid() && p_node->get_instance_id() == state_map_id) {
+		state_map_id = ObjectID();
+		if (wind_material.is_valid()) {
+			wind_material->set_shader(_get_wind_shader());
+		}
+	}
+}
+
+void BBTerrainFoliage::set_use_surface_state(bool p_use) {
+	use_surface_state = p_use;
+	_update_state_map();
 }
 
 BBTerrain *BBTerrainFoliage::_get_terrain() const {
@@ -344,12 +429,8 @@ void BBTerrainFoliage::_push_wind_parameters() {
 
 void BBTerrainFoliage::_apply_material() {
 	if (wind_enabled && wind_material.is_null()) {
-		if (wind_shader.is_null()) {
-			wind_shader.instantiate();
-			wind_shader->set_code(FOLIAGE_WIND_SHADER_CODE);
-		}
 		wind_material.instantiate();
-		wind_material->set_shader(wind_shader);
+		wind_material->set_shader(_get_wind_shader());
 	}
 	_push_wind_parameters();
 	_apply_geometry_settings();
@@ -378,12 +459,20 @@ void BBTerrainFoliage::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			in_world = true;
+			get_tree()->connect("node_added", callable_mp(this, &BBTerrainFoliage::_node_added));
+			get_tree()->connect("node_removed", callable_mp(this, &BBTerrainFoliage::_node_removed));
+			_update_state_map();
 			_apply_material();
 			set_process_internal(true);
 			update_timer = 0.0f;
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			in_world = false;
+			if (get_tree()->is_connected("node_added", callable_mp(this, &BBTerrainFoliage::_node_added))) {
+				get_tree()->disconnect("node_added", callable_mp(this, &BBTerrainFoliage::_node_added));
+				get_tree()->disconnect("node_removed", callable_mp(this, &BBTerrainFoliage::_node_removed));
+			}
+			state_map_id = ObjectID();
 			set_process_internal(false);
 			if (tracked_data.is_valid()) {
 				tracked_data->disconnect_changed(callable_mp(this, &BBTerrainFoliage::_data_changed));
@@ -591,6 +680,8 @@ void BBTerrainFoliage::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_max_chunks_per_frame", "count"), &BBTerrainFoliage::set_max_chunks_per_frame);
 	ClassDB::bind_method(D_METHOD("get_max_chunks_per_frame"), &BBTerrainFoliage::get_max_chunks_per_frame);
 
+	ClassDB::bind_method(D_METHOD("set_use_surface_state", "use"), &BBTerrainFoliage::set_use_surface_state);
+	ClassDB::bind_method(D_METHOD("is_using_surface_state"), &BBTerrainFoliage::is_using_surface_state);
 	ClassDB::bind_method(D_METHOD("set_wind_enabled", "enabled"), &BBTerrainFoliage::set_wind_enabled);
 	ClassDB::bind_method(D_METHOD("is_wind_enabled"), &BBTerrainFoliage::is_wind_enabled);
 	ClassDB::bind_method(D_METHOD("set_wind_strength", "strength"), &BBTerrainFoliage::set_wind_strength);
@@ -641,6 +732,7 @@ void BBTerrainFoliage::_bind_methods() {
 	ADD_GROUP("Rendering", "");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "shadow_mode", PROPERTY_HINT_ENUM, "Off,On"), "set_shadow_mode", "get_shadow_mode");
 
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_surface_state"), "set_use_surface_state", "is_using_surface_state");
 	ADD_GROUP("Wind", "wind_");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "wind_enabled"), "set_wind_enabled", "is_wind_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "wind_strength", PROPERTY_HINT_RANGE, "0,5,0.01,or_greater,suffix:m"), "set_wind_strength", "get_wind_strength");

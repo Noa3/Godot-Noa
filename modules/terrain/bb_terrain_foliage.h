@@ -104,7 +104,14 @@ private:
 	bool in_world = false;
 
 	static Ref<Shader> wind_shader;
+	static Ref<Shader> wind_shader_state;
+	bool use_surface_state = true;
+	ObjectID state_map_id;
 
+	Ref<Shader> _get_wind_shader();
+	void _update_state_map();
+	void _node_added(Node *p_node);
+	void _node_removed(Node *p_node);
 	BBTerrain *_get_terrain() const;
 	Ref<Material> _get_material() const;
 	void _free_chunk(Chunk &r_chunk);
@@ -170,6 +177,8 @@ public:
 	void set_max_chunks_per_frame(int p_count);
 	int get_max_chunks_per_frame() const { return max_chunks_per_frame; }
 
+	void set_use_surface_state(bool p_use);
+	bool is_using_surface_state() const { return use_surface_state; }
 	void set_wind_enabled(bool p_enabled);
 	bool is_wind_enabled() const { return wind_enabled; }
 	void set_wind_strength(float p_strength);

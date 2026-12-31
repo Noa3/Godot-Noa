@@ -669,6 +669,7 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 ## Merged on 2026-12-31 (test bundle 96)
 
 - Surface state and snow: a shared per-surface state map (wetness, snow depth) with GPU and CPU backends, off by default. Known limit: on weak GPUs a very long catch-up in one frame (1000+ `advance()` steps) can lose the Vulkan device; a fix that bounds the work per call follows.
+- Terrain and foliage read the surface state map: `BBTerrain` and `BBTerrainFoliage` show prints, wet ground, water and snow, and plants lie down in trodden lanes, when a `SurfaceStateMap` is in the scene (`use_surface_state` on both nodes, default on; no map or no module means the old shader and the same picture).
 - New optional packages: Precipitation Kit, Astronomy Kit, Water Flow Kit, Fluid Kit; Puppeteer 0.27.0, Meadow Kit 1.0.2; wind_kit 1.0.3 and decal_kit 1.2.5 follow the surface state changes.
 - Terrain and water improvements; Docker server template with a glibc fallback.
 

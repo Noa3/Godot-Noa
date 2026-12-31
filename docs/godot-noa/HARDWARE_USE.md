@@ -30,3 +30,7 @@ First PC run (RTX 5090, 1080p, 400 bushes) gave 0.32 ms (26 %) for the alpha tes
 ## Shadow rays and the hardware opaque flag (not shipped)
 
 Path tracer shadow rays use `NoOpaque`, so solid triangles also go through a shader. PR 1152 dropped that flag behind a switch (blended geometry flagged non-opaque, picture identical). On the RTX 5090 and the AMD iGPU it showed no measurable gain in any tested scene, including `solid=20 lights=24` and `bushes=1500 quads=6` (differences -2 % to +2 %, within noise, pictures byte-identical; the traced frame is only about 2 ms even dense). The PR was closed and the option is not exposed. Revisit only if a real workload proves a shadow ray bottleneck on solid geometry. The bench keeps `hw_opaque` only if the PR is ever reopened; without the setting it does nothing.
+
+## Alpha test by distance (considered, dropped)
+
+A coarser texture level for the alpha fetch of far foliage in the ray query and any-hit alpha tests would cut texture traffic, but it changes the look (thinner or thicker leaves at a distance) and the whole alpha test costs only 14-23 % of a path traced frame of about 2 ms on the RTX 5090, so the gain would be about 0.3 ms at best. Not built. Revisit only if a real workload shows the alpha test dominating the frame.

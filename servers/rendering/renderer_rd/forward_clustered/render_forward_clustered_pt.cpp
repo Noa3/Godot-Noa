@@ -158,6 +158,17 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 		// Nothing to build for the path tracer while its first pipeline is being created: hit shaders only start
 		// compiling once it exists.
 		if (!is_reflection_probe && !rt_boot_wait) {
+			if (_hybrid_reflections_enabled(p_render_data) && _setup_rt()) {
+				// The hybrid reflections trace against the same structure other passes request. Hair and particles must
+				// be reflected too, so the request does not drop instances that have no GI.
+				RTSceneRequest hybrid_request;
+				hybrid_request.gi_only = false;
+				scene_requests.request(HYBRID_REQUEST_OWNER, hybrid_request, RSG::rasterizer->get_frame_number());
+				if (!hybrid_reflections) {
+					hybrid_reflections = memnew(RTHybridReflections);
+					hybrid_reflections->initialize();
+				}
+			}
 			_build_requested_scene(p_render_data, p_default_bg_color, warming_up);
 			if (warming_up) {
 				// Ready once nothing is pending and the build reported nothing missing for a few frames in a row.
@@ -731,8 +742,98 @@ bool RenderForwardClusteredPT::pathtracing_is_used(RID p_env, RID p_viewport) co
 	// The developer's project setting plus the global mode decide; the Environment flag is not needed on top.
 	return p_env.is_valid() &&
 			RS::get_singleton()->get_effective_raytracing_mode() != RSE::RAYTRACING_MODE_OFF &&
+			RS::get_singleton()->get_effective_raytracing_mode() != RSE::RAYTRACING_MODE_HYBRID && // Hybrid keeps the rasterizer's frame.
 			(p_viewport.is_null() || RSG::viewport->viewport_get_use_pathtracing(p_viewport)) &&
 			RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_PIPELINE);
+}
+
+bool RenderForwardClusteredPT::_hybrid_reflections_enabled(const RenderDataRD *p_render_data) const {
+	if (p_render_data->reflection_probe.is_valid() || p_render_data->environment.is_null() || p_render_data->transparent_bg) {
+		return false;
+	}
+	if (RS::get_singleton()->get_effective_raytracing_mode() != RSE::RAYTRACING_MODE_HYBRID || !GLOBAL_GET_CACHED(bool, "rendering/raytracing/hybrid/reflections")) {
+		return false;
+	}
+	if (p_render_data->viewport.is_valid() && !RSG::viewport->viewport_get_use_pathtracing(p_render_data->viewport)) {
+		return false;
+	}
+	// One view: the pass writes the SSR texture of view 0 at the internal size.
+	if (p_render_data->scene_data->view_count != 1) {
+		return false;
+	}
+	return RTHybridReflections::is_supported();
+}
+
+bool RenderForwardClusteredPT::_hybrid_reflections_wanted(const RenderDataRD *p_render_data) const {
+	if (!hybrid_reflections || !hybrid_reflections->is_ready() || !_hybrid_reflections_enabled(p_render_data)) {
+		return false;
+	}
+	// The structure of this frame was built before the rasterizer's passes.
+	RTSceneInfo info;
+	return scene_requests.get_info(info) && info.frame == RSG::rasterizer->get_frame_number();
+}
+
+void RenderForwardClusteredPT::_hybrid_reflections_process(RenderDataRD *p_render_data, const RID *p_normal_roughness_slices, bool p_ssr_ran) {
+	RTHybridReflections::Inputs in;
+	if (!scene_requests.get_info(in.scene)) {
+		return;
+	}
+	in.render_buffers = p_render_data->render_buffers;
+	in.normal_roughness = p_normal_roughness_slices[0];
+	in.cam_transform = p_render_data->scene_data->cam_transform;
+	Projection correction;
+	correction.set_depth_correction(true);
+	in.projection = correction * p_render_data->scene_data->view_projection[0];
+	in.frame = RSG::rasterizer->get_frame_number();
+	in.ssr_ran = p_ssr_ran;
+	{
+		Ref<RenderBufferDataForwardClustered> rb_data = p_render_data->render_buffers->get_custom_data(RB_SCOPE_FORWARD_CLUSTERED);
+		in.ssr_half_size = rb_data.is_valid() && rb_data->ss_effects_data.ssr.half_size;
+	}
+	in.max_roughness = CLAMP(float(GLOBAL_GET_CACHED(float, "rendering/raytracing/hybrid/reflection_max_roughness")), 0.05f, 1.0f);
+	in.max_roughness_lod = float(get_roughness_layers() - 1);
+
+	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
+	in.use_octmap_array = is_using_radiance_octmap_array();
+	RID env = p_render_data->environment;
+	RID sky_rid = environment_get_sky(env);
+	if (sky_rid.is_valid()) {
+		in.sky_radiance = in.use_octmap_array ? sky.sky_get_radiance_texture_rd(sky_rid) : sky.sky_get_radiance_2d_texture_rd(sky_rid);
+		in.sky_border_size = sky.sky_get_uv_border_size(sky_rid);
+	}
+	if (in.sky_radiance.is_null()) {
+		in.sky_radiance = texture_storage->texture_rd_get_default(in.use_octmap_array ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+	}
+
+	if (environment_get_ambient_source(env) == RSE::ENV_AMBIENT_SOURCE_COLOR) {
+		const Color c = environment_get_ambient_light(env).srgb_to_linear();
+		const float e = environment_get_ambient_light_energy(env);
+		in.ambient = Color(c.r * e, c.g * e, c.b * e, 0.0);
+	} else {
+		const float e = environment_get_ambient_light_energy(env);
+		in.ambient = Color(e, e, e, 1.0);
+	}
+
+	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
+	if (p_render_data->lights) {
+		for (uint32_t i = 0; i < p_render_data->lights->size(); i++) {
+			RID light_instance = (*p_render_data->lights)[i];
+			RID base = light_storage->light_instance_get_base_light(light_instance);
+			if (light_storage->light_get_type(base) != RSE::LIGHT_DIRECTIONAL) {
+				continue;
+			}
+			const Color c = light_storage->light_get_color(base).srgb_to_linear();
+			const float energy = light_storage->light_get_param(base, RSE::LIGHT_PARAM_ENERGY);
+			if (energy <= 0.0f) {
+				continue;
+			}
+			in.has_sun = true;
+			in.sun_direction = light_storage->light_instance_get_base_transform(light_instance).basis.xform(Vector3(0, 0, 1)).normalized();
+			in.sun_color = Color(c.r * energy, c.g * energy, c.b * energy, 1.0);
+			break; // The first directional light: the sun.
+		}
+	}
+	hybrid_reflections->process(in);
 }
 
 bool RenderForwardClusteredPT::_setup_rt() {
@@ -1098,6 +1199,10 @@ RenderForwardClusteredPT::RenderForwardClusteredPT() {
 RenderForwardClusteredPT::~RenderForwardClusteredPT() {
 	if (rt_capture_framebuffer.is_valid()) {
 		RD::get_singleton()->free_rid(rt_capture_framebuffer);
+	}
+	if (hybrid_reflections) {
+		memdelete(hybrid_reflections);
+		hybrid_reflections = nullptr;
 	}
 	if (fog_shadows) {
 		memdelete(fog_shadows);

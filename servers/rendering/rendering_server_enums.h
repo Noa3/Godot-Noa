@@ -814,6 +814,7 @@ enum RaytracingMode {
 	RAYTRACING_MODE_OFF = 0, // Plain rasterization.
 	RAYTRACING_MODE_RAYTRACED = 1, // Fast ray tracing: one sample per pixel and at most one bounce.
 	RAYTRACING_MODE_PATHTRACED = 2, // Full path tracing with the settings of the Environment.
+	RAYTRACING_MODE_HYBRID = 3, // Normal rasterizer with ray-traced reflections (and later shadows). Needs only ray queries.
 };
 
 enum PathtracingDenoiser {

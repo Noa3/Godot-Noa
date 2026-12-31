@@ -3253,6 +3253,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::RAYTRACING_MODE_OFF);
 	BIND_ENUM_CONSTANT(RSE::RAYTRACING_MODE_RAYTRACED);
 	BIND_ENUM_CONSTANT(RSE::RAYTRACING_MODE_PATHTRACED);
+	BIND_ENUM_CONSTANT(RSE::RAYTRACING_MODE_HYBRID);
 
 	BIND_ENUM_CONSTANT(RSE::PT_DENOISER_NONE);
 	BIND_ENUM_CONSTANT(RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION);
@@ -3766,7 +3767,7 @@ RenderingServer::RenderingServer() {
 }
 
 void RenderingServer::set_raytracing_mode(RSE::RaytracingMode p_mode) {
-	ERR_FAIL_INDEX(int(p_mode), 3);
+	ERR_FAIL_INDEX(int(p_mode), 4);
 	raytracing_mode.set(int(p_mode));
 }
 
@@ -4054,8 +4055,8 @@ void RenderingServer::init() {
 	// rendering/raytracing/enabled to decide whether the ray tracing code stays in the export template.
 	GLOBAL_DEF_RST("rendering/raytracing/enabled", false);
 	GLOBAL_DEF("rendering/raytracing/allow_player_switch", true);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing (preview),Path Tracing"), 0);
-	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing (preview),Path Tracing,Hybrid"), 0);
+	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 3));
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/samples_per_pixel", PROPERTY_HINT_RANGE, "1,8,1"), 1); // Ray tracing (preview) mode: rays per pixel and frame; more is cleaner and slower.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/max_bounces", PROPERTY_HINT_RANGE, "0,4,1"), 1); // Ray tracing (preview) mode: 0 = direct light and shadows only (cheapest, no bounced light or reflections), 1 = one bounce (default).
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
@@ -4073,6 +4074,9 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/denoiser_quality", PROPERTY_HINT_ENUM, "Low (fast),Medium,High"), 1);
 	// Off keeps the look of existing projects; new projects get it on. See docs/godot-noa/RAYTRACING.md.
 	GLOBAL_DEF("rendering/pathtracing/denoiser_stable_history", false);
+	// Hybrid mode (RAYTRACING_MODE_HYBRID): the rasterizer with ray-traced effects. Nothing here applies in the other modes.
+	GLOBAL_DEF("rendering/raytracing/hybrid/reflections", true);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/raytracing/hybrid/reflection_max_roughness", PROPERTY_HINT_RANGE, "0.05,1.0,0.01"), 0.4);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_max_ticks", PROPERTY_HINT_RANGE, "1,10000000,1,or_greater"), 100000.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_opacity", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.35);
 	// Transparency budgets are live UBO parameters.

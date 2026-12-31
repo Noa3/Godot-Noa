@@ -33,6 +33,7 @@
 #include "servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_fog_shadows.h"
+#include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_hybrid.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_scene_request.h"
 
 namespace RendererSceneRenderImplementation {
@@ -48,6 +49,13 @@ class RenderForwardClusteredPT : public RenderForwardClustered {
 	RTFogShadows *fog_shadows = nullptr;
 	RTSceneRequests scene_requests;
 	RTSceneRequestTest *scene_request_test = nullptr;
+
+	// Hybrid mode (RAYTRACING_MODE_HYBRID): ray-traced reflections inside the rasterizer's frame.
+	RTHybridReflections *hybrid_reflections = nullptr;
+	static constexpr uint64_t HYBRID_REQUEST_OWNER = 3; // 1 = debug test, 2 = warm-up.
+	bool _hybrid_reflections_enabled(const RenderDataRD *p_render_data) const;
+	virtual bool _hybrid_reflections_wanted(const RenderDataRD *p_render_data) const override;
+	virtual void _hybrid_reflections_process(RenderDataRD *p_render_data, const RID *p_normal_roughness_slices, bool p_ssr_ran) override;
 
 	RID rt_capture_framebuffer;
 	LocalVector<RTCaptureRequest> rt_capture_requests;

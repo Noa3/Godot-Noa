@@ -15,6 +15,15 @@
 		<member name="aperture" type="float" setter="set_aperture" getter="get_aperture" default="2.8">
 			The f-stop of the lens in [constant MODE_PHYSICAL]. A smaller number is a wider opening and blurs more.
 		</member>
+		<member name="blade_count" type="int" setter="set_blade_count" getter="get_blade_count" default="0">
+			With [constant METHOD_LAYERED], the number of blades of the lens opening: [code]4[/code] to [code]16[/code]. [code]0[/code] (and anything below 4) is a round opening. The shape has the area of the circle, so the blur keeps its strength; only the discs of highlights and the shape of the blur change. Blades are drawn at [constant QUALITY_HIGH] and above; below that the opening is round.
+		</member>
+		<member name="blade_curvature" type="float" setter="set_blade_curvature" getter="get_blade_curvature" default="0.0">
+			With [constant METHOD_LAYERED], how round the sides of the blades are: [code]0[/code] straight (a polygon), [code]1[/code] a circle.
+		</member>
+		<member name="blade_rotation" type="float" setter="set_blade_rotation" getter="get_blade_rotation" default="0.0">
+			With [constant METHOD_LAYERED], the turn of the opening in degrees.
+		</member>
 		<member name="blur_amount" type="float" setter="set_blur_amount" getter="get_blur_amount" default="0.1">
 			The strength of the blur in [constant MODE_RANGE], same as [member CameraAttributesPractical.dof_blur_amount].
 		</member>
@@ -39,6 +48,15 @@
 		<member name="method" type="int" setter="set_method" getter="get_method" enum="PostProcessDepthOfField.Method" default="0">
 			Which depth of field does the blur.
 		</member>
+		<member name="highlight_discs" type="bool" setter="set_highlight_discs" getter="has_highlight_discs" default="true">
+			With [constant METHOD_LAYERED], small bright spots (lamps, glints, sun on water) that are out of focus are not gathered like the rest but spread as discs of the shape of the opening, with their light conserved. Without this, a single bright pixel cannot be blurred into a disc by sampling and would vanish or flicker. How many spots there can be per frame depends on [member quality]: 256 (low) to 2048 (ultra).
+		</member>
+		<member name="highlight_intensity" type="float" setter="set_highlight_intensity" getter="get_highlight_intensity" default="1.0">
+			A factor on the light of the discs. [code]1[/code] conserves the light of the spot, which makes a small lamp a dim disc; a camera sees brighter ones because its sensor is clipped. The mobile renderer keeps the colour in a buffer that holds only up to about 1, so there the light of a highlight is cut off and a larger factor is needed.
+		</member>
+		<member name="highlight_threshold" type="float" setter="set_highlight_threshold" getter="get_highlight_threshold" default="4.0">
+			With [constant METHOD_LAYERED], the brightness (before tone mapping) from which a spot counts as a highlight. A spot also has to be at least three times as bright as its surroundings, so large bright areas are blurred as usual. The mobile renderer cannot show such values and uses a lower threshold there.
+		</member>
 		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="PostProcessDepthOfField.Mode" default="0">
 			How the blur is described. Between volumes the mode of the one with the larger share wins instead of blending.
 		</member>
@@ -60,7 +78,7 @@
 			The depth of field of the renderer (one blurred layer; same look as a [CameraAttributes] depth of field). The default, so existing projects look as before.
 		</constant>
 		<constant name="METHOD_LAYERED" value="1" enum="Method">
-			A near and a far field are blurred apart from each other in half resolution and put on the sharp image again: a sharp object keeps its edge in front of a blurred background, a blurred object in front spreads over what is behind it, and the radius can be larger. In [constant MODE_PHYSICAL] the circle of confusion has the size the lens would make on the sensor (a wide-open 85 mm lens blurs more than the renderer's scaled version). It runs after upscaling and before motion blur, glow and tone mapping.
+			A near and a far field are blurred apart from each other in half resolution and put on the sharp image again, with discs for bright highlights and an opening with blades: a sharp object keeps its edge in front of a blurred background, a blurred object in front spreads over what is behind it, and the radius can be larger. In [constant MODE_PHYSICAL] the circle of confusion has the size the lens would make on the sensor (a wide-open 85 mm lens blurs more than the renderer's scaled version). It runs after upscaling and before motion blur, glow and tone mapping.
 		</constant>
 		<constant name="QUALITY_AUTOMATIC" value="0" enum="Quality">
 			Follow the quality level of the game.

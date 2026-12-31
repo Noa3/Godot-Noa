@@ -262,12 +262,30 @@ private:
 	Method method = METHOD_RENDERER;
 	float max_blur_radius = 0.025f;
 	Quality quality = QUALITY_AUTOMATIC;
+	int blade_count = 0;
+	float blade_curvature = 0.0f;
+	float blade_rotation = 0.0f;
+	bool highlight_discs = true;
+	float highlight_threshold = 4.0f;
+	float highlight_intensity = 1.0f;
 
 protected:
 	static void _bind_methods();
 	void _validate_property(PropertyInfo &p_property) const;
 
 public:
+	void set_blade_count(int p_count);
+	int get_blade_count() const;
+	void set_blade_curvature(float p_curvature);
+	float get_blade_curvature() const;
+	void set_blade_rotation(float p_degrees);
+	float get_blade_rotation() const;
+	void set_highlight_discs(bool p_enabled);
+	bool has_highlight_discs() const;
+	void set_highlight_threshold(float p_threshold);
+	float get_highlight_threshold() const;
+	void set_highlight_intensity(float p_intensity);
+	float get_highlight_intensity() const;
 	void set_method(Method p_method);
 	Method get_method() const;
 	void set_max_blur_radius(float p_radius);

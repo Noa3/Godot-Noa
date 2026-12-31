@@ -75,7 +75,7 @@ void PostProcessScreenEffect::_update_frame_buffer(uint32_t p_view, const void *
 	RD::get_singleton()->buffer_update(frame_buffers[p_view], 0, frame_data_size, p_data);
 }
 
-void PostProcessScreenEffect::_run_pass(RID p_shader, RID p_pipeline, const Vector<RID> &p_inputs, uint32_t p_linear_mask, const Vector<RID> &p_outputs, RID p_frame_buffer, const Size2i &p_size) {
+void PostProcessScreenEffect::_run_pass(RID p_shader, RID p_pipeline, const Vector<RID> &p_inputs, uint32_t p_linear_mask, const Vector<RID> &p_outputs, RID p_frame_buffer, const Size2i &p_size, const Vector<RID> &p_buffers, int p_groups_x_override) {
 	RD *rd = RD::get_singleton();
 	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
@@ -94,14 +94,30 @@ void PostProcessScreenEffect::_run_pass(RID p_shader, RID p_pipeline, const Vect
 	for (int i = 0; i < p_outputs.size(); i++) {
 		outputs.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, i, p_outputs[i]));
 	}
+	LocalVector<RD::Uniform> buffers;
+	for (int i = 0; i < p_buffers.size(); i++) {
+		buffers.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, i, p_buffers[i]));
+	}
 	RD::Uniform u_frame(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 0, p_frame_buffer);
 
 	RD::ComputeListID list = rd->compute_list_begin();
 	rd->compute_list_bind_compute_pipeline(list, p_pipeline);
-	rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache_vec(p_shader, 0, inputs), 0);
-	rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache_vec(p_shader, 1, outputs), 1);
+	// A pass without inputs or outputs does not have that set.
+	if (!inputs.is_empty()) {
+		rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache_vec(p_shader, 0, inputs), 0);
+	}
+	if (!outputs.is_empty()) {
+		rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache_vec(p_shader, 1, outputs), 1);
+	}
 	rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache(p_shader, 2, u_frame), 2);
-	rd->compute_list_dispatch(list, (p_size.x + 7) / 8, (p_size.y + 7) / 8, 1);
+	if (!buffers.is_empty()) {
+		rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache_vec(p_shader, 3, buffers), 3);
+	}
+	if (p_groups_x_override > 0) {
+		rd->compute_list_dispatch(list, p_groups_x_override, 1, 1);
+	} else {
+		rd->compute_list_dispatch(list, (p_size.x + 7) / 8, (p_size.y + 7) / 8, 1);
+	}
 	rd->compute_list_end();
 }
 
@@ -125,15 +141,27 @@ void PostProcessScreenEffect::_free_buffers(const Array &p_buffers) {
 	}
 }
 
-PostProcessScreenEffect::~PostProcessScreenEffect() {
+RID PostProcessScreenEffect::_create_zeroed_storage_buffer(uint32_t p_size) {
+	RD *rd = RD::get_singleton();
+	ERR_FAIL_NULL_V(rd, RID());
+	RID buffer = rd->storage_buffer_create(p_size);
+	rd->buffer_clear(buffer, 0, p_size);
+	return buffer;
+}
+
+void PostProcessScreenEffect::_free_later(const LocalVector<RID> &p_buffers) {
 	RenderingServer *rs = RenderingServer::get_singleton();
-	if (rs && !frame_buffers.is_empty()) {
+	if (rs && !p_buffers.is_empty()) {
 		Array buffers;
-		for (const RID &buffer : frame_buffers) {
+		for (const RID &buffer : p_buffers) {
 			buffers.push_back(buffer);
 		}
 		rs->call_on_render_thread(callable_mp_static(&PostProcessScreenEffect::_free_buffers).bind(buffers));
 	}
+}
+
+PostProcessScreenEffect::~PostProcessScreenEffect() {
+	_free_later(frame_buffers);
 }
 
 PostProcessScreenEffect::PostProcessScreenEffect() {

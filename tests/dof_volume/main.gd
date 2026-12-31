@@ -17,6 +17,9 @@ extends Node3D
 #                   attributes   the volume changes the depth of field of a camera with its own attributes without changing them
 #   edge_far     (layered) sharp square in front of a striped wall far behind it: the square keeps its edge, the wall blurs
 #   edge_near    (layered) the focus on the striped wall, a square close to the camera blurs and spreads over the wall
+#   highlights   (layered) a small bright sphere far behind the focus becomes an even disc of the size the blur gives, with its light
+#   blades       (layered) the disc of a highlight has the shape of a 6-blade opening (corners further out than the sides), rotates, and is round again without blades
+#   blades_gather (layered) blades and no highlight discs: the blur of a plain scene still works
 #   --msaa          4x MSAA (the layered method is skipped with a warning in the mobile renderer then: no resolved depth)
 #   --layered       use the layered method (PostProcessDepthOfField.METHOD_LAYERED) in every case
 #   --out=<file>    save the last picture (png)
@@ -122,6 +125,67 @@ func _add_square(distance: float, size: float) -> void:
 	square.position = Vector3(0, 0, -distance)
 	add_child(square)
 
+# A small bright sphere (emissive, so it is a highlight above 1) far behind the focus, on black.
+func _add_highlight(distance: float, radius: float, energy: float) -> void:
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color.BLACK
+	m.emission_enabled = true
+	m.emission = Color.WHITE
+	m.emission_energy_multiplier = energy
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = sphere
+	mesh.material_override = m
+	mesh.position = Vector3(0, 0, -distance)
+	add_child(mesh)
+
+# How far from the center the disc reaches in a direction and its opposite (degrees, counter clockwise from the right, averaged so
+# that a disc a pixel off the middle does not matter): the last step where the value is more than a fifth of p_plateau.
+func _extent(img: Image, angle_degrees: float, p_plateau: float) -> float:
+	return 0.5 * (_extent_one_way(img, angle_degrees, p_plateau) + _extent_one_way(img, angle_degrees + 180.0, p_plateau))
+
+func _extent_one_way(img: Image, angle_degrees: float, p_plateau: float) -> float:
+	var cx := WIDTH * 0.5
+	var cy := HEIGHT * 0.5
+	var last := 0.0
+	var t := 0.0
+	while t < 60.0:
+		var x := int(round(cx + cos(deg_to_rad(angle_degrees)) * t))
+		var y := int(round(cy - sin(deg_to_rad(angle_degrees)) * t))
+		if x >= 0 and x < WIDTH and y >= 0 and y < HEIGHT and _luma(img, x, y) > 0.2 * p_plateau:
+			last = t
+		t += 0.5
+	return last
+
+func _plateau(img: Image) -> float:
+	var sum := 0.0
+	var count := 0
+	for y in range(HEIGHT / 2 - 6, HEIGHT / 2 + 7):
+		for x in range(WIDTH / 2 - 6, WIDTH / 2 + 7):
+			sum += _luma(img, x, y)
+			count += 1
+	return sum / float(count)
+
+func _highlight_override() -> PostProcessDepthOfField:
+	# A far blur of about 17 pixels from 15 m on (0.8 of the 64 pixels of a 1920 pixel wide image, at this width).
+	var o := _make_override(PostProcessDepthOfField.MODE_RANGE)
+	o.far_enabled = true
+	o.far_distance = 10.0
+	o.far_transition = 5.0
+	o.blur_amount = 0.8
+	o.max_blur_radius = 0.05
+	o.quality = PostProcessDepthOfField.QUALITY_ULTRA
+	if _is_mobile():
+		# The mobile renderer keeps the colour in a buffer that holds up to about 1 (2 at most): the sphere is cut off there, so
+		# its light is a fraction of what the other renderer has. Make it up with the factor on the discs.
+		o.highlight_intensity = 16.0
+	return o
+
+func _is_mobile() -> bool:
+	return RenderingServer.get_current_rendering_method() == "mobile"
+
 # Average value in a row between two columns.
 func _mean(img: Image, row: int, from_x: int, to_x: int) -> float:
 	var sum := 0.0
@@ -151,7 +215,7 @@ func _setup_scene() -> void:
 	cam.fov = FOV
 	cam.current = true
 	add_child(cam)
-	if case_name.begins_with("edge_"):
+	if case_name.begins_with("edge_") or case_name == "highlights" or case_name == "blades":
 		return
 	_add_band(0, NEAR_DISTANCE)
 	_add_band(1, FOCUS_DISTANCE)
@@ -348,6 +412,75 @@ func _run() -> void:
 			_check("square_dark", center < 0.02, "center=%.3f" % center)
 			_check("wall_sharp_far_away", far_contrast > 0.9, "contrast=%.3f" % far_contrast)
 			_check("spreads_over_wall", near_mean < far_mean - 0.05, "next_to_square=%.3f far_away=%.3f half=%.1f" % [near_mean, far_mean, half_px])
+			_save(img)
+		"highlights":
+			_add_highlight(FAR_DISTANCE, 0.1, 30.0)
+			_add_volume(_highlight_override())
+			await _frames(5)
+			var img := await _grab()
+			var plateau := _plateau(img)
+			var radius := _extent(img, 0.0, plateau)
+			var radius_up := _extent(img, 90.0, plateau)
+			# Inside the disc the light is even, outside there is none.
+			var lowest := 1.0
+			for a in 12:
+				var e := 0.6 * radius
+				lowest = minf(lowest, _luma(img, int(WIDTH * 0.5 + cos(a * TAU / 12.0) * e), int(HEIGHT * 0.5 - sin(a * TAU / 12.0) * e)))
+			var outside := _luma(img, int(WIDTH * 0.5 + radius * 1.4), HEIGHT / 2)
+			var total := 0.0
+			for y in HEIGHT:
+				for x in WIDTH:
+					total += _luma(img, x, y)
+			_check("disc_size", radius > 13.0 and radius < 22.0 and absf(radius - radius_up) < 2.5, "radius=%.1f up=%.1f (17 expected)" % [radius, radius_up])
+			_check("disc_even", plateau > 0.02 and lowest > 0.6 * plateau, "plateau=%.3f lowest=%.3f" % [plateau, lowest])
+			_check("disc_edge", outside < 0.1 * plateau, "outside=%.4f" % outside)
+			# The light of the sphere (30 x about 3 pixels) is spread, not lost or made up.
+			if not _is_mobile():
+				_check("disc_light", total > 40.0 and total < 200.0, "total=%.1f (about 90 expected)" % total)
+			_save(img)
+		"blades":
+			_add_highlight(FAR_DISTANCE, 0.1, 30.0)
+			var o := _highlight_override()
+			o.blade_count = 6
+			_add_volume(o)
+			await _frames(5)
+			var img := await _grab()
+			var plateau := _plateau(img)
+			# The corners of a hexagon are at 0 degrees (and every 60), the middle of its sides at 30.
+			var corner := _extent(img, 0.0, plateau)
+			var side := _extent(img, 30.0, plateau)
+			_check("hexagon", corner / side > 1.06 and corner / side < 1.25, "corner=%.1f side=%.1f ratio=%.2f (1.15 expected)" % [corner, side, corner / side])
+			_save(img)
+			o.blade_rotation = 30.0
+			await _frames(5)
+			var turned := await _grab()
+			var plateau2 := _plateau(turned)
+			var corner2 := _extent(turned, 0.0, plateau2)
+			var side2 := _extent(turned, 30.0, plateau2)
+			_check("rotated", side2 / corner2 > 1.06 and side2 / corner2 < 1.25, "corner=%.1f side=%.1f ratio=%.2f" % [side2, corner2, side2 / corner2])
+			o.blade_rotation = 0.0
+			o.blade_count = 0
+			await _frames(5)
+			var round_img := await _grab()
+			var plateau3 := _plateau(round_img)
+			var r0 := _extent(round_img, 0.0, plateau3)
+			var r30 := _extent(round_img, 30.0, plateau3)
+			_check("round_again", absf(r0 - r30) < 1.6, "r0=%.1f r30=%.1f" % [r0, r30])
+			# The same light in the same area: the hexagon is not brighter or dimmer than the circle.
+			_check("same_light", absf(plateau - plateau3) < 0.3 * plateau3, "hexagon=%.3f circle=%.3f" % [plateau, plateau3])
+		"blades_gather":
+			var o := _physical_override()
+			o.blade_count = 8
+			o.blade_curvature = 0.3
+			o.highlight_discs = false
+			o.quality = PostProcessDepthOfField.QUALITY_ULTRA
+			_add_volume(o)
+			await _frames(5)
+			var img := await _grab()
+			var w := _widths(img)
+			_check("far_blurred", w[2] >= 6, "far=%d" % w[2])
+			_check("near_blurred", w[0] >= 6, "near=%d" % w[0])
+			_check("focus_sharp", w[1] <= 2, "focus=%d" % w[1])
 			_save(img)
 		_:
 			_check("case", false, "unknown case")

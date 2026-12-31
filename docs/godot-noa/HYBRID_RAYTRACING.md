@@ -70,15 +70,40 @@ denoise at 30 % of pixels reflective, plus the request's TLAS build, which is me
 `build_tlas` time with 100 and 1000 skinned instances, `rendering/pathtracing/debug/scene_request_test`). Half resolution
 halves the trace part. Memory: two RGBA16F history textures (16 B/px, 33 MB at 1080p) only while the effect is on.
 
-## Shadows (PR 2, after PR 1 is tested)
+## Shadows, version 1
 
-A screen-space visibility pass, not a replacement of the lighting loop: for the sun and up to `shadow_max_lights`
-positional lights chosen by contribution (the light selection of the path tracer), a compute pass traces one shadow
-ray per pixel from the depth buffer, with a cone of the light's angular size for the penumbra (sun disc, light
-size), denoises with the same filter as the reflections and stores the visibility of four lights in an RGBA8
-texture. `scene_forward_clustered.glsl` multiplies the shadow map term of those lights by that texture (new
-specialisation flag, old lights unchanged). Shadow maps stay for the remaining lights and as the fallback. This
-keeps the forward lighting code almost untouched.
+A screen-space visibility pass, not a replacement of the lighting loop. Settings (only active in mode Hybrid):
+`rendering/raytracing/hybrid/shadows` (default on) and `rendering/raytracing/hybrid/shadow_max_lights` (1 to 4, default 4).
+
+- **Which lights.** Every frame, before the shadow passes are built: directional lights with shadows first (by energy),
+  then omni and spot lights by `energy * range^2 / (range^2 + camera_distance^2)`, up to the maximum. Area lights, lights
+  without shadows and lights whose shadow opacity is 0 keep their shadow maps. `RenderForwardClusteredPT::_hybrid_shadows_select`.
+- **Trace** (`hybrid_shadows.glsl`, MODE_TRACE). One ray per pixel and light from the rasterizer's depth and normal. The
+  sun samples a cone of its angular distance, positional lights a disc of the light's radius (`light_size`), so the
+  penumbra follows from the light's size without a blur setting. Transparent casters tint through the same stochastic
+  test the sun shadow of the path tracer uses; the result per light is the mean of the colored transmittance. Pixels
+  outside a positional light's range are not traced.
+- **Filter** (MODE_RESOLVE). Bilateral 5x5 (depth plane and normal) and temporal accumulation with reprojection and a
+  clamp to the 3x3 neighbourhood of the raw samples, so a moving shadow leaves no trail. Output: RGBA8 `shadow` in
+  the render buffers' scope `rb_rt_hybrid`, one channel per light; memory 4 B/px plus the raw and two history textures (8 B/px each).
+- **Shading.** `LightData::rt_shadow` and `DirectionalLightData::rt_shadow` (the former `pad`) hold 0 = shadow map or
+  1..4 = channel + 1. The forward shader (`scene_forward_clustered.glsl`, `scene_forward_lights_inc.glsl`) then takes
+  `rt_shadow_visibility(channel)` (texelFetch at the pixel, binding 42) instead of the cascades, the SDFGI far shadow
+  and the contact shadow (directional) or the atlas lookup (omni, spot). The shadow-map transmittance of subsurface
+  materials is skipped for those lights. The contract with the fine-shadows work (`SHADOW_DETAIL.md`): a ray-traced
+  light replaces the shadow-map term, the contact term and the far term.
+- **Raster pass skipped.** `RenderForwardClustered::_pre_opaque_render` leaves a light with a channel out of the
+  shadow lists: no shadow map pass, no contact shadow pass. `light_instance_get_rt_shadow_channel(light_instance)`
+  tells it (set in `_hybrid_shadows_select` at the start of `_pre_opaque_render`, valid until the end of the frame; it is
+  per view and per frame because it depends on the mode and on this frame's acceleration structure, so it cannot be
+  asked before a render call). With **volumetric fog** on, the passes are kept (the fog reads the shadow maps) and
+  only the surface term comes from the rays.
+- **Fallbacks.** No TLAS this frame, pass not ready, XR (two views) or a reflection probe render: every light has its shadow
+  map as before, nothing is skipped. A frame where the pass reports failure drops the lights from the list for that frame.
+
+Known limits of version 1: area lights are not traced; the visibility is one value per light, so coloured shadows of
+stained glass lose their tint; sun and lights outside the first four stay on shadow maps; the light selection is per frame
+and not per pixel, so a fifth light that matters in one corner has no ray-traced shadow there; fog shadows are separate.
 
 ## BBLight, path tracing and the rest
 
@@ -90,6 +115,8 @@ keeps the forward lighting code almost untouched.
 
 ## Testing
 
+- Shadows: `raytracing_hybrid_shadow_check.gd --light=sun|omni` renders a box on a floor with the shadow map (mode Off) and with the
+  rays (mode Hybrid): the shadow must be as dark, the lit floor as bright, and the pictures must differ (soft edge).
 - Cloud (lavapipe has ray query): a scene with a mirror floor and an object outside the screen; check script
   `raytracing_hybrid_reflection_check.gd` renders SSR-only and hybrid and compares the reflection of the off-screen
   object (SSR cannot show it, hybrid must), and checks that with the mode Off the picture is identical to before.

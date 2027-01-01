@@ -25,6 +25,26 @@ Benchmark: `tests/bb_mesh_benchmark` (see `main.gd` header, `compare_shots.py` f
 - Cluster tests use squared distances (no square root); budgets use a histogram over the threshold instead of repeated selection.
 - Benchmark: `BBMeshInstance.get_scheduler_time_ms()` is reported as `bbmesh_cpu_ms` in the JSON.
 
+## Two-pass Hi-Z occlusion: measured, not merged
+
+A two-pass Hi-Z occlusion test for the GPU path was built and measured (PR 1199, branches `claude/bbmesh-hiz` and
+`claude/bbmesh-hiz-profile`, both kept). It is correct (0 differing pixels against the version without it, after a
+sampling bug at coarse pyramid levels was fixed) but it does not pay off, so it is not part of the engine.
+GPU ms at 1080p, plain meshes / BBMesh CPU path / GPU no culling / GPU culling / GPU with Hi-Z:
+
+| Scene | RTX 5090 | AMD iGPU |
+| --- | --- | --- |
+| heavy, 600 instances | 2.45 / 0.26 / 0.69 / 0.66 / 1.50 | 50.68 / 8.47 / 8.40 / 7.79 / 8.83 |
+| heavy, 3000 instances | 12.02 / 1.83 / 3.29 / 3.09 / 6.62 | not run |
+| open, 120 instances | 0.36 / 0.18 / 0.33 / 0.35 / 0.53 | 8.23 / 4.82 / 4.14 / 3.78 / 4.17 |
+| occluded, 120 instances | 0.41 / 0.11 / 0.16 / 0.18 / 0.30 | 9.50 / 2.46 / 2.14 / 2.08 / 1.95 |
+
+The resolve step (re-testing every cluster against the depth pyramid) is the largest part: 0.77 ms (600) and 3.68 ms
+(3000) on the 5090, 1.25 ms (600) on the iGPU. Even with a free resolve, heavy 3000 on the 5090 would be about 3.0 ms
+against 3.1 ms without Hi-Z, and heavy 600 on the iGPU about 7.6 against 7.8 ms. Only the occluded scene on the iGPU
+gains (about 0.4 ms). Decision: keep the normal GPU culling (frustum, normal cones), drop Hi-Z. A fallback for frames
+without a depth pyramid (MSAA etc.) would have cost 0.2 to 0.7 ms more.
+
 ## Ray tracing and path tracing
 
 Index updates of a mesh surface invalidate its acceleration structure (BLAS), and the path tracer reads the surface buffers directly. A camera dependent selection would therefore rebuild the BLAS whenever it changes.

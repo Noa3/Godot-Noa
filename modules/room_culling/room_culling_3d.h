@@ -126,6 +126,7 @@ private:
 	bool isolation_active = false;
 	bool isolation_dirty = false;
 	LocalVector<int> room_colors; // Bit number of every room (index 0, the outside, is unused).
+	LocalVector<AABB> room_world_boxes;
 
 	// Load check.
 	float update_ema_us = 0.0f;
@@ -151,6 +152,7 @@ private:
 	void _find_start_rooms(const Vector3 &p_eye, LocalVector<int> &r_rooms) const;
 	void _update_dynamic();
 	void _apply_isolation();
+	void _apply_dynamic_bits(Node *p_node, int p_room);
 	void _clear_isolation();
 
 	void _update();

@@ -116,6 +116,10 @@ void RenderGeometryInstanceBase::set_layer_mask(uint32_t p_layer_mask) {
 	layer_mask = p_layer_mask;
 }
 
+void RenderGeometryInstanceBase::set_room_bits(uint32_t p_room_bits) {
+	room_bits = p_room_bits;
+}
+
 void RenderGeometryInstanceBase::set_rt_shadows_only(bool p_shadows_only) {
 	rt_shadows_only = p_shadows_only;
 }

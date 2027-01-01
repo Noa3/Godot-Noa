@@ -6,14 +6,21 @@ extends Node3D
 # rendering/reflections/reflection_probe/room_isolation) probe A lights only room A.
 # User arguments (after "--"):
 #   --noprobe_b   room B has no probe of its own: with isolation its sphere must show no probe reflection at all
-#   --out         save /tmp/probe_rooms.png
+#   --highlayers  the spheres have the layer bits 20 to 31 set and the probes' reflection mask has all 32 bits, as games and the editor (gizmos) can do:
+#                 the result must not change (the room bits are kept apart from the layer masks)
+#   --door        a third, big sphere D stands in the doorway between the rooms (in the group room_dynamic, below no room), its box reaches
+#                 into both rooms: with isolation it must be lit by the probes of both rooms, not drop to nothing
+#   --door_static the doorway sphere is not in the group room_dynamic: RoomCulling3D does not know it, it has no room bit and the
+#                 probes of the rooms do not light it (SD drops to the dark value with isolation on)
+#   --out         save /tmp/probe_rooms_<phase>.png
 #   --toggle      turn the isolation on while running (project setting, then RoomCulling3D.rebuild()) and print both pictures
-# Prints "PROBEROOMS phase=<name> SA=(r g b) SB=(r g b)" and "PROBEROOMS done".
+# Prints "PROBEROOMS phase=<name> SA=(r g b) SB=(r g b) [SD=(r g b)]" and "PROBEROOMS done".
 # The picture is sRGB encoded, so the values are converted to linear before they are printed.
 
 var cam: Camera3D
 var sphere_pos: Array[Vector3] = []
 var culling: RoomCulling3D
+var door_index := -1
 
 func _px(img: Image, i: int) -> Color:
 	var p := cam.unproject_position(sphere_pos[i] + Vector3(0, 0.7 * 0.6, 0))
@@ -22,7 +29,7 @@ func _px(img: Image, i: int) -> Color:
 func _make_room(center: Vector3, ceiling_color: Color, with_probe: bool, args: PackedStringArray) -> Node3D:
 	var room: Node3D = Node3D.new() if "--plain" in args else Room3D.new()
 	if room is Room3D:
-		room.size = Vector3(6, 4, 6)
+		room.size = Vector3(6.6, 4, 6)
 	room.position = center
 	add_child(room)
 	var shaded := StandardMaterial3D.new()
@@ -55,6 +62,8 @@ func _make_room(center: Vector3, ceiling_color: Color, with_probe: bool, args: P
 	sphere.mesh = sm
 	sphere.material_override = mat
 	sphere.position = Vector3(0, -1.0, 0)
+	if "--highlayers" in args:
+		sphere.layers = 0xFFF00001
 	room.add_child(sphere)
 	sphere_pos.append(center + sphere.position)
 	if not with_probe:
@@ -64,6 +73,8 @@ func _make_room(center: Vector3, ceiling_color: Color, with_probe: bool, args: P
 	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 	probe.blend_distance = 0.0
 	probe.interior = false
+	if "--highlayers" in args:
+		probe.reflection_mask = 0xFFFFFFFF
 	# Room A: 20 m wide, it reaches across the wall into room B (and over its sphere).
 	probe.size = Vector3(20, 3.9, 5.8) if center.x < 0.0 else Vector3(5.8, 3.9, 5.8)
 	room.add_child(probe)
@@ -88,8 +99,26 @@ func _ready() -> void:
 	cam = Camera3D.new()
 	cam.fov = rad_to_deg(2.0 * atan(9.0 / 100.0))
 	cam.far = 500.0
+	cam.cull_mask = 0xFFFFFFFF
 	cam.position = Vector3(0, 0, 100)
 	add_child(cam)
+	culling.dynamic_interval = 0.0
+	if "--door" in args:
+		var door_sphere := MeshInstance3D.new()
+		var dm := SphereMesh.new()
+		dm.radius = 1.0
+		dm.height = 2.0
+		door_sphere.mesh = dm
+		var door_mat := StandardMaterial3D.new()
+		door_mat.metallic = 1.0
+		door_mat.roughness = 0.1
+		door_sphere.material_override = door_mat
+		door_sphere.position = Vector3(0, -0.5, 0)
+		if not ("--door_static" in args):
+			door_sphere.add_to_group("room_dynamic")
+		add_child(door_sphere)
+		sphere_pos.append(door_sphere.position)
+		door_index = 2
 	if "--toggle" in args:
 		await _measure(args, "isolation_setting_off")
 		ProjectSettings.set_setting("rendering/reflections/reflection_probe/room_isolation", true)
@@ -116,4 +145,9 @@ func _measure(args: PackedStringArray, phase: String) -> void:
 		img.save_png("/tmp/probe_rooms_%s.png" % phase)
 	var a := _px(img, 0).srgb_to_linear()
 	var b := _px(img, 1).srgb_to_linear()
-	print("PROBEROOMS phase=%s SA=(%.3f %.3f %.3f) SB=(%.3f %.3f %.3f)" % [phase, a.r, a.g, a.b, b.r, b.g, b.b])
+	var extra := ""
+	if door_index >= 0:
+		var p := cam.unproject_position(sphere_pos[door_index] + Vector3(0, 0.7, 0))
+		var d := img.get_pixel(int(p.x), int(p.y)).srgb_to_linear()
+		extra = " SD=(%.3f %.3f %.3f)" % [d.r, d.g, d.b]
+	print("PROBEROOMS phase=%s SA=(%.3f %.3f %.3f) SB=(%.3f %.3f %.3f)%s" % [phase, a.r, a.g, a.b, b.r, b.g, b.b, extra])

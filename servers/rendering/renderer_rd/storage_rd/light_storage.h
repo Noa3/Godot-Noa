@@ -358,7 +358,7 @@ private:
 		// Godot-Noa: baked reflection probes. force_capture ignores the baked data, capture_done says that the capture was filtered completely.
 		bool force_capture = false;
 		bool capture_done = false;
-		uint32_t room_bits = 0; // Bits 20 to 31 of the reflection mask: the rooms whose objects the probe may light (0 = all).
+		uint32_t room_bits = 0; // The rooms whose objects the probe may light (0 = all).
 		int restore_atlas_size = 0; // The atlas is set back to this size when the capture was made with another one (0 = no).
 
 		RendererRD::ForwardID forward_id = -1;
@@ -389,7 +389,7 @@ private:
 		uint32_t ambient_mode;
 		float exposure_normalization;
 		float light_reference; // Godot-Noa: ambient light around the probe when it was captured, patched in on the GPU (0 = unknown).
-		uint32_t pad1;
+		uint32_t room_bits; // Godot-Noa: the rooms whose objects the probe may light (0 = all)
 		uint32_t pad2;
 		float local_matrix[16]; // up to here for spot and omni, rest is for directional
 	};

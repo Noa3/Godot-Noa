@@ -427,7 +427,8 @@ protected:
 
 		struct InstanceData {
 			float transform[12];
-			float compressed_aabb_position[4];
+			float compressed_aabb_position[3];
+			uint32_t room_bits; // Godot-Noa: room isolation of reflection probes, see RenderingServer.instance_set_room_bits().
 			float compressed_aabb_size[3];
 			uint32_t material_feedback_index;
 			float uv_scale[4];

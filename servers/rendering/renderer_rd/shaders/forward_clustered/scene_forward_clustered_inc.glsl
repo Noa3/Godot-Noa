@@ -392,7 +392,8 @@ implementation_data_block;
 
 struct InstanceData {
 	mat3x4 transform;
-	vec4 compressed_aabb_position_pad; // Only .xyz is used. .w is padding.
+	vec3 compressed_aabb_position;
+	uint room_bits; // Godot-Noa: room isolation of reflection probes.
 	vec3 compressed_aabb_size_pad; // Only .xyz is used. .w is padding.
 	uint material_feedback_index; // Index into the material feedback buffer.
 	vec4 uv_scale;

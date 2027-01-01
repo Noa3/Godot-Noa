@@ -800,7 +800,7 @@ void main() {
 
 	_unpack_vertex_attributes(
 			previous_vertex_attrib,
-			instances.data[instance_index].compressed_aabb_position_pad.xyz,
+			instances.data[instance_index].compressed_aabb_position,
 			instances.data[instance_index].compressed_aabb_size_pad.xyz,
 
 #if defined(NORMAL_USED) || defined(TANGENT_USED)
@@ -843,7 +843,7 @@ void main() {
 
 	_unpack_vertex_attributes(
 			vertex_angle_attrib,
-			instances.data[instance_index].compressed_aabb_position_pad.xyz,
+			instances.data[instance_index].compressed_aabb_position,
 			instances.data[instance_index].compressed_aabb_size_pad.xyz,
 #if defined(NORMAL_USED) || defined(TANGENT_USED)
 			axis_tangent_attrib,
@@ -2412,15 +2412,12 @@ void fragment_shader(in SceneData scene_data) {
 
 				uint reflection_index = 32 * i + bit;
 
-				if (!bool(reflections.data[reflection_index].mask & instances.data[instance_index].layer_mask & 0xFFFFFu)) {
+				if (!bool(reflections.data[reflection_index].mask & instances.data[instance_index].layer_mask)) {
 					continue; //not masked
 				}
-				{
-					// Godot-Noa: a probe that belongs to a room (bits 20 to 31, see RenderingServer.instance_set_room_bits) lights only the objects of that room.
-					uint probe_rooms = reflections.data[reflection_index].mask >> 20u;
-					if (probe_rooms != 0u && (probe_rooms & (instances.data[instance_index].layer_mask >> 20u)) == 0u) {
-						continue;
-					}
+				// Godot-Noa: a probe that belongs to a room (see RenderingServer.instance_set_room_bits) lights only the objects of that room.
+				if (reflections.data[reflection_index].room_bits != 0u && (reflections.data[reflection_index].room_bits & instances.data[instance_index].room_bits) == 0u) {
+					continue;
 				}
 
 #ifndef LIGHT_CLEARCOAT_USED

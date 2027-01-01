@@ -1018,6 +1018,7 @@ void RenderForwardClustered::_fill_instance_data_range(FillInstanceDataTask &t, 
 		instance_data.flags = inst->flags_cache;
 		instance_data.gi_offset = inst->gi_offset_cache;
 		instance_data.layer_mask = inst->layer_mask;
+		instance_data.room_bits = inst->room_bits;
 		instance_data.instance_uniforms_ofs = uint32_t(inst->shader_uniforms_offset);
 		instance_data.set_lightmap_uv_scale(inst->lightmap_uv_scale);
 

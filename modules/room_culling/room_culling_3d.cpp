@@ -236,7 +236,7 @@ void RoomCulling3D::_apply_isolation() {
 		return;
 	}
 
-	LocalVector<AABB> room_boxes;
+	LocalVector<AABB> &room_boxes = room_world_boxes;
 	room_boxes.resize(count);
 	for (uint32_t i = 1; i < count; i++) {
 		const Vector3 size = rooms[i].room->get_size();
@@ -320,6 +320,32 @@ void RoomCulling3D::_apply_isolation() {
 			if (ObjectDB::get_instance(E.key)) {
 				RS::get_singleton()->instance_set_room_bits(E.value, bits);
 			}
+		}
+	}
+}
+
+// A moving object that reaches into more than one room (standing in a doorway) gets the bits of all of them, so that the
+// reflection changes over from one probe to the other with the usual probe blending and does not jump. An object that touches no
+// room box keeps the room it is assigned to.
+void RoomCulling3D::_apply_dynamic_bits(Node *p_node, int p_room) {
+	GeometryInstance3D *geometry = Object::cast_to<GeometryInstance3D>(p_node);
+	if (geometry) {
+		uint32_t bits = 0;
+		const AABB box = geometry->get_global_transform().xform(geometry->get_aabb());
+		for (uint32_t i = 1; i < room_world_boxes.size() && i < room_colors.size(); i++) {
+			if (box.intersects(room_world_boxes[i])) {
+				bits |= 1u << room_colors[i];
+			}
+		}
+		if (bits == 0 && p_room > 0 && (uint32_t)p_room < room_colors.size()) {
+			bits = 1u << room_colors[p_room];
+		}
+		RS::get_singleton()->instance_set_room_bits(geometry->get_instance(), bits);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		Node *child = p_node->get_child(i);
+		if (!Object::cast_to<Room3D>(child)) {
+			_apply_dynamic_bits(child, p_room);
 		}
 	}
 }
@@ -574,15 +600,17 @@ void RoomCulling3D::_update_dynamic() {
 		}
 		const int index = _room_index_at(object->get_global_position(), hint);
 		const ObjectID room_id = index > 0 ? rooms[index].room->get_instance_id() : ObjectID();
-		if (known && known->value == room_id) {
-			continue;
+		if (!known || known->value != room_id) {
+			dynamic_rooms[id] = room_id;
+			if (index > 0) {
+				_register_subtree(object, rooms[index].room);
+			} else {
+				// Moved outside of every room, so it is always drawn.
+				_unregister_subtree(object);
+			}
 		}
-		dynamic_rooms[id] = room_id;
-		if (index > 0) {
-			_register_subtree(object, rooms[index].room);
-		} else {
-			// Moved outside of every room, so it is always drawn.
-			_unregister_subtree(object);
+		if (isolation_active) {
+			_apply_dynamic_bits(object, index);
 		}
 	}
 }

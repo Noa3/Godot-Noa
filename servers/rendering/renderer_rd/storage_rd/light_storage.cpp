@@ -2449,7 +2449,8 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 		reflection_ubo.box_offset[0] = origin_offset.x;
 		reflection_ubo.box_offset[1] = origin_offset.y;
 		reflection_ubo.box_offset[2] = origin_offset.z;
-		reflection_ubo.mask = (probe->reflection_mask & ((1u << 20) - 1)) | (rpi->room_bits << 20);
+		reflection_ubo.mask = probe->reflection_mask;
+		reflection_ubo.room_bits = rpi->room_bits;
 
 		reflection_ubo.intensity = probe->intensity;
 		reflection_ubo.blend_distance = probe->blend_distance;

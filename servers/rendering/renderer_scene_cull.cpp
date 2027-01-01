@@ -783,7 +783,8 @@ void RendererSceneCull::instance_set_base(RID p_instance, RID p_base) {
 				geom->geometry_instance->set_material_overlay(instance->material_overlay);
 				geom->geometry_instance->set_surface_materials(instance->materials);
 				geom->geometry_instance->set_transform(instance->transform, instance->aabb, instance->transformed_aabb);
-				geom->geometry_instance->set_layer_mask(instance->layer_mask | (instance->room_bits << 20));
+				geom->geometry_instance->set_layer_mask(instance->layer_mask);
+				geom->geometry_instance->set_room_bits(instance->room_bits);
 				geom->geometry_instance->set_pivot_data(instance->sorting_offset, instance->use_aabb_center);
 				geom->geometry_instance->set_lod_bias(instance->lod_bias);
 				geom->geometry_instance->set_shader_compile_mode(instance->shader_compile_mode);
@@ -998,7 +999,7 @@ void RendererSceneCull::instance_set_layer_mask(RID p_instance, uint32_t p_mask)
 	if ((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK && instance->base_data) {
 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
 		ERR_FAIL_NULL(geom->geometry_instance);
-		geom->geometry_instance->set_layer_mask(p_mask | (instance->room_bits << 20));
+		geom->geometry_instance->set_layer_mask(p_mask);
 
 		if (geom->can_cast_shadows) {
 			for (HashSet<RendererSceneCull::Instance *>::Iterator I = geom->lights.begin(); I != geom->lights.end(); ++I) {
@@ -1279,8 +1280,8 @@ void RendererSceneCull::instance_set_ignore_culling(RID p_instance, bool p_enabl
 }
 
 // Godot-Noa: room isolation of reflection probes. Geometry gets the bit of its room, a probe gets the bits of the rooms it may
-// light (0 = all). Forward+ tests them in the shader (they travel in bits 20 to 31 of the layer mask), the other renderers
-// when they pair objects with probes.
+// light (0 = all). Forward+ tests them in the shader (own fields, apart from the layer masks), the other renderers when they
+// pair objects with probes.
 void RendererSceneCull::instance_set_room_bits(RID p_instance, uint32_t p_bits) {
 	Instance *instance = instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(instance);
@@ -1298,7 +1299,7 @@ void RendererSceneCull::instance_set_room_bits(RID p_instance, uint32_t p_bits) 
 	if (is_geometry && instance->base_data) {
 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
 		if (geom->geometry_instance) {
-			geom->geometry_instance->set_layer_mask(instance->layer_mask | (p_bits << 20));
+			geom->geometry_instance->set_room_bits(p_bits);
 		}
 	} else if (is_probe && instance->base_data) {
 		InstanceReflectionProbeData *reflection_probe = static_cast<InstanceReflectionProbeData *>(instance->base_data);

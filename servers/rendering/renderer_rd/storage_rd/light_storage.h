@@ -34,6 +34,7 @@
 #include "core/templates/paged_array.h"
 #include "core/templates/rid_owner.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
+#include "servers/rendering/renderer_rd/effects/probe_light_meter.h"
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/storage_rd/forward_id_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h"
@@ -316,10 +317,18 @@ private:
 
 		Ref<RenderSceneBuffersRD> render_buffers; // Further render buffers used.
 
+		// Godot-Noa: reference ambient light per layer, measured while the probes are captured (see ProbeLightMeter).
+		RID light_meter_buffer;
+		uint32_t light_meter_layers = 0;
+
 		ClusterBuilderRD *cluster_builder = nullptr; // only used if cluster builder is supported by the renderer.
 	};
 
 	mutable RID_Owner<ReflectionAtlas> reflection_atlas_owner;
+
+	// Godot-Noa: reference light of reflection probes, see rendering/reflections/reflection_probe/match_local_light.
+	ProbeLightMeter *probe_light_meter = nullptr;
+	bool probe_light_match = false;
 
 	void _reflection_atlas_clear(ReflectionAtlas *p_reflection_atlas);
 
@@ -364,7 +373,7 @@ private:
 		uint32_t box_project;
 		uint32_t ambient_mode;
 		float exposure_normalization;
-		uint32_t pad0;
+		float light_reference; // Godot-Noa: ambient light around the probe when it was captured, patched in on the GPU (0 = unknown).
 		uint32_t pad1;
 		uint32_t pad2;
 		float local_matrix[16]; // up to here for spot and omni, rest is for directional

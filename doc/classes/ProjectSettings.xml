@@ -3640,6 +3640,12 @@
 		<member name="rendering/reflections/reflection_atlas/reflection_size.mobile" type="int" setter="" getter="" default="128">
 			Lower-end override for [member rendering/reflections/reflection_atlas/reflection_size] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/reflections/reflection_probe/match_local_light" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a [ReflectionProbe] remembers how much ambient light (sky, lightmaps, occlusion) reached the surfaces around it when it was captured, and dims its reflection on surfaces that receive much less light than that, such as a dark corner of a lit room. Mirror-like surfaces keep more of the reflection than rough ones. Without it a probe shows the same brightness everywhere in its box.
+			Only in the Forward+ renderer. The measurement sees what the capture sees: light from SDFGI or [VoxelGI] is not part of a probe capture, so for levels lit that way leave this off. Probes that were captured before the setting existed in the scene (for example with [constant ReflectionProbe.UPDATE_ONCE] and no update since loading) are measured when they update.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/reflections/reflection_probe/pause_in_path_tracing" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [ReflectionProbe]s with [constant ReflectionProbe.UPDATE_ALWAYS] are not updated while ray tracing or path tracing draws the view, because those modes do not read the rasterized probes. A probe that has no picture yet is still rendered once.
 			Off by default, so that existing projects behave as before. New projects turn it on.

@@ -51,6 +51,9 @@ LightStorage::LightStorage() {
 
 	TextureStorage *texture_storage = TextureStorage::get_singleton();
 
+	// Only with a float colour format: the measurement travels in the alpha channel of the capture (not the 2 bit alpha of Mobile).
+	probe_light_match = GLOBAL_GET("rendering/reflections/reflection_probe/match_local_light");
+
 	directional_shadow.size = GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/size");
 	directional_shadow.use_16_bits = GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/16_bits");
 
@@ -85,6 +88,11 @@ LightStorage::LightStorage() {
 LightStorage::~LightStorage() {
 	free_reflection_data();
 	free_light_data();
+
+	if (probe_light_meter) {
+		memdelete(probe_light_meter);
+		probe_light_meter = nullptr;
+	}
 
 	for (const KeyValue<int, ShadowCubemap> &E : shadow_cubemaps) {
 		RD::get_singleton()->free_rid(E.value.cubemap);
@@ -1753,6 +1761,12 @@ void LightStorage::_reflection_atlas_clear(ReflectionAtlas *p_reflection_atlas) 
 	RD::get_singleton()->free_rid(p_reflection_atlas->depth_buffer);
 	p_reflection_atlas->depth_buffer = RID();
 
+	if (p_reflection_atlas->light_meter_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(p_reflection_atlas->light_meter_buffer);
+		p_reflection_atlas->light_meter_buffer = RID();
+		p_reflection_atlas->light_meter_layers = 0;
+	}
+
 	for (int i = 0; i < p_reflection_atlas->reflections.size(); i++) {
 		p_reflection_atlas->reflections.write[i].data.clear_reflection_data();
 		if (p_reflection_atlas->reflections[i].owner.is_null()) {
@@ -2030,6 +2044,21 @@ bool LightStorage::reflection_probe_instance_end_render(RID p_instance, RID p_re
 	copy_effects->copy_cubemap_to_octmap(atlas->color_buffer, atlas->reflections.write[rpi->atlas_index].data.layers[0].mipmaps[0].framebuffer, atlas->uv_border_size);
 	RD::get_singleton()->draw_command_end_label();
 
+	if (probe_light_match && rpi->atlas_index >= 0 && get_reflection_probe_color_format() == RD::DATA_FORMAT_R16G16B16A16_SFLOAT) {
+		// The scene shader wrote the ambient light of every surface into the alpha of the faces; average it for this layer.
+		if (!probe_light_meter) {
+			probe_light_meter = memnew(ProbeLightMeter);
+		}
+		if (atlas->light_meter_buffer.is_null() || atlas->light_meter_layers != (uint32_t)atlas->count) {
+			if (atlas->light_meter_buffer.is_valid()) {
+				RD::get_singleton()->free_rid(atlas->light_meter_buffer);
+			}
+			atlas->light_meter_layers = atlas->count;
+			atlas->light_meter_buffer = ProbeLightMeter::create_buffer(atlas->light_meter_layers);
+		}
+		probe_light_meter->measure(atlas->color_buffer, atlas->light_meter_buffer, rpi->atlas_index, atlas->light_meter_layers);
+	}
+
 	return true;
 }
 
@@ -2232,6 +2261,14 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 
 	if (reflection_count) {
 		RD::get_singleton()->buffer_update(reflection_buffer, 0, reflection_count * sizeof(ReflectionData), reflections);
+
+		if (probe_light_match && probe_light_meter && get_reflection_probe_color_format() == RD::DATA_FORMAT_R16G16B16A16_SFLOAT) {
+			// All probes of a view belong to one scenario and so to one atlas.
+			ReflectionAtlas *atlas = reflection_atlas_owner.get_or_null(reflection_sort[0].probe_instance->atlas);
+			if (atlas && atlas->light_meter_buffer.is_valid()) {
+				probe_light_meter->patch(atlas->light_meter_buffer, atlas->light_meter_layers, reflection_buffer, reflection_count, sizeof(ReflectionData), offsetof(ReflectionData, index), offsetof(ReflectionData, light_reference));
+			}
+		}
 	}
 }
 

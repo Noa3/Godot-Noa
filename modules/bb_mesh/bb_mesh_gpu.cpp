@@ -102,8 +102,8 @@ layout(set = 0, binding = 6, std430) restrict readonly buffer ParamBlock {
 layout(set = 1, binding = 0) uniform sampler2D pyramid_tex;
 
 layout(push_constant, std430) uniform Push {
-	uint mode;
-	uint pad0;
+	uint mode; // 0 select (A, plain), 1 resolve (B), 2 shadow set, 3 reset A + B + plain, 4 reset B
+	uint clear_commands; // Reset modes: also zero the command entries (drivers without indirect count).
 	uint pad1;
 	uint pad2;
 } push;
@@ -188,6 +188,23 @@ void main() {
 	if (i >= params.misc.x) {
 		return;
 	}
+	if (push.mode >= 3u) {
+		if (i == 0u) {
+			count_b = 0u;
+			if (push.mode == 3u) {
+				count = 0u;
+				count_plain = 0u;
+			}
+		}
+		if (push.clear_commands != 0u) {
+			commands_b[i] = Command(0u, 0u, 0u, 0, 0u);
+			if (push.mode == 3u) {
+				commands[i] = Command(0u, 0u, 0u, 0, 0u);
+				commands_plain[i] = Command(0u, 0u, 0u, 0, 0u);
+			}
+		}
+		return;
+	}
 	Cluster c = clusters[i];
 	bool hiz = (params.misc.z & FLAG_HIZ) != 0u;
 	if (push.mode == 2u) {
@@ -242,13 +259,13 @@ void BBMeshGPU::_free() {
 	if (rd == nullptr) {
 		return;
 	}
-	RID rids[] = { uniform_set_main, uniform_set_shadow, pipeline, shader, cluster_buffer, command_buffer[0], command_buffer[1], command_buffer[2], count_buffer[0], count_buffer[1], count_buffer[2], command_buffer[3], count_buffer[3], visible_buffer, params_buffer, default_pyramid, pyramid_sampler };
+	RID rids[] = { pyramid_set_default, uniform_set_main, uniform_set_shadow, pipeline, shader, cluster_buffer, command_buffer[0], command_buffer[1], command_buffer[2], count_buffer[0], count_buffer[1], count_buffer[2], command_buffer[3], count_buffer[3], visible_buffer, params_buffer, default_pyramid, pyramid_sampler };
 	for (RID r : rids) {
 		if (r.is_valid()) {
 			rd->free_rid(r);
 		}
 	}
-	uniform_set_main = uniform_set_shadow = pipeline = shader = cluster_buffer = visible_buffer = params_buffer = default_pyramid = pyramid_sampler = RID();
+	pyramid_set_default = uniform_set_main = uniform_set_shadow = pipeline = shader = cluster_buffer = visible_buffer = params_buffer = default_pyramid = pyramid_sampler = RID();
 	for (int i = 0; i < 4; i++) {
 		command_buffer[i] = count_buffer[i] = RID();
 	}
@@ -355,6 +372,17 @@ bool BBMeshGPU::create(const Ref<BBMeshData> &p_data) {
 		(variant == 0 ? uniform_set_main : uniform_set_shadow) = rd->uniform_set_create(uniforms, shader, 0);
 	}
 
+	{
+		Vector<RenderingDevice::Uniform> uniforms;
+		RenderingDevice::Uniform u;
+		u.uniform_type = RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
+		u.binding = 0;
+		u.append_id(pyramid_sampler);
+		u.append_id(default_pyramid);
+		uniforms.push_back(u);
+		pyramid_set_default = rd->uniform_set_create(uniforms, shader, 1);
+	}
+
 	if (!local_device) {
 		RendererRD::MeshStorage *ms = RendererRD::MeshStorage::get_singleton();
 		if (ms) {
@@ -366,14 +394,14 @@ bool BBMeshGPU::create(const Ref<BBMeshData> &p_data) {
 }
 
 void BBMeshGPU::_write_params(const SelectParams &p_params, uint32_t p_flags) {
-	float block[52] = {};
+	float *block = params_cpu;
 	for (int i = 0; i < 6; i++) {
 		block[i * 4 + 0] = p_params.planes[i].normal.x;
 		block[i * 4 + 1] = p_params.planes[i].normal.y;
 		block[i * 4 + 2] = p_params.planes[i].normal.z;
 		block[i * 4 + 3] = p_params.planes[i].d;
 	}
-	// 24..39: clip_from_object, written by resolve_cluster_draws().
+	// 24..39: clip_from_object, 48..51: pyramid size; both written by the resolve step.
 	block[40] = p_params.camera_local.x;
 	block[41] = p_params.camera_local.y;
 	block[42] = p_params.camera_local.z;
@@ -387,17 +415,6 @@ void BBMeshGPU::_write_params(const SelectParams &p_params, uint32_t p_flags) {
 	rd->buffer_update(params_buffer, sizeof(float) * 40, sizeof(float) * 12, block + 40);
 }
 
-void BBMeshGPU::_dispatch(uint32_t p_mode, RID p_uniform_set, RID p_pyramid_set) {
-	const uint32_t push[4] = { p_mode, 0, 0, 0 };
-	RenderingDevice::ComputeListID cl = rd->compute_list_begin();
-	rd->compute_list_bind_compute_pipeline(cl, pipeline);
-	rd->compute_list_bind_uniform_set(cl, p_uniform_set, 0);
-	rd->compute_list_bind_uniform_set(cl, p_pyramid_set, 1);
-	rd->compute_list_set_push_constant(cl, push, sizeof(push));
-	rd->compute_list_dispatch(cl, (cluster_count + 63) / 64, 1, 1);
-	rd->compute_list_end();
-}
-
 void BBMeshGPU::select(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px, uint32_t p_instance_slot) {
 	SelectParams params;
 	params.camera_local = p_camera_local;
@@ -407,96 +424,156 @@ void BBMeshGPU::select(const Vector3 &p_camera_local, float p_pixel_factor, floa
 	select_view(params, false);
 }
 
+bool BBMeshGPU::is_unchanged(const SelectParams &p_params) {
+	const bool same = has_last_params && last_params.camera_local == p_params.camera_local && last_params.pixel_factor == p_params.pixel_factor && last_params.threshold_px == p_params.threshold_px && last_params.instance_slot == p_params.instance_slot && last_params.frustum_culling == p_params.frustum_culling && last_params.cone_culling == p_params.cone_culling && last_params.occlusion_culling == p_params.occlusion_culling && (!p_params.frustum_culling || (last_params.planes[0] == p_params.planes[0] && last_params.planes[1] == p_params.planes[1] && last_params.planes[2] == p_params.planes[2] && last_params.planes[3] == p_params.planes[3] && last_params.planes[4] == p_params.planes[4] && last_params.planes[5] == p_params.planes[5]));
+	last_params = p_params;
+	has_last_params = true;
+	return same;
+}
+
+void BBMeshGPU::_dispatch_mode(RenderingDevice::ComputeListID p_list, uint32_t p_mode, uint32_t p_clear_commands, RID p_uniform_set, RID p_pyramid_set, bool p_full) {
+	const uint32_t push[4] = { p_mode, p_clear_commands, 0, 0 };
+	rd->compute_list_bind_compute_pipeline(p_list, pipeline);
+	rd->compute_list_bind_uniform_set(p_list, p_uniform_set, 0);
+	rd->compute_list_bind_uniform_set(p_list, p_pyramid_set, 1);
+	rd->compute_list_set_push_constant(p_list, push, sizeof(push));
+	rd->compute_list_dispatch(p_list, p_full ? (cluster_count + 63) / 64 : 1, 1, 1);
+}
+
+void BBMeshGPU::run_batch(const Vector<BatchEntry> &p_entries) {
+	RenderingDevice *rd = nullptr;
+	for (const BatchEntry &e : p_entries) {
+		if (e.gpu->is_ready()) {
+			rd = e.gpu->rd;
+			break;
+		}
+	}
+	if (rd == nullptr) {
+		return;
+	}
+	// Entries behind the count must be empty draws for drivers without indirect count.
+	const uint32_t clear = rd->has_feature(RenderingDevice::SUPPORTS_DRAW_INDIRECT_COUNT) ? 0u : 1u;
+	for (const BatchEntry &e : p_entries) {
+		BBMeshGPU *g = e.gpu.ptr();
+		if (!g->is_ready()) {
+			continue;
+		}
+		// The render thread's own copy: the resolve step of this frame reads it, not what the main thread writes next.
+		g->render_params = e.params;
+		uint32_t flags = 0;
+		if (e.params.frustum_culling) {
+			flags |= 1u;
+		}
+		if (e.params.cone_culling) {
+			flags |= 2u;
+		}
+		if (e.params.occlusion_culling) {
+			flags |= 4u;
+		}
+		g->last_flags = flags;
+		g->_write_params(e.params, flags);
+		g->select_done = true;
+	}
+	// Two compute lists for the whole batch: reset every output, then select for every instance (the list end is the
+	// barrier between them). A compute list per instance costs more CPU than the selection itself.
+	for (int pass = 0; pass < 2; pass++) {
+		RenderingDevice::ComputeListID cl = rd->compute_list_begin();
+		for (const BatchEntry &e : p_entries) {
+			BBMeshGPU *g = e.gpu.ptr();
+			if (!g->is_ready()) {
+				continue;
+			}
+			if (pass == 0) {
+				g->_dispatch_mode(cl, 3, clear, g->uniform_set_main, g->pyramid_set_default, clear != 0);
+				g->_dispatch_mode(cl, 3, clear, g->uniform_set_shadow, g->pyramid_set_default, clear != 0);
+			} else {
+				g->_dispatch_mode(cl, 0, 0, g->uniform_set_main, g->pyramid_set_default, true);
+				// The shadow set is never view culled: casters outside the frustum or facing away from the camera
+				// still throw shadows into it (mode 2 ignores the flags).
+				g->_dispatch_mode(cl, 2, 0, g->uniform_set_shadow, g->pyramid_set_default, true);
+			}
+		}
+		rd->compute_list_end();
+	}
+}
+
+void BBMeshGPU::run_batch_ptr(uint64_t p_batch) {
+	Vector<BatchEntry> *batch = reinterpret_cast<Vector<BatchEntry> *>(p_batch);
+	run_batch(*batch);
+	memdelete(batch);
+}
+
 void BBMeshGPU::select_view(const SelectParams &p_params, bool p_shadow) {
 	ERR_FAIL_COND(!is_ready());
-	const CommandSet set = p_shadow ? SET_SHADOW : SET_A;
-	// Entries behind the count must be empty draws for drivers without indirect count.
-	rd->buffer_clear(command_buffer[set], 0, cluster_count * COMMAND_STRIDE);
-	rd->buffer_clear(count_buffer[set], 0, 4);
+	// Both command sets are written; p_shadow only says which one the caller is going to look at.
+	Vector<BatchEntry> one;
+	BatchEntry e;
+	e.gpu = Ref<BBMeshGPU>(this);
+	e.params = p_params;
+	one.push_back(e);
+	run_batch(one);
+}
 
+void BBMeshGPU::resolve_cluster_draws(RID p_pyramid, const Projection &p_clip_from_world, const Size2i &p_pyramid_size, int p_mip_count) {
+	Vector<RendererRD::MeshStorage::ClusterDrawProvider *> one;
+	one.push_back(this);
+	resolve_cluster_draws_batch(one, p_pyramid, p_clip_from_world, p_pyramid_size, p_mip_count);
+}
+
+void BBMeshGPU::resolve_cluster_draws_batch(const Vector<RendererRD::MeshStorage::ClusterDrawProvider *> &p_providers, RID p_pyramid, const Projection &p_clip_from_world, const Size2i &p_pyramid_size, int p_mip_count) {
+	// All providers of the mesh storage are BBMeshGPU instances.
+	Vector<BBMeshGPU *> list;
+	for (RendererRD::MeshStorage::ClusterDrawProvider *provider : p_providers) {
+		BBMeshGPU *g = static_cast<BBMeshGPU *>(provider);
+		if (g->is_ready() && g->select_done && g->render_params.occlusion_culling) {
+			list.push_back(g);
+		}
+	}
+	if (list.is_empty()) {
+		return;
+	}
+	RenderingDevice *rd = list[0]->rd;
+	const bool pyramid_valid = p_pyramid.is_valid() && p_mip_count > 0;
+	// One pyramid uniform set for all instances.
 	RID pyramid_set;
 	{
 		Vector<RenderingDevice::Uniform> uniforms;
 		RenderingDevice::Uniform u;
 		u.uniform_type = RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
 		u.binding = 0;
-		u.append_id(pyramid_sampler);
-		u.append_id(default_pyramid);
+		u.append_id(list[0]->pyramid_sampler);
+		u.append_id(pyramid_valid ? p_pyramid : list[0]->default_pyramid);
 		uniforms.push_back(u);
-		pyramid_set = rd->uniform_set_create(uniforms, shader, 1);
+		pyramid_set = rd->uniform_set_create(uniforms, list[0]->shader, 1);
 	}
-	if (!p_shadow) {
-		// The shadow set is selected from the same parameters right after; the resolve step reads them again.
-		pending = p_params;
-		// Shadow selections must not be culled with the camera's view: casters outside the frustum or facing away
-		// from the camera still throw shadows into it (mode 2 ignores the flags).
-		uint32_t flags = 0;
-		if (p_params.frustum_culling) {
-			flags |= 1u;
+	const uint32_t clear = rd->has_feature(RenderingDevice::SUPPORTS_DRAW_INDIRECT_COUNT) ? 0u : 1u;
+	for (BBMeshGPU *g : list) {
+		const Projection clip_from_object = p_clip_from_world * Projection(g->render_params.model);
+		float *block = g->params_cpu;
+		for (int c = 0; c < 4; c++) {
+			for (int r = 0; r < 4; r++) {
+				block[24 + c * 4 + r] = clip_from_object.columns[c][r];
+			}
 		}
-		if (p_params.cone_culling) {
-			flags |= 2u;
+		uint32_t *misc = reinterpret_cast<uint32_t *>(block + 44);
+		misc[2] = g->last_flags | (pyramid_valid ? 8u : 0u);
+		misc[3] = (uint32_t)MAX(p_mip_count, 1);
+		block[48] = (float)p_pyramid_size.x;
+		block[49] = (float)p_pyramid_size.y;
+		rd->buffer_update(g->params_buffer, sizeof(float) * 24, sizeof(float) * 28, block + 24);
+	}
+	for (int pass = 0; pass < 2; pass++) {
+		RenderingDevice::ComputeListID cl = rd->compute_list_begin();
+		for (BBMeshGPU *g : list) {
+			if (pass == 0) {
+				g->_dispatch_mode(cl, 4, clear, g->uniform_set_main, pyramid_set, clear != 0);
+			} else {
+				g->_dispatch_mode(cl, 1, 0, g->uniform_set_main, pyramid_set, true);
+			}
 		}
-		if (p_params.occlusion_culling) {
-			flags |= 4u;
-		}
-		last_flags = flags;
-		_write_params(p_params, flags);
-		// Set B is refilled by the resolve step; until then it is empty.
-		rd->buffer_clear(command_buffer[SET_B], 0, cluster_count * COMMAND_STRIDE);
-		rd->buffer_clear(count_buffer[SET_B], 0, 4);
-		if (p_params.occlusion_culling) {
-			rd->buffer_clear(command_buffer[SET_PLAIN], 0, cluster_count * COMMAND_STRIDE);
-			rd->buffer_clear(count_buffer[SET_PLAIN], 0, 4);
-		}
-		_dispatch(0, uniform_set_main, pyramid_set);
-		select_done = true;
-	} else {
-		_dispatch(2, uniform_set_shadow, pyramid_set);
+		rd->compute_list_end();
 	}
 	rd->free_rid(pyramid_set);
-}
-
-void BBMeshGPU::resolve_cluster_draws(RID p_pyramid, const Projection &p_clip_from_world, const Size2i &p_pyramid_size, int p_mip_count) {
-	if (!is_ready() || !select_done || !pending.occlusion_culling) {
-		return;
-	}
-	// Everything of set B: clusters that are not in A (not visible last frame) and are not hidden by the pyramid.
-	rd->buffer_clear(command_buffer[SET_B], 0, cluster_count * COMMAND_STRIDE);
-	rd->buffer_clear(count_buffer[SET_B], 0, 4);
-	const bool pyramid_valid = p_pyramid.is_valid() && p_mip_count > 0;
-	float block[20] = {};
-	const Projection clip_from_object = p_clip_from_world * Projection(pending.model);
-	for (int c = 0; c < 4; c++) {
-		for (int r = 0; r < 4; r++) {
-			block[c * 4 + r] = clip_from_object.columns[c][r];
-		}
-	}
-	uint32_t misc[4] = { (uint32_t)cluster_count, pending.instance_slot, last_flags | (pyramid_valid ? 8u : 0u), (uint32_t)MAX(p_mip_count, 1) };
-	float pyramid_size[4] = { (float)p_pyramid_size.x, (float)p_pyramid_size.y, 0, 0 };
-	rd->buffer_update(params_buffer, sizeof(float) * 24, sizeof(float) * 16, block);
-	rd->buffer_update(params_buffer, sizeof(float) * 44, sizeof(float) * 4, misc);
-	rd->buffer_update(params_buffer, sizeof(float) * 48, sizeof(float) * 4, pyramid_size);
-
-	Vector<RenderingDevice::Uniform> uniforms;
-	RenderingDevice::Uniform u;
-	u.uniform_type = RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
-	u.binding = 0;
-	u.append_id(pyramid_sampler);
-	u.append_id(pyramid_valid ? p_pyramid : default_pyramid);
-	uniforms.push_back(u);
-	RID pyramid_set = rd->uniform_set_create(uniforms, shader, 1);
-	_dispatch(1, uniform_set_main, pyramid_set);
-	rd->free_rid(pyramid_set);
-}
-
-void BBMeshGPU::run_pending() {
-	if (!is_ready()) {
-		return;
-	}
-	const SelectParams params = pending;
-	select_view(params, false);
-	select_view(params, true);
 }
 
 void BBMeshGPU::select_culled(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px, const TypedArray<Plane> &p_planes, bool p_frustum, bool p_cones, bool p_shadow) {

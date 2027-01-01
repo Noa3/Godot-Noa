@@ -280,7 +280,7 @@ void BBMeshInstance::_gpu_teardown() {
 	dirty = true;
 }
 
-void BBMeshInstance::_gpu_update(float p_global_threshold) {
+void BBMeshInstance::_gpu_update(float p_global_threshold, bool p_culling, bool p_occlusion, bool p_plain_only, Vector<BBMeshGPU::BatchEntry> &r_batch) {
 	View view;
 	if (!_get_view(view) || !gpu.is_valid()) {
 		return;
@@ -293,14 +293,23 @@ void BBMeshInstance::_gpu_update(float p_global_threshold) {
 	params.threshold_px = MAX(error_threshold_px, p_global_threshold);
 	params.camera_world = cam ? cam->get_global_transform().origin : Vector3();
 	params.model = xf;
-	if ((bool)GLOBAL_GET("rendering/bb_mesh/gpu_culling")) {
+	if (p_culling) {
 		// Culling in object space needs a uniform scale and no mirroring (the planes and the normal cones are
 		// not valid otherwise); everything is then simply drawn.
 		const Vector3 sc = xf.basis.get_scale_abs();
 		const float lo = MIN(sc.x, MIN(sc.y, sc.z)), hi = MAX(sc.x, MAX(sc.y, sc.z));
 		const bool uniform = lo > 1e-6f && hi / lo < 1.01f;
 		if (uniform && cam) {
-			const Vector<Plane> world = cam->get_frustum();
+			// One frustum per camera and frame, not per instance.
+			static Camera3D *frustum_cam = nullptr;
+			static uint64_t frustum_frame = UINT64_MAX;
+			static Vector<Plane> world;
+			const uint64_t now = Engine::get_singleton()->get_process_frames();
+			if (frustum_cam != cam || frustum_frame != now) {
+				world = cam->get_frustum();
+				frustum_cam = cam;
+				frustum_frame = now;
+			}
 			if (world.size() == 6) {
 				params.frustum_culling = true;
 				for (int i = 0; i < 6; i++) {
@@ -314,18 +323,24 @@ void BBMeshInstance::_gpu_update(float p_global_threshold) {
 			// (parallel rays) and not for mirrored transforms (front faces turn around).
 			// Occlusion culling (two-pass Hi-Z) projects the cluster boxes with the model matrix: any transform works,
 			// but it needs a camera and the frustum planes' scale rules do not apply.
-			params.occlusion_culling = (bool)GLOBAL_GET("rendering/bb_mesh/gpu_occlusion");
+			params.occlusion_culling = p_occlusion;
 			params.cone_culling = cam->get_projection() == Camera3D::PROJECTION_PERSPECTIVE && xf.basis.determinant() > 0.0f && _cones_valid_for_material();
 		}
 	}
-	params.force_plain = params.occlusion_culling && (bool)GLOBAL_GET("rendering/bb_mesh/gpu_occlusion_plain_only");
+	params.force_plain = params.occlusion_culling && p_plain_only;
 	if (params.occlusion_culling != gpu_plain_set) {
 		// Frames without a depth pyramid draw the plain set; it exists only while occlusion culling is on.
 		gpu_plain_set = params.occlusion_culling;
 		RS::get_singleton()->call_on_render_thread(callable_mp_static(&BBMeshInstance::_gpu_render_thread_set).bind(gpu, dynamic_mesh->get_rid(), gpu_plain_set));
 	}
-	gpu->queue_select(params);
-	RS::get_singleton()->call_on_render_thread(callable_mp(gpu.ptr(), &BBMeshGPU::run_pending));
+	// With occlusion culling the visible bits change every frame, so set A has to be rebuilt every frame too.
+	if (!params.occlusion_culling && gpu->is_unchanged(params)) {
+		return; // Same view as last frame: the command buffers are still right.
+	}
+	BBMeshGPU::BatchEntry entry;
+	entry.gpu = gpu;
+	entry.params = params;
+	r_batch.push_back(entry);
 }
 
 int BBMeshInstance::get_gpu_cluster_count(int p_set) const {
@@ -397,6 +412,12 @@ void BBMeshInstance::_run_scheduler() {
 		View view;
 	};
 	Vector<Job> jobs;
+#ifdef RD_ENABLED
+	const bool gpu_culling = GLOBAL_GET("rendering/bb_mesh/gpu_culling");
+	const bool gpu_occlusion = GLOBAL_GET("rendering/bb_mesh/gpu_occlusion");
+	const bool gpu_plain_only = GLOBAL_GET("rendering/bb_mesh/gpu_occlusion_plain_only");
+	Vector<BBMeshGPU::BatchEntry> gpu_batch;
+#endif
 	for (BBMeshInstance *inst : instances) {
 #ifdef RD_ENABLED
 		if (inst->cluster_data.is_valid() && inst->cluster_data->get_cluster_count() > 0) {
@@ -408,7 +429,7 @@ void BBMeshInstance::_run_scheduler() {
 			}
 			if (inst->gpu_active) {
 				if (inst->is_visible_in_tree()) {
-					inst->_gpu_update(gthr);
+					inst->_gpu_update(gthr, gpu_culling, gpu_occlusion, gpu_plain_only, gpu_batch);
 				}
 				continue;
 			}
@@ -423,6 +444,13 @@ void BBMeshInstance::_run_scheduler() {
 			jobs.push_back(j);
 		}
 	}
+#ifdef RD_ENABLED
+	if (!gpu_batch.is_empty()) {
+		// One call for all instances; the batch is freed on the render thread.
+		Vector<BBMeshGPU::BatchEntry> *heap_batch = memnew(Vector<BBMeshGPU::BatchEntry>(gpu_batch));
+		RS::get_singleton()->call_on_render_thread(callable_mp_static(&BBMeshGPU::run_batch_ptr).bind((uint64_t)(uintptr_t)heap_batch));
+	}
+#endif
 	std::stable_sort(jobs.ptrw(), jobs.ptrw() + jobs.size(), [](const Job &a, const Job &b) { return a.inst->last_update_frame < b.inst->last_update_frame; });
 	int64_t work = 0;
 	for (const Job &j : jobs) {

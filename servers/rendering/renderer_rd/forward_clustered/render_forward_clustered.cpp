@@ -3049,9 +3049,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			RID pyramid = depth_pyramid->get_texture(rb, RendererRD::DepthPyramid::KIND_FARTHEST);
 			const Size2i pyramid_size = depth_pyramid->get_size(rb);
 			const int pyramid_mips = depth_pyramid->get_mip_count(rb);
-			for (RendererRD::MeshStorage::ClusterDrawProvider *provider : cluster_occlusion_providers) {
-				provider->resolve_cluster_draws(pyramid, clip_from_world, pyramid_size, pyramid_mips);
-			}
+			cluster_occlusion_providers[0]->resolve_cluster_draws_batch(cluster_occlusion_providers, pyramid, clip_from_world, pyramid_size, pyramid_mips);
 			RD::get_singleton()->draw_command_end_label();
 
 			RenderListParameters second_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, depth_pass_mode, 0, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);

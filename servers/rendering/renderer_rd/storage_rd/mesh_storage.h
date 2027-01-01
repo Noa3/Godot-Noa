@@ -108,6 +108,12 @@ public:
 		// Debug/benchmark switch: behave as if the frame had no depth pyramid (draw the plain set).
 		virtual bool forces_cluster_plain() const { return false; }
 		virtual void resolve_cluster_draws(RID p_pyramid, const Projection &p_clip_from_world, const Size2i &p_pyramid_size, int p_mip_count) = 0;
+		// Resolves all providers in one go (fewer GPU passes); called on one of them, p_providers are all of its kind.
+		virtual void resolve_cluster_draws_batch(const Vector<ClusterDrawProvider *> &p_providers, RID p_pyramid, const Projection &p_clip_from_world, const Size2i &p_pyramid_size, int p_mip_count) {
+			for (ClusterDrawProvider *provider : p_providers) {
+				provider->resolve_cluster_draws(p_pyramid, p_clip_from_world, p_pyramid_size, p_mip_count);
+			}
+		}
 	};
 
 private:

@@ -71,7 +71,7 @@ class BBMeshInstance : public MeshInstance3D {
 	bool _gpu_wanted() const;
 	void _gpu_setup();
 	void _gpu_teardown();
-	void _gpu_update(float p_global_threshold);
+	void _gpu_update(float p_global_threshold, bool p_culling, bool p_occlusion, bool p_plain_only, Vector<BBMeshGPU::BatchEntry> &r_batch);
 	bool _cones_valid_for_material() const;
 	static void _gpu_render_thread_set(Ref<BBMeshGPU> p_gpu, RID p_mesh, bool p_plain);
 	static void _gpu_render_thread_clear(RID p_mesh);

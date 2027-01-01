@@ -60,6 +60,7 @@ func _init() -> void:
 	# Free the GPU objects explicitly while the local device is alive, instead of leaving it to the process exit
 	# (the order there is unspecified; suspected cause of a crash in the NVIDIA driver at shutdown).
 	gpu = null
+	tgpu = null
 	quit(0 if ok else 1)
 
 

@@ -76,6 +76,8 @@ public:
 		bool allow_contact_shadows = true;
 		// BaseMaterial3D height map self shadow may run (it also needs the material's own switch and the project setting).
 		bool allow_heightmap_self_shadow = true;
+		// The per pixel light of moving objects from the probe grid of a LightmapGI (project setting per_pixel_probes) may run.
+		bool allow_probe_grids = true;
 		int directional_shadow_filter = 2; // RSE::ShadowQuality
 		int positional_shadow_filter = 2; // RSE::ShadowQuality
 		int ssao_quality = 2; // RSE::EnvironmentSSAOQuality
@@ -167,9 +169,12 @@ private:
 	bool gi_budget_measuring = false;
 	uint64_t gi_budget_last_ticks = 0;
 	int gi_budget_missing_frames = 0;
+	bool probe_grids_saved = false; // The project's per_pixel_probes setting, kept while a level switches it off.
+	bool saved_probe_grids = false;
 	bool bblight_saved = false; // The project's BBLight settings, kept while a level overrides them.
 	bool saved_bblight_enabled = false;
 	int saved_bblight_quality = 1;
+	void _set_probe_grids_allowed(bool p_allowed);
 	void _restore_bblight_settings();
 
 	void _apply_gi_tier(int p_tier);

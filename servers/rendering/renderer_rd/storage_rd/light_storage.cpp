@@ -2188,6 +2188,12 @@ bool LightStorage::reflection_probe_instance_load_baked(RID p_instance, RID p_re
 	return true;
 }
 
+void LightStorage::reflection_probe_instance_set_room_bits(RID p_instance, uint32_t p_bits) {
+	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(rpi);
+	rpi->room_bits = p_bits & 0xFFF;
+}
+
 void LightStorage::reflection_probe_instance_request_capture(RID p_instance, int p_restore_atlas_size) {
 	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
@@ -2443,7 +2449,7 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 		reflection_ubo.box_offset[0] = origin_offset.x;
 		reflection_ubo.box_offset[1] = origin_offset.y;
 		reflection_ubo.box_offset[2] = origin_offset.z;
-		reflection_ubo.mask = probe->reflection_mask;
+		reflection_ubo.mask = (probe->reflection_mask & ((1u << 20) - 1)) | (rpi->room_bits << 20);
 
 		reflection_ubo.intensity = probe->intensity;
 		reflection_ubo.blend_distance = probe->blend_distance;

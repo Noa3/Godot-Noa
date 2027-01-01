@@ -34,12 +34,14 @@
 #include "room_3d.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/light_3d.h"
 #include "scene/3d/occluder_instance_3d.h"
+#include "scene/3d/reflection_probe.h"
 #include "scene/3d/visual_instance_3d.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/scene_tree.h"
@@ -52,6 +54,7 @@ RoomCulling3D *RoomCulling3D::active_manager = nullptr;
 static const real_t PORTAL_EPSILON = 0.01;
 static const int MAX_VISITS_PER_ROOM = 4;
 static const int MAX_TOTAL_VISITS = 1024;
+static const int ROOM_BIT_COUNT = 12; // What the renderer has for room isolation, see RenderingServer.instance_set_room_bits().
 
 void RoomCulling3D::mark_all_dirty(const Node *p_source) {
 	if (active_manager) {
@@ -206,6 +209,133 @@ void RoomCulling3D::_rebuild() {
 	if (rooms.size() > 1 && portals.is_empty()) {
 		WARN_PRINT_ONCE("RoomCulling3D: there are rooms but no portals that connect them, so no room is ever hidden.");
 	}
+	isolation_dirty = true;
+}
+
+// Room isolation of reflection probes. A probe below a Room3D lights only the objects of its room, so a probe never shows
+// through a wall in the room next to it. The renderer knows 12 room bits: an object gets the bit of its room, a probe the bit
+// of its own room. Rooms get their bits so that a probe box never reaches into another room with the same bit. With more than
+// 12 rooms around one probe, rooms have to share a bit and the probe can light them (a warning says so).
+void RoomCulling3D::_apply_isolation() {
+	isolation_dirty = false;
+	if (!GLOBAL_GET("rendering/reflections/reflection_probe/room_isolation")) {
+		if (isolation_active) {
+			_clear_isolation();
+		}
+		return;
+	}
+	isolation_active = true;
+
+	const uint32_t count = rooms.size();
+	room_colors.clear();
+	room_colors.resize(count);
+	for (uint32_t i = 0; i < count; i++) {
+		room_colors[i] = 0;
+	}
+	if (count <= 1) {
+		return;
+	}
+
+	LocalVector<AABB> room_boxes;
+	room_boxes.resize(count);
+	for (uint32_t i = 1; i < count; i++) {
+		const Vector3 size = rooms[i].room->get_size();
+		room_boxes[i] = rooms[i].room->get_global_transform().xform(AABB(-size * 0.5f, size));
+	}
+
+	LocalVector<uint8_t> conflict;
+	conflict.resize(count * count);
+	for (uint32_t i = 0; i < count * count; i++) {
+		conflict[i] = 0;
+	}
+	for (uint32_t i = 1; i < count; i++) {
+		for (const KeyValue<ObjectID, RID> &E : rooms[i].room->members) {
+			ReflectionProbe *probe = Object::cast_to<ReflectionProbe>(ObjectDB::get_instance(E.key));
+			if (!probe) {
+				continue;
+			}
+			const Vector3 size = probe->get_size();
+			const AABB box = probe->get_global_transform().xform(AABB(-size * 0.5f, size));
+			for (uint32_t j = 1; j < count; j++) {
+				if (j != i && box.intersects(room_boxes[j])) {
+					conflict[i * count + j] = 1;
+					conflict[j * count + i] = 1;
+				}
+			}
+		}
+	}
+
+	// Greedy coloring, the rooms with the most neighbors first.
+	LocalVector<uint32_t> order;
+	LocalVector<uint32_t> degree;
+	degree.resize(count);
+	for (uint32_t i = 1; i < count; i++) {
+		degree[i] = 0;
+		for (uint32_t j = 1; j < count; j++) {
+			degree[i] += conflict[i * count + j];
+		}
+		order.push_back(i);
+	}
+	for (uint32_t a = 0; a < order.size(); a++) {
+		uint32_t best_at = a;
+		for (uint32_t b = a + 1; b < order.size(); b++) {
+			if (degree[order[b]] > degree[order[best_at]]) {
+				best_at = b;
+			}
+		}
+		SWAP(order[a], order[best_at]);
+	}
+	LocalVector<int> assigned;
+	assigned.resize(count);
+	for (uint32_t i = 0; i < count; i++) {
+		assigned[i] = -1;
+	}
+	bool ran_out = false;
+	for (uint32_t room : order) {
+		uint32_t used_count[ROOM_BIT_COUNT] = {};
+		for (uint32_t j = 1; j < count; j++) {
+			if (conflict[room * count + j] && assigned[j] >= 0) {
+				used_count[assigned[j]]++;
+			}
+		}
+		int best = 0;
+		for (int color = 1; color < ROOM_BIT_COUNT; color++) {
+			if (used_count[color] < used_count[best]) {
+				best = color;
+			}
+		}
+		if (used_count[best] > 0) {
+			ran_out = true;
+		}
+		assigned[room] = best;
+		room_colors[room] = best;
+	}
+	if (ran_out) {
+		WARN_PRINT_ONCE(vformat("RoomCulling3D: a reflection probe reaches into more than %d other rooms, so some rooms share a room bit and the probe can still light them. Make the probe box smaller.", ROOM_BIT_COUNT - 1));
+	}
+
+	for (uint32_t i = 1; i < count; i++) {
+		const uint32_t bits = 1u << room_colors[i];
+		for (const KeyValue<ObjectID, RID> &E : rooms[i].room->members) {
+			if (ObjectDB::get_instance(E.key)) {
+				RS::get_singleton()->instance_set_room_bits(E.value, bits);
+			}
+		}
+	}
+}
+
+void RoomCulling3D::_clear_isolation() {
+	isolation_active = false;
+	for (uint32_t i = 1; i < rooms.size(); i++) {
+		if (!rooms[i].room) {
+			continue;
+		}
+		for (const KeyValue<ObjectID, RID> &E : rooms[i].room->members) {
+			if (ObjectDB::get_instance(E.key)) {
+				RS::get_singleton()->instance_set_room_bits(E.value, 0);
+			}
+		}
+	}
 }
 
 void RoomCulling3D::rebuild() {
@@ -299,6 +429,16 @@ void RoomCulling3D::_register_instance(VisualInstance3D *p_instance, Room3D *p_r
 	}
 	instance_owner[id] = p_room->get_instance_id();
 	p_room->members[id] = p_instance->get_instance();
+	if (isolation_active) {
+		if (Object::cast_to<ReflectionProbe>(p_instance)) {
+			isolation_dirty = true; // The probe can change which rooms may share a bit.
+		} else {
+			HashMap<ObjectID, int>::Iterator at = room_index.find(p_room->get_instance_id());
+			if (at && (uint32_t)at->value < room_colors.size()) {
+				RS::get_singleton()->instance_set_room_bits(p_instance->get_instance(), 1u << room_colors[at->value]);
+			}
+		}
+	}
 	if (p_room->culling_hidden) {
 		RS::get_singleton()->instance_set_cull_hidden(p_instance->get_instance(), true, p_room->get_cast_shadows_when_hidden());
 	}
@@ -315,6 +455,10 @@ void RoomCulling3D::_unregister_instance(ObjectID p_instance_id) {
 		if (member) {
 			if (room->culling_hidden && ObjectDB::get_instance(p_instance_id)) {
 				RS::get_singleton()->instance_set_cull_hidden(member->value, false, true);
+			}
+			if (isolation_active && ObjectDB::get_instance(p_instance_id)) {
+				RS::get_singleton()->instance_set_room_bits(member->value, 0);
+				isolation_dirty = isolation_dirty || Object::cast_to<ReflectionProbe>(ObjectDB::get_instance(p_instance_id));
 			}
 			room->members.remove(member);
 		}
@@ -644,6 +788,9 @@ void RoomCulling3D::_show_all() {
 }
 
 void RoomCulling3D::_release_all() {
+	if (isolation_active) {
+		_clear_isolation();
+	}
 	Vector<Node *> nodes = get_tree() ? get_tree()->get_nodes_in_group(SNAME("_room_culling_rooms")) : Vector<Node *>();
 	for (Node *node : nodes) {
 		Room3D *room = Object::cast_to<Room3D>(node);
@@ -674,6 +821,9 @@ void RoomCulling3D::_update() {
 
 	if (dirty) {
 		_rebuild();
+	}
+	if (isolation_dirty) {
+		_apply_isolation();
 	}
 	if (rooms.size() <= 1) {
 		return;
@@ -827,6 +977,9 @@ void RoomCulling3D::set_enabled(bool p_enabled) {
 	enabled = p_enabled;
 	if (!enabled) {
 		_show_all();
+		if (isolation_active) {
+			_clear_isolation();
+		}
 	} else {
 		dirty = true;
 		state_dirty = true;

@@ -3324,6 +3324,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("instance_set_visibility_parent", "instance", "parent"), &RenderingServer::instance_set_visibility_parent);
 	ClassDB::bind_method(D_METHOD("instance_set_ignore_culling", "instance", "enabled"), &RenderingServer::instance_set_ignore_culling);
 	ClassDB::bind_method(D_METHOD("instance_set_cull_hidden", "instance", "hidden", "keep_shadows"), &RenderingServer::instance_set_cull_hidden, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("instance_set_room_bits", "instance", "bits"), &RenderingServer::instance_set_room_bits);
 
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_flag", "instance", "flag", "enabled"), &RenderingServer::instance_geometry_set_flag);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_cast_shadows_setting", "instance", "shadow_casting_setting"), &RenderingServer::instance_geometry_set_cast_shadows_setting);

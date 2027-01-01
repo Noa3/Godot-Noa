@@ -3659,6 +3659,11 @@
 			The most realtime [ReflectionProbe]s ([constant ReflectionProbe.UPDATE_ALWAYS]) that are updated in one frame. Works together with [member rendering/reflections/reflection_probe/realtime_budget_ms]: the lower limit wins, and at least one probe is updated per frame. [code]0[/code] means no limit.
 			Off by default, so that existing projects look the same as before. New projects use 2.
 		</member>
+		<member name="rendering/reflections/reflection_probe/room_isolation" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a [ReflectionProbe] below a [Room3D] lights only the objects of that room, so a probe never shows through a wall in the room next to it, even when its box reaches into that room. Needs a [RoomCulling3D] in the scene. Probes below no room still light everything, and objects outside all rooms are lit only by such probes. Give each room a probe of its own: a room without one shows only the sky and the ambient light in its reflections.
+			The rooms get 12 room bits so that a probe box never reaches into a room with the same bit; if a probe reaches into more than 11 other rooms, some of them share a bit and a warning says so. The assignment is made when the room tables are built ([method RoomCulling3D.rebuild], rooms and portals changing, probes entering or leaving a room); move a probe and call [method RoomCulling3D.rebuild].
+			Off by default, so that existing projects look as before. New projects turn it on. It applies to Forward+, Mobile and Compatibility.
+		</member>
 		<member name="rendering/reflections/sky_reflections/fast_filter_high_quality" type="bool" setter="" getter="" default="false">
 			Use a higher quality variant of the fast filtering algorithm. Significantly slower than using default quality, but results in smoother reflections. Should only be used when the scene is especially detailed.
 		</member>

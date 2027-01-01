@@ -443,6 +443,7 @@ public:
 		bool ignore_occlusion_culling;
 		bool ignore_small_object_culling;
 		bool ignore_all_culling;
+		uint32_t room_bits = 0; // Godot-Noa: room isolation of reflection probes, see instance_set_room_bits().
 		bool cull_hidden;
 		bool cull_hidden_shadows;
 
@@ -1177,6 +1178,7 @@ public:
 
 	virtual void instance_set_ignore_culling(RID p_instance, bool p_enabled);
 	virtual void instance_set_cull_hidden(RID p_instance, bool p_hidden, bool p_keep_shadows);
+	virtual void instance_set_room_bits(RID p_instance, uint32_t p_bits);
 
 	bool _update_instance_visibility_depth(Instance *p_instance);
 	void _update_instance_visibility_dependencies(Instance *p_instance) const;

@@ -2412,8 +2412,15 @@ void fragment_shader(in SceneData scene_data) {
 
 				uint reflection_index = 32 * i + bit;
 
-				if (!bool(reflections.data[reflection_index].mask & instances.data[instance_index].layer_mask)) {
+				if (!bool(reflections.data[reflection_index].mask & instances.data[instance_index].layer_mask & 0xFFFFFu)) {
 					continue; //not masked
+				}
+				{
+					// Godot-Noa: a probe that belongs to a room (bits 20 to 31, see RenderingServer.instance_set_room_bits) lights only the objects of that room.
+					uint probe_rooms = reflections.data[reflection_index].mask >> 20u;
+					if (probe_rooms != 0u && (probe_rooms & (instances.data[instance_index].layer_mask >> 20u)) == 0u) {
+						continue;
+					}
 				}
 
 #ifndef LIGHT_CLEARCOAT_USED

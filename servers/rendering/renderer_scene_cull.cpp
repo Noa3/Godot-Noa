@@ -274,6 +274,10 @@ void RendererSceneCull::_instance_pair(Instance *p_A, Instance *p_B) {
 			// Early return if the object's layer mask doesn't match the reflection mask.
 			return;
 		}
+		if (B->room_bits != 0 && !(B->room_bits & A->room_bits)) {
+			// Godot-Noa: the probe belongs to a room and the object is in another room (or in none).
+			return;
+		}
 
 		InstanceReflectionProbeData *reflection_probe = static_cast<InstanceReflectionProbeData *>(B->base_data);
 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(A->base_data);
@@ -779,7 +783,7 @@ void RendererSceneCull::instance_set_base(RID p_instance, RID p_base) {
 				geom->geometry_instance->set_material_overlay(instance->material_overlay);
 				geom->geometry_instance->set_surface_materials(instance->materials);
 				geom->geometry_instance->set_transform(instance->transform, instance->aabb, instance->transformed_aabb);
-				geom->geometry_instance->set_layer_mask(instance->layer_mask);
+				geom->geometry_instance->set_layer_mask(instance->layer_mask | (instance->room_bits << 20));
 				geom->geometry_instance->set_pivot_data(instance->sorting_offset, instance->use_aabb_center);
 				geom->geometry_instance->set_lod_bias(instance->lod_bias);
 				geom->geometry_instance->set_shader_compile_mode(instance->shader_compile_mode);
@@ -994,7 +998,7 @@ void RendererSceneCull::instance_set_layer_mask(RID p_instance, uint32_t p_mask)
 	if ((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK && instance->base_data) {
 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
 		ERR_FAIL_NULL(geom->geometry_instance);
-		geom->geometry_instance->set_layer_mask(p_mask);
+		geom->geometry_instance->set_layer_mask(p_mask | (instance->room_bits << 20));
 
 		if (geom->can_cast_shadows) {
 			for (HashSet<RendererSceneCull::Instance *>::Iterator I = geom->lights.begin(); I != geom->lights.end(); ++I) {
@@ -1271,6 +1275,34 @@ void RendererSceneCull::instance_set_ignore_culling(RID p_instance, bool p_enabl
 		} else {
 			idata.flags &= ~InstanceData::FLAG_IGNORE_ALL_CULLING;
 		}
+	}
+}
+
+// Godot-Noa: room isolation of reflection probes. Geometry gets the bit of its room, a probe gets the bits of the rooms it may
+// light (0 = all). Forward+ tests them in the shader (they travel in bits 20 to 31 of the layer mask), the other renderers
+// when they pair objects with probes.
+void RendererSceneCull::instance_set_room_bits(RID p_instance, uint32_t p_bits) {
+	Instance *instance = instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(instance);
+	p_bits &= 0xFFF;
+	if (instance->room_bits == p_bits) {
+		return;
+	}
+	const bool is_geometry = instance->base_type == RSE::INSTANCE_PARTICLES || ((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK);
+	const bool is_probe = instance->base_type == RSE::INSTANCE_REFLECTION_PROBE;
+	if (is_geometry || is_probe) {
+		_unpair_instance(instance);
+		_instance_queue_update(instance, false, false);
+	}
+	instance->room_bits = p_bits;
+	if (is_geometry && instance->base_data) {
+		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
+		if (geom->geometry_instance) {
+			geom->geometry_instance->set_layer_mask(instance->layer_mask | (p_bits << 20));
+		}
+	} else if (is_probe && instance->base_data) {
+		InstanceReflectionProbeData *reflection_probe = static_cast<InstanceReflectionProbeData *>(instance->base_data);
+		RSG::light_storage->reflection_probe_instance_set_room_bits(reflection_probe->instance, p_bits);
 	}
 }
 

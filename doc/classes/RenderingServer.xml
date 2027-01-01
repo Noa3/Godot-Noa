@@ -2092,6 +2092,15 @@
 				The instance is still used for global illumination, path tracing and when reflection probes are captured, so lighting and reflections do not change when it is hidden.
 			</description>
 		</method>
+		<method name="instance_set_room_bits">
+			<return type="void" />
+			<param index="0" name="instance" type="RID" />
+			<param index="1" name="bits" type="int" />
+			<description>
+				Ties a reflection probe to rooms. Used by [RoomCulling3D] when [member ProjectSettings.rendering/reflections/reflection_probe/room_isolation] is on; do not use it in a game. [param bits] are the 12 room bits (bits 0 to 11). A geometry instance gets the bit of the room it is in. A reflection probe instance gets the bits of the rooms it may light, and lights only geometry with one of these bits; [code]0[/code] means that it lights everything, as usual. Geometry without a bit (outside all rooms) is lit by a probe only while the probe has no bits.
+				The bits travel in bits 20 to 31 of the layer mask of the geometry and the reflection mask of the probe (the layer properties of the nodes have 20 bits, so the two do not meet). Forward+ compares them in the shader, Mobile and Compatibility when they pair objects with probes.
+			</description>
+		</method>
 		<method name="instance_set_custom_aabb">
 			<return type="void" />
 			<param index="0" name="instance" type="RID" />

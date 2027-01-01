@@ -358,6 +358,7 @@ private:
 		// Godot-Noa: baked reflection probes. force_capture ignores the baked data, capture_done says that the capture was filtered completely.
 		bool force_capture = false;
 		bool capture_done = false;
+		uint32_t room_bits = 0; // Bits 20 to 31 of the reflection mask: the rooms whose objects the probe may light (0 = all).
 		int restore_atlas_size = 0; // The atlas is set back to this size when the capture was made with another one (0 = no).
 
 		RendererRD::ForwardID forward_id = -1;
@@ -1011,6 +1012,7 @@ public:
 	virtual void reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) override;
 	virtual bool reflection_probe_instance_load_baked(RID p_instance, RID p_reflection_atlas) override;
 	virtual void reflection_probe_instance_request_capture(RID p_instance, int p_restore_atlas_size) override;
+	virtual void reflection_probe_instance_set_room_bits(RID p_instance, uint32_t p_bits) override;
 	virtual Dictionary reflection_probe_instance_get_capture(RID p_instance) override;
 
 	virtual AABB reflection_probe_get_aabb(RID p_probe) const override;

@@ -22,7 +22,9 @@ With a limit on, the visible realtime probes are ranked every frame and rendered
 
 Rank (lower is earlier): `distance to the camera / half the probe size`, divided by `1 + 0.5 * frames waited`. A probe that surrounds the camera comes first; a far one still comes around after a few frames, and a small probe far away waits longer than a big one nearby.
 
-The time is the **CPU time on the render thread** that the engine needs for the six faces and the filter of a probe. It follows the number of draw calls seen from the probe, which is what makes probes expensive in big scenes, but it is not GPU time. The count limit is the exact control; the time limit adapts to heavy scenes.
+The time is the **CPU time on the render thread** that the engine needs for the six faces and the filter of a probe. It follows the number of draw calls seen from the probe, which is what makes probes expensive in big scenes, but it is **not GPU time**. The count limit is the one that protects the graphics card; the time limit only adapts to scenes that are limited by the CPU.
+
+Why not GPU time: the engine only captures GPU timestamps while profiling is switched on (`RENDER_TIMESTAMP` does nothing otherwise), and the values arrive a few frames late. Using them for a limit means keeping timestamps on all the time, attributing them to single probes and feeding them back into the ranking. That is more than a small change and cannot be checked without a real GPU, so it is left out. It would be the next step if the PC run shows that the count limit is too coarse.
 
 ### Path tracing
 

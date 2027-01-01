@@ -3646,7 +3646,7 @@
 		</member>
 		<member name="rendering/reflections/reflection_probe/realtime_budget_ms" type="float" setter="" getter="" default="0.0">
 			The time in milliseconds that the engine may spend per frame on setting up realtime [ReflectionProbe]s ([constant ReflectionProbe.UPDATE_ALWAYS]). When the time is used up, the remaining probes wait for the next frame. Probes near the camera and probes that waited long come first, and at least one probe is updated per frame. [code]0[/code] turns the budget off: all realtime probes are updated in every frame, as in Godot.
-			The time is the CPU time on the render thread for the six faces and the filter of a probe. It follows the number of draw calls seen from the probe but is not GPU time. See also [member rendering/reflections/reflection_probe/realtime_max_per_frame].
+			[b]This is CPU time, not GPU time.[/b] It is the time on the render thread for setting up the six faces and the filter of a probe. It follows the number of draw calls seen from the probe, which helps in scenes that are limited by the CPU, but it does not see what the graphics card spends. [member rendering/reflections/reflection_probe/realtime_max_per_frame] is the limit that protects the GPU.
 			Off by default, so that existing projects look the same as before. New projects use 2 ms.
 		</member>
 		<member name="rendering/reflections/reflection_probe/realtime_max_per_frame" type="int" setter="" getter="" default="0">

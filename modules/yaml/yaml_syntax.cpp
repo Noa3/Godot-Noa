@@ -108,6 +108,8 @@ class SyntaxParser {
 	HashMap<String, String> tag_handles;
 	// The column of the block list that was parsed last, to explain indentation errors.
 	int last_seq_column = -1;
+	// The indentation of the block node that is being parsed (-1 at the top of a document).
+	int current_block_indent = -1;
 
 	bool failed = false;
 	SyntaxError error;
@@ -237,9 +239,14 @@ class SyntaxParser {
 				r_crossed = true;
 				continue;
 			}
-			if (tab_pos >= 0 && at_line_start && flow_depth == 0) {
-				fail(pos, "found a tab character in the indentation of this line; YAML indentation must use spaces");
-				return false;
+			if (tab_pos >= 0 && at_line_start && tab_pos == blank_start) {
+				// A line that starts with a tab. After at least one space the tab only separates (a tab is not indentation),
+				// and where nothing has to be indented (the top of a document, or a [ ] there) it is fine before a flow collection.
+				const bool nothing_to_indent = flow_depth > 0 ? flow_min_indent <= 0 : (current_block_indent < 0 && (c == '[' || c == '{'));
+				if (!nothing_to_indent) {
+					fail(pos, "found a tab character in the indentation of this line; YAML indentation must use spaces");
+					return false;
+				}
 			}
 			return true;
 		}
@@ -262,6 +269,21 @@ class SyntaxParser {
 			}
 		}
 		return true;
+	}
+
+	// A tab in the blanks in front of p_pos on its line: what starts a block list or mapping here would be indented with a tab.
+	bool tab_before(int p_pos) const {
+		for (int i = p_pos - 1; i >= 0 && is_blank(s[i]); i--) {
+			if (s[i] == '\t') {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool fail_block_tab(int p_pos) {
+		fail(p_pos, "found a tab character before the start of a list or mapping; YAML indentation must use spaces");
+		return false;
 	}
 
 	void skip_blanks() {
@@ -378,6 +400,28 @@ class SyntaxParser {
 		return true;
 	}
 
+	// Whether the properties that start at p_pos (on a line below the ones parsed so far) repeat an anchor or a tag:
+	// then they are the properties of a key below a mapping that got the first ones ("!!map" / "&a !!str key: v").
+	bool props_repeat(int p_pos, const Props &p_props) const {
+		bool anchor = p_props.has_anchor;
+		bool tag = p_props.has_tag;
+		int i = p_pos;
+		while (i < n && (s[i] == '&' || s[i] == '!')) {
+			bool &seen = s[i] == '&' ? anchor : tag;
+			if (seen) {
+				return true;
+			}
+			seen = true;
+			while (i < n && !is_blank_or_break(s[i])) {
+				i++;
+			}
+			while (i < n && is_blank(s[i])) {
+				i++;
+			}
+		}
+		return false;
+	}
+
 	// Anchors and tags in front of a node; they can be spread over several lines.
 	bool parse_props(Props &r_props) {
 		while (pos < n) {
@@ -425,7 +469,7 @@ class SyntaxParser {
 				if (!skip_separation(crossed)) {
 					return false;
 				}
-				if (crossed && pos < n && ((s[pos] == '&' && !r_props.has_anchor) || (s[pos] == '!' && !r_props.has_tag))) {
+				if (crossed && pos < n && ((s[pos] == '&' && !r_props.has_anchor) || (s[pos] == '!' && !r_props.has_tag)) && !props_repeat(pos, r_props) && (flow_depth > 0 || col0(pos) > current_block_indent)) {
 					continue;
 				}
 			}
@@ -852,7 +896,8 @@ class SyntaxParser {
 					return fail(pos, "a blank line before the text of this block scalar is indented more than the text itself (add an indentation digit such as '|2')");
 				}
 			} else {
-				content_indent = min_indent;
+				// No text line follows: lines with only spaces are empty lines, however far they are indented.
+				content_indent = MAX(min_indent, max_blank);
 			}
 		}
 
@@ -956,7 +1001,8 @@ class SyntaxParser {
 		const int start = pos;
 		pos++;
 		int e = pos;
-		while (e < n && !blank_or_end(e) && !is_flow_indicator(s[e]) && !(s[e] == ':' && (e + 1 >= n || is_blank_or_break(at(e + 1)) || is_flow_indicator(at(e + 1))))) {
+		// Like an anchor name, an alias name can contain ':' (even at its end: "*a:" names the anchor "a:").
+		while (e < n && !blank_or_end(e) && !is_flow_indicator(s[e])) {
 			e++;
 		}
 		if (e == pos) {
@@ -1033,11 +1079,19 @@ class SyntaxParser {
 	}
 
 	// The "key: value" tail after a key inside [ ] or { }. Returns false when there is none.
-	bool flow_value_follows(bool p_json_like) {
+	// In a { } mapping the ':' may also stand on a later line (p_next_lines); in a [ ] list a key must be on one line.
+	bool flow_value_follows(bool p_json_like, bool p_next_lines = false) {
 		const int save = pos;
-		skip_blanks();
+		bool crossed = false;
+		if (p_next_lines) {
+			skip_separation(crossed); // inside [ ] and { } this never fails
+		} else {
+			skip_blanks();
+		}
 		if (pos < n && s[pos] == ':' && (p_json_like || blank_or_end(pos + 1) || is_flow_indicator(at(pos + 1)))) {
-			return true;
+			if (!crossed || (col0(pos) >= flow_min_indent && !is_marker_at(pos))) {
+				return true;
+			}
 		}
 		pos = save;
 		return false;
@@ -1232,7 +1286,7 @@ class SyntaxParser {
 				if (key < 0) {
 					return -1;
 				}
-				if (flow_value_follows(json_like)) {
+				if (flow_value_follows(json_like, true)) {
 					value = parse_flow_value();
 					if (value < 0) {
 						return -1;
@@ -1346,6 +1400,10 @@ class SyntaxParser {
 		apply_props(node, p_props);
 		while (true) {
 			// pos is on '-'
+			if (tab_before(pos)) {
+				fail_block_tab(pos);
+				return -1;
+			}
 			pos++;
 			const int item = parse_block_node(p_column, true, false);
 			if (item < 0) {
@@ -1392,6 +1450,10 @@ class SyntaxParser {
 		while (true) {
 			int key = -1;
 			int value = -1;
+			if (first_key < 0 && tab_before(pos)) {
+				fail_block_tab(pos);
+				return -1;
+			}
 			if (first_key >= 0) {
 				key = first_key;
 				first_key = -1;
@@ -1400,7 +1462,7 @@ class SyntaxParser {
 				value = parse_block_node(p_column, false, true);
 			} else if (s[pos] == '?' && blank_or_end(pos + 1)) {
 				pos++;
-				key = parse_block_node(p_column, true, false);
+				key = parse_block_node(p_column, true, true); // a list may start right below the '?'
 				if (key < 0) {
 					return -1;
 				}
@@ -1484,7 +1546,11 @@ class SyntaxParser {
 	// p_n: indentation of the parent block. p_compact_ok: a block collection may start on the line of the indicator
 	// ("- a: b"). p_seq_same_ok: a block list may sit at the indentation of the parent mapping ("key:\n- a").
 	int parse_block_node(int p_n, bool p_compact_ok, bool p_seq_same_ok) {
-		return parse_block_node_impl(p_n, p_compact_ok, p_seq_same_ok);
+		const int saved = current_block_indent;
+		current_block_indent = p_n;
+		const int node = parse_block_node_impl(p_n, p_compact_ok, p_seq_same_ok);
+		current_block_indent = saved;
+		return node;
 	}
 
 	bool content_fits(int p_column, int p_n, bool p_seq_same_ok, int p_pos) const {
@@ -1534,6 +1600,12 @@ class SyntaxParser {
 			return parse_block_mapping(column, -1, props, pos);
 		}
 
+		// A tab in front of what starts a block list or mapping (but the properties of a node may be separated by one).
+		const bool tab_matters = !(props.any() && !props_own_line);
+		if (tab_matters && tab_before(pos) && (is_seq_entry(pos) || (c == '?' && blank_or_end(pos + 1)) || (c == ':' && blank_or_end(pos + 1)))) {
+			fail_block_tab(pos);
+			return -1;
+		}
 		if (is_seq_entry(pos)) {
 			if (!can_collection) {
 				return fail(pos, "a '-' list item can't start here: a list must start on its own line (put the value in quotes if the '-' is part of the text)");
@@ -1577,6 +1649,10 @@ class SyntaxParser {
 		}
 		if (!can_collection) {
 			return fail(pos, "mapping values are not allowed here (a key can't start on the same line as another key's value; check the indentation)");
+		}
+		if (tab_matters && tab_before(token_start)) {
+			fail_block_tab(token_start);
+			return -1;
 		}
 		if (props_own_line) {
 			// The properties belong to the whole mapping.

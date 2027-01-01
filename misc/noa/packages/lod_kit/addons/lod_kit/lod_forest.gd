@@ -41,25 +41,39 @@ extends Node3D
 ## Most array layers (pages) the shared build uses; more fall back to the per-model build. Phones and the
 ## Compatibility renderer allow 256 layers.
 @export_range(1, 2048, 1) var max_shared_pages := 256
-## Draw every impostor as a few strips that are only as wide as the picture is there, instead of one full
-## quad: the same picture on a third to a half fewer pixels (the pixels around the tree are never shaded).
-## Needs an atlas baked with strips (package 1.2 or newer, option "strips" of [ImpostorBaker]); older
-## atlases are drawn with the full quad as before.
+## Draw the impostors as a few strips that are only as wide as the object is there, instead of one full
+## quad: the same picture on fewer pixels (the pixels around the object are never shaded). Needs an atlas
+## baked with strips (package 1.2 or newer, option "strips" of [ImpostorBaker]); older atlases are drawn
+## with the full quad as before.
 @export var tight_impostors := true
-## Impostors smaller than this on the screen (pixels, height of the quad) skip the parallax step, which is
-## only worth its texture reads when the shift between two pictures can be seen. 0 = always (the picture of
-## package 1.1).
+## Strips only pay for impostors that are large on the screen; a small one has few pixels to save and the
+## strip mesh has eight times the vertices. Impostors smaller than this (pixels, height of the quad) are drawn
+## with the plain quad: the chunks get a second MultiMesh and the vertex shader hands every impostor to
+## exactly one of the two. 0 = strips for every size (one MultiMesh).
+@export_range(0.0, 400.0, 1.0, "suffix:px") var tight_min_pixels := 64.0
+## The parallax step (texture reads per pixel) fades out for impostors smaller than this on the screen
+## (pixels, height of the quad): full from this size, none below half of it. Small impostors show little of
+## the shift between two views, so it costs more than it gives; the picture changes a little (see README).
+## 0 = always on (the picture of package 1.1).
 @export_range(0.0, 200.0, 1.0, "suffix:px") var parallax_min_pixels := 0.0
+## Debug: strips of the full width, to tell the effect of the strips on the picture from that of the
+## different triangles.
+@export var debug_full_width_strips := false:
+	set(value):
+		debug_full_width_strips = value
+		for material in get_impostor_materials():
+			material.set_shader_parameter("strip_full", 1.0 if value else 0.0)
 ## The near layer casts shadows (the impostors never do).
 @export var near_casts_shadows := true
 ## Colors the impostors (to see where they are drawn).
 @export var debug_tint := false:
 	set(value):
 		debug_tint = value
-		if _impostor_material != null:
-			_impostor_material.set_shader_parameter("debug_tint", Color(1.0, 0.1, 0.1, 0.6 if value else 0.0))
+		for material in get_impostor_materials():
+			material.set_shader_parameter("debug_tint", Color(1.0, 0.1, 0.1, 0.6 if value else 0.0))
 
-var _impostor_material: ShaderMaterial
+var _impostor_material: ShaderMaterial  # the strip mesh, or the only one
+var _plain_material: ShaderMaterial  # the plain quad mesh for small impostors (with tight_min_pixels)
 var _chunk_count := 0
 var _multimesh_count := 0
 var _instance_count := 0
@@ -97,9 +111,20 @@ func get_instance_count() -> int:
 	return _instance_count
 
 
-## The material of the impostors (null before [method build]), for the debug parameters of the shader.
+## The material of the impostors (null before [method build]), for the debug parameters of the shader. With
+## tight_min_pixels there are two: the strip mesh and the plain quad.
 func get_impostor_material() -> ShaderMaterial:
 	return _impostor_material
+
+
+## Every impostor material: the strip mesh's (or the only one) and, with tight_min_pixels, the plain quad's.
+func get_impostor_materials() -> Array[ShaderMaterial]:
+	var list: Array[ShaderMaterial] = []
+	if _impostor_material != null:
+		list.append(_impostor_material)
+	if _plain_material != null:
+		list.append(_plain_material)
+	return list
 
 
 ## Builds the forest. [param transforms] are world transforms of the trees (relative to this node),
@@ -124,8 +149,11 @@ func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
 	for i in atlas.variants.size():
 		_set_near_band(near_meshes[i], float(atlas.variants[i].get("height", 10.0)), near_band)
 	var tight := tight_impostors and atlas.has_strips()
-	_impostor_material = atlas.make_material(far_band, tight, parallax_min_pixels)
-	debug_tint = debug_tint  # applies the setter to the new material
+	var split := tight and tight_min_pixels > 0.0
+	_impostor_material = atlas.make_material(far_band, tight, parallax_min_pixels, tight_min_pixels if split else 0.0)
+	_plain_material = atlas.make_material(far_band, false, parallax_min_pixels, tight_min_pixels) if split else null
+	debug_tint = debug_tint  # applies the setters to the new materials
+	debug_full_width_strips = debug_full_width_strips
 
 	# Sort the trees into chunks: key -> variant -> indices.
 	var chunks := {}
@@ -140,12 +168,9 @@ func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
 		list.append(i)
 		by_variant[v] = list  # packed arrays are copied on read: store the changed one back
 
-	var quad: Mesh
-	if tight:
-		quad = ImpostorAtlas.make_strip_mesh(atlas.strip_bands)
-	else:
-		quad = QuadMesh.new()
-		(quad as QuadMesh).size = Vector2.ONE
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var strip_mesh: Mesh = ImpostorAtlas.make_strip_mesh(atlas.strip_bands) if tight else quad
 	var shared := shared_impostor_batches and can_share_impostors()
 	for key: Vector2i in chunks:
 		var center := Vector3((key.x + 0.5) * chunk_size, 0.0, (key.y + 0.5) * chunk_size)
@@ -155,11 +180,11 @@ func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
 			var indices: PackedInt32Array = by_variant[v]
 			_add_near(center, transforms, indices, v)
 			if not shared:
-				_add_far(center, transforms, indices, variants, quad)
+				_add_far(center, transforms, indices, variants, quad, strip_mesh)
 			all.append_array(indices)
 			_chunk_count += 1
 		if shared:
-			_add_far(center, transforms, all, variants, quad)
+			_add_far(center, transforms, all, variants, quad, strip_mesh)
 
 
 ## The chunk (a square of [param size] meters on the ground) a point belongs to.
@@ -202,12 +227,18 @@ func _add_near(center: Vector3, transforms: Array[Transform3D], indices: PackedI
 
 
 ## The impostors of [param indices] (one variant in the per-model build, all models of a chunk in the shared one).
-func _add_far(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array, quad: Mesh) -> void:
+func _add_far(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array, quad: Mesh, strip_mesh: Mesh) -> void:
+	_add_far_one(center, transforms, indices, variants, strip_mesh, _impostor_material)
+	if _plain_material != null:
+		_add_far_one(center, transforms, indices, variants, quad, _plain_material)
+
+
+func _add_far_one(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array, quad: Mesh, material: ShaderMaterial) -> void:
 	var st := _stats(transforms, indices, variants)
 	var margin: float = chunk_size * 0.75 + st.radius
 	var far := MultiMeshInstance3D.new()
 	far.multimesh = _multimesh(quad, center, transforms, indices, true, variants)
-	far.material_override = _impostor_material
+	far.material_override = material
 	far.position = center
 	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	far.visibility_range_begin = maxf(switch_start * st.k_min - margin, 0.0)

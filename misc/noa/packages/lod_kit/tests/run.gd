@@ -192,7 +192,6 @@ func _test_strips() -> void:
 	for y in range(18, 30):
 		for x in range(10, 40):
 			image.set_pixel(x, y, Color(1, 1, 1, 1))
-	image.set_pixel(60, 63, Color(1, 1, 1, 0.3))  # below the coverage that can be drawn: ignored
 	image.set_pixel(5, 63, Color(1, 1, 1, 0.9))
 	var record := ImpostorMath.strips_of_picture(image)
 	check(record.size() == ImpostorMath.STRIP_BANDS * 2, "one record of two bytes per band")

@@ -216,7 +216,7 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 ## The strip records of one object: for every patch of four neighbouring views and every band, the columns
 ## the silhouette covers from any direction in the patch. The silhouette is rendered the way the impostor
 ## quad sees it (camera facing the object, up = world up) from the corners, edge middles and middle of every
-## patch, at half the picture size, and the patch takes the union.
+## patch, at twice the picture size, and the patch takes the union.
 @warning_ignore("integer_division")
 static func _bake_silhouettes(viewports: Array[SubViewport], cameras: Array[Camera3D], surfaces: Array[Dictionary],
 		material_converter: Callable, center: Vector3, radius: float, grid: int, frame: int, sphere: bool) -> PackedByteArray:
@@ -230,7 +230,7 @@ static func _bake_silhouettes(viewports: Array[SubViewport], cameras: Array[Came
 	var lattice := 2 * (grid - 1) + 1  # half-cell steps
 	var records: Array[PackedByteArray] = []
 	records.resize(lattice * lattice)
-	var side := maxi(frame / 2, 32)
+	var side := maxi(frame * 2, 64)  # twice the picture size: thin parts must not fall between the pixels
 	var total := lattice * lattice
 	var batch := viewports.size()
 	var at := 0
@@ -251,7 +251,6 @@ static func _bake_silhouettes(viewports: Array[SubViewport], cameras: Array[Came
 			await RenderingServer.frame_post_draw
 		for n in count:
 			var picture := viewports[n].get_texture().get_image()
-			picture.convert(Image.FORMAT_RGBA8)
 			records[at + n] = ImpostorMath.strips_of_picture(picture)
 		at += count
 	var bands := ImpostorMath.STRIP_BANDS

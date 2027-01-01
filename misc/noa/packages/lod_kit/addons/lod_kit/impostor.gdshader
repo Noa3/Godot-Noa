@@ -40,8 +40,15 @@ uniform sampler2D strip_table : filter_nearest, repeat_disable;  // per variant 
 uniform float strip_margin = 2.0;  // margin of the strips in texels of the mip level the fragment shader reads
 uniform float strip_slack = 0.05;  // extra margin (share of the half width) for where a blended picture reaches beyond the silhouette
 uniform float frame_px = 128.0;  // pixels of one picture
-// Impostors smaller than this on the screen (pixels, quad height) skip the parallax step (0 = never).
+// Parallax fades out for impostors smaller than this on the screen (pixels, quad height): full strength from
+// this size up, none below half of it (0 = never). Saves the texture reads of the parallax steps.
 uniform float parallax_min_px = 0.0;
+// With strips: the strip mesh draws the impostors from this size on the screen (pixels, quad height) and the
+// plain quad mesh (strip_bands = 0, same value) the smaller ones; each drops the others in the vertex shader.
+// Small impostors gain little from strips and would pay for 32 instead of 4 vertices. 0 = no selection.
+uniform float strip_min_px = 0.0;
+// Debug: strips of the full width (measures the strips' effect on the picture, apart from the triangles).
+uniform float strip_full = 0.0;
 // 1: colour every rasterized pixel of the impostors white, before any discard (measures the area).
 uniform float show_area = 0.0;
 // Debug colour (a = strength): shows where the impostors are drawn.
@@ -146,64 +153,74 @@ void vertex() {
 	float focal = abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5;  // abs: some renderers flip y
 	bool perspective = abs(PROJECTION_MATRIX[2][3]) > 0.5;
 	float screen_px = perspective ? 2.0 * rw * focal / max(length(to_cam), 0.01) : 1.0e6;
-	float par = screen_px >= parallax_min_px ? variant_lod[id].w : 0.0;
+	float par = variant_lod[id].w;
+	if (parallax_min_px > 0.0) {
+		par *= smoothstep(0.5 * parallax_min_px, parallax_min_px, screen_px);
+		par = par < 0.03 ? 0.0 : par;
+	}
 	parallax = par;
 	cam_dist = lod_distance(MODEL_MATRIX[3].xyz);
 	band_scaled = lod_band_for_height(band, variant_lod[id].x * s);
 	// objects still drawn in detail: no quad at all (a near quad would rasterize and discard every pixel)
 	bool hidden = cam_dist < band_scaled.x || (band_scaled.w > 0.0 && cam_dist > band_scaled.w);
 
-	// camera direction in object space (hemisphere variants: folded onto the captured upper hemisphere)
-	vec3 d_obj = normalize(inverse(m) * to_cam);
-	vec3 view_obj = d_obj;
-	v_obj = d_obj;
-	if (!sphere) {
-		d_obj.y = max(d_obj.y, 0.0);
-		d_obj = normalize(d_obj);
-	}
-	vec2 g = clamp(oct_cell(d_obj, sphere), vec2(0.0), vec2(grid - 1.0));
-	vec2 base = min(floor(g), vec2(grid - 2.0));
-	vec2 f = g - base;
-	wts = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
-	float s0, s1, s2, s3;
-	vec2 c0 = resolve(id, base, s0);
-	vec2 c1 = resolve(id, base + vec2(1.0, 0.0), s1);
-	vec2 c2 = resolve(id, base + vec2(0.0, 1.0), s2);
-	vec2 c3 = resolve(id, base + vec2(1.0, 1.0), s3);
-	slots = vec4(s0, s1, s2, s3);
-	dv0 = oct_dir(c0, sphere);
-	dv1 = oct_dir(c1, sphere);
-	dv2 = oct_dir(c2, sphere);
-	dv3 = oct_dir(c3, sphere);
+	bool large = screen_px >= strip_min_px;
+	bool drop = hidden || (strip_min_px > 0.0 && (strip_bands > 0.5 ? !large : large));
+	if (drop) {
+		VERTEX = vec3(0.0);
+	} else {
+		// camera direction in object space (hemisphere variants: folded onto the captured upper hemisphere)
+		vec3 d_obj = normalize(inverse(m) * to_cam);
+		vec3 view_obj = d_obj;
+		v_obj = d_obj;
+		if (!sphere) {
+			d_obj.y = max(d_obj.y, 0.0);
+			d_obj = normalize(d_obj);
+		}
+		vec2 g = clamp(oct_cell(d_obj, sphere), vec2(0.0), vec2(grid - 1.0));
+		vec2 base = min(floor(g), vec2(grid - 2.0));
+		vec2 f = g - base;
+		wts = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+		float s0, s1, s2, s3;
+		vec2 c0 = resolve(id, base, s0);
+		vec2 c1 = resolve(id, base + vec2(1.0, 0.0), s1);
+		vec2 c2 = resolve(id, base + vec2(0.0, 1.0), s2);
+		vec2 c3 = resolve(id, base + vec2(1.0, 1.0), s3);
+		slots = vec4(s0, s1, s2, s3);
+		dv0 = oct_dir(c0, sphere);
+		dv1 = oct_dir(c1, sphere);
+		dv2 = oct_dir(c2, sphere);
+		dv3 = oct_dir(c3, sphere);
 
-	// spherical billboard facing the camera
-	vec3 fwd = normalize(to_cam);
-	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
-	vec3 upv = cross(fwd, right);
-	vec2 corner = vec2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
-	if (strip_bands > 0.5 && !hidden) {
-		// tight strips: the corners of this strip move in to the columns of the silhouette
-		bool upright = normalize(m[1]).y > 0.9985;  // the quad axes follow the world up: only right for instances that stand
-		bool known = abs(view_obj.y) < 0.98 && (sphere || view_obj.y > -0.03);
-		if (upright && known) {
-			int bands = int(strip_bands + 0.5);
-			int patch = int(base.x + base.y * (grid - 1.0) + 0.5);
-			vec2 t = texelFetch(strip_table, ivec2(patch * bands + int(UV2.x + 0.5), id), 0).rg;
-			// margin (in quad half widths) for the filtering of the mip level the fragment shader will pick
-			float mip = perspective ? clamp(log2(max(frame_px / max(screen_px, 1.0), 1.0)) + 0.5, 0.0, 3.5) : 3.5;
-			float pad = (strip_margin * exp2(mip) + 2.0) * 2.0 / frame_px + strip_slack;
-			if (t.g < t.r) {
-				corner.x = 0.0;  // nothing in this band
-			} else {
-				float lo = max(t.r * 2.0 - 1.0 - pad, -1.0);
-				float hi = min(t.g * 2.0 - 1.0 + pad, 1.0);
-				corner.x = UV.x < 0.5 ? lo : hi;
+		// spherical billboard facing the camera
+		vec3 fwd = normalize(to_cam);
+		vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
+		vec3 upv = cross(fwd, right);
+		vec2 corner = vec2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
+		if (strip_bands > 0.5) {
+			// tight strips: the corners of this strip move in to the columns of the silhouette
+			bool upright = normalize(m[1]).y > 0.9985;  // the quad axes follow the world up: only right for instances that stand
+			bool known = abs(view_obj.y) < 0.98 && (sphere || view_obj.y > -0.03);
+			if (upright && known && strip_full < 0.5) {
+				int bands = int(strip_bands + 0.5);
+				int patch = int(base.x + base.y * (grid - 1.0) + 0.5);
+				vec2 t = texelFetch(strip_table, ivec2(patch * bands + int(UV2.x + 0.5), id), 0).rg;
+				// margin (in quad half widths) for the filtering of the mip level the fragment shader will pick
+				float mip = perspective ? clamp(log2(max(frame_px / max(screen_px, 1.0), 1.0)) + 0.5, 0.0, 3.5) : 3.5;
+				float pad = (strip_margin * exp2(mip) + 2.0) * 2.0 / frame_px + strip_slack;
+				if (t.g < t.r) {
+					corner.x = 0.0;  // nothing in this band
+				} else {
+					float lo = max(t.r * 2.0 - 1.0 - pad, -1.0);
+					float hi = min(t.g * 2.0 - 1.0 + pad, 1.0);
+					corner.x = UV.x < 0.5 ? lo : hi;
+				}
 			}
 		}
+		vec3 world = center + (right * corner.x + upv * corner.y) * rw;
+		VERTEX = world;
+		q_obj = inverse(m) * (world - center);
 	}
-	vec3 world = center + (right * corner.x + upv * corner.y) * rw;
-	VERTEX = hidden ? vec3(0.0) : world;
-	q_obj = inverse(m) * (world - center);
 }
 
 // Mip level the hardware would pick for a page coordinate. textureQueryLod does not exist in the

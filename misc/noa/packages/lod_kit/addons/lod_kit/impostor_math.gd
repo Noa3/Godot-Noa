@@ -114,8 +114,6 @@ static func views_from_positions(positions: PackedVector3Array, grid: int, spher
 ## there. The atlas stores, for every patch of four neighbouring views (the views one quad blends) and every
 ## band, the columns the silhouette of the object covers from any direction inside the patch.
 const STRIP_BANDS := 8
-## A pixel counts as part of the silhouette from this coverage on (the shader draws from 0.5).
-const STRIP_ALPHA := 0.4
 ## The widest strip table: the smallest texture width every renderer has.
 const STRIP_MAX_WIDTH := 2048
 
@@ -134,38 +132,28 @@ static func cell_dir(cell: Vector2, grid: int, sphere := false) -> Vector3:
 
 
 ## The silhouette record of one picture ([param image], alpha = coverage): per band two bytes (column min,
-## column max) in 1/255 of the picture width, rounded outwards. An empty band is (255, 0).
+## column max) in 1/255 of the picture width, rounded outwards. Every pixel with an alpha above zero counts
+## (nothing thin may be missed), and the band reaches a few rows over its edges. An empty band is (255, 0).
 @warning_ignore("integer_division")
 static func strips_of_picture(image: Image, bands := STRIP_BANDS) -> PackedByteArray:
 	var out := PackedByteArray()
 	out.resize(bands * 2)
 	var w := image.get_width()
 	var h := image.get_height()
-	var data := image
-	if image.get_format() != Image.FORMAT_RGBA8:
-		data = image.duplicate() as Image
-		data.convert(Image.FORMAT_RGBA8)
-	var bytes := data.get_data()
-	var cut := int(STRIP_ALPHA * 255.0)
 	var grow := maxi(2, h / 32)
+	if image.get_format() != Image.FORMAT_RGBA8:
+		image = image.duplicate() as Image
+		image.convert(Image.FORMAT_RGBA8)
 	for m in bands:
-		var x_min := w
-		var x_max := -1
-		# rows a little beyond the band count too: a blended picture can reach over the edge of a band
-		for y in range(maxi(m * h / bands - grow, 0), mini((m + 1) * h / bands + grow, h)):
-			var row := y * w * 4 + 3
-			for x in w:
-				if bytes[row + x * 4] > cut:
-					if x < x_min:
-						x_min = x
-					if x > x_max:
-						x_max = x
-		if x_max < 0:
+		var y0 := maxi(m * h / bands - grow, 0)
+		var y1 := mini((m + 1) * h / bands + grow, h)
+		var used := image.get_region(Rect2i(0, y0, w, y1 - y0)).get_used_rect()
+		if used.size.x <= 0:
 			out[m * 2] = 255
 			out[m * 2 + 1] = 0
 		else:
-			out[m * 2] = clampi(floori(float(x_min) / w * 255.0), 0, 255)
-			out[m * 2 + 1] = clampi(ceili(float(x_max + 1) / w * 255.0), 0, 255)
+			out[m * 2] = clampi(floori(float(used.position.x) / w * 255.0), 0, 255)
+			out[m * 2 + 1] = clampi(ceili(float(used.end.x) / w * 255.0), 0, 255)
 	return out
 
 

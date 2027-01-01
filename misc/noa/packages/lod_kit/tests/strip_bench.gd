@@ -1,14 +1,27 @@
 extends SceneTree
 ## Cost of tight impostor strips on a real GPU: a forest of impostors seen from a hill, drawn with the full
-## quad, with strips, and with strips plus the parallax cut-off for small impostors. Prints, per mode, the
-## rasterized pixels (show_area pass), the GPU and CPU time of the viewport and the picture difference to the
-## full quad (strips must be 0).
+## quad, with strips of the full width (only to tell the triangles from the cut), with strips at every size,
+## with strips only for impostors of 64 px and more, and each with the parallax fade for small impostors.
+## Prints, per mode, the rasterized pixels (show_area pass), the GPU and CPU time of the viewport and the
+## number of pixels that differ from the full quad and from the strips of the full width (strips: only the
+## latter is a real cut; the parallax fade changes pictures on purpose).
 ##   godot --rendering-method forward_plus --path misc/noa/packages/lod_kit -s tests/strip_bench.gd -- --trees=20000 --size=1920x1080
 ## tests/run_strip_bench.sh runs it in Forward+, Mobile and Compatibility.
 
 const Models := preload("res://tests/strip_models.gd")
 const AREA := 1600.0
 const BACKGROUND := Color(0.45, 0.55, 0.75)
+
+
+func _count_diff(a: Image, b: Image) -> int:
+	var n := 0
+	for y in a.get_height():
+		for x in a.get_width():
+			var ca := a.get_pixel(x, y)
+			var cb := b.get_pixel(x, y)
+			if absf(ca.r - cb.r) + absf(ca.g - cb.g) + absf(ca.b - cb.b) > 0.02:
+				n += 1
+	return n
 
 
 func _initialize() -> void:
@@ -51,7 +64,18 @@ func _initialize() -> void:
 	var camera_at := Vector3(AREA * 0.5, 40.0, -80.0)
 	var look_at := Vector3(AREA * 0.5, 10.0, AREA * 0.6)
 	var reference: Image
-	for mode in ["full quad", "strips", "strips + parallax 40 px"]:
+	var flat_reference: Image
+	# [name, tight, strips only from this size (px), parallax fade (px), full-width strips]
+	var modes := [
+		["full quad", false, 0.0, 0.0, false],
+		["full quad + parallax 40", false, 0.0, 40.0, false],
+		["strips full width", true, 0.0, 0.0, true],
+		["strips", true, 0.0, 0.0, false],
+		["strips >= 64 px", true, 64.0, 0.0, false],
+		["strips >= 64 px + par 40", true, 64.0, 40.0, false],
+	]
+	for mode_config: Array in modes:
+		var mode: String = mode_config[0]
 		var viewport := SubViewport.new()
 		viewport.size = size
 		viewport.world_3d = World3D.new()
@@ -77,8 +101,10 @@ func _initialize() -> void:
 		forest.far_start = 0.0
 		forest.far_end = 0.0
 		forest.near_casts_shadows = false
-		forest.tight_impostors = mode != "full quad"
-		forest.parallax_min_pixels = 40.0 if mode.ends_with("px") else 0.0
+		forest.tight_impostors = mode_config[1]
+		forest.tight_min_pixels = mode_config[2]
+		forest.parallax_min_pixels = mode_config[3]
+		forest.debug_full_width_strips = mode_config[4]
 		viewport.add_child(forest)
 		root.add_child(viewport)
 		forest.build(transforms, variants)
@@ -95,18 +121,15 @@ func _initialize() -> void:
 			gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
 			cpu += RenderingServer.viewport_get_measured_render_time_cpu(rid)
 		var image := viewport.get_texture().get_image()
-		var diff := 0
 		if reference == null:
 			reference = image
-		else:
-			for y in image.get_height():
-				for x in image.get_width():
-					var a := image.get_pixel(x, y)
-					var b := reference.get_pixel(x, y)
-					if absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) > 0.02:
-						diff += 1
+		if flat_reference == null and mode_config[4]:
+			flat_reference = image
+		var diff := _count_diff(image, reference)
+		var diff_flat := _count_diff(image, flat_reference) if flat_reference != null else -1
 		# the rasterized area: the same view once more with show_area
-		forest.get_impostor_material().set_shader_parameter("show_area", 1.0)
+		for material in forest.get_impostor_materials():
+			material.set_shader_parameter("show_area", 1.0)
 		env.background_color = Color(0, 0, 0)
 		for i in 4:
 			await RenderingServer.frame_post_draw
@@ -116,8 +139,8 @@ func _initialize() -> void:
 			for x in area_image.get_width():
 				if area_image.get_pixel(x, y).r > 0.5:
 					area += 1
-		print("RESULT %s | %-24s | trees %6d | %dx%d | rasterized %8d px | GPU %6.2f ms | CPU %6.2f ms | pixels different from the full quad: %d" % [
-				RenderingServer.get_current_rendering_method(), mode, trees, size.x, size.y, area, gpu / frames, cpu / frames, diff])
+		print("RESULT %s | %-26s | trees %6d | %dx%d | rasterized %8d px | GPU %6.2f ms | CPU %6.2f ms | differ from the full quad: %d px, from full-width strips: %d px" % [
+				RenderingServer.get_current_rendering_method(), mode, trees, size.x, size.y, area, gpu / frames, cpu / frames, diff, diff_flat])
 		viewport.queue_free()
 		await process_frame
 	quit(0)

@@ -154,8 +154,11 @@ func normals_look_dark() -> bool:
 ## A ready ShaderMaterial for the impostor quads. [param band] is the distance band of the impostors for
 ## a 25 m object: fade in over x..y, fade out over z..w. [param tight] draws them as strips (use the mesh of
 ## [method make_strip_mesh]; needs [method has_strips], otherwise it is ignored and a plain quad is meant).
-## [param parallax_min_pixels]: impostors smaller than this on the screen skip the parallax step (0 = never).
-func make_material(band := Vector4(130.0, 150.0, 5600.0, 6000.0), tight := false, parallax_min_pixels := 0.0) -> ShaderMaterial:
+## [param parallax_min_pixels]: the parallax step fades out for impostors smaller than this on the screen
+## (full from this size, none below half of it; 0 = never). [param strip_min_pixels]: with [param tight], the
+## strip mesh draws the impostors from this size on the screen; make a second material with [param tight] false
+## and the same value for the plain quad mesh, which then draws the smaller ones (0 = strips for all sizes).
+func make_material(band := Vector4(130.0, 150.0, 5600.0, 6000.0), tight := false, parallax_min_pixels := 0.0, strip_min_pixels := 0.0) -> ShaderMaterial:
 	assert(variants.size() <= MAX_VARIANTS, "an impostor atlas holds at most %d variants" % MAX_VARIANTS)
 	var info := PackedVector4Array()
 	var lod_info := PackedVector4Array()
@@ -185,6 +188,7 @@ func make_material(band := Vector4(130.0, 150.0, 5600.0, 6000.0), tight := false
 	material.set_shader_parameter("band", band)
 	material.set_shader_parameter("frame_px", float(frame))
 	material.set_shader_parameter("parallax_min_px", parallax_min_pixels)
+	material.set_shader_parameter("strip_min_px", strip_min_pixels if has_strips() else 0.0)
 	if tight and has_strips():
 		material.set_shader_parameter("strip_table", ImageTexture.create_from_image(make_strip_table()))
 		material.set_shader_parameter("strip_bands", float(strip_bands))

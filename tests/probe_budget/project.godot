@@ -1,0 +1,14 @@
+; Godot-Noa test project for the realtime reflection probe budget, see docs/godot-noa/PROBE_BUDGET.md
+config_version=5
+
+[application]
+
+config/name="probe_budget"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]

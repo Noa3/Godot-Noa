@@ -3640,6 +3640,19 @@
 		<member name="rendering/reflections/reflection_atlas/reflection_size.mobile" type="int" setter="" getter="" default="128">
 			Lower-end override for [member rendering/reflections/reflection_atlas/reflection_size] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/reflections/reflection_probe/pause_in_path_tracing" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [ReflectionProbe]s with [constant ReflectionProbe.UPDATE_ALWAYS] are not updated while ray tracing or path tracing draws the view, because those modes do not read the rasterized probes. A probe that has no picture yet is still rendered once.
+			Off by default, so that existing projects behave as before. New projects turn it on.
+		</member>
+		<member name="rendering/reflections/reflection_probe/realtime_budget_ms" type="float" setter="" getter="" default="0.0">
+			The time in milliseconds that the engine may spend per frame on setting up realtime [ReflectionProbe]s ([constant ReflectionProbe.UPDATE_ALWAYS]). When the time is used up, the remaining probes wait for the next frame. Probes near the camera and probes that waited long come first, and at least one probe is updated per frame. [code]0[/code] turns the budget off: all realtime probes are updated in every frame, as in Godot.
+			The time is the CPU time on the render thread for the six faces and the filter of a probe. It follows the number of draw calls seen from the probe but is not GPU time. See also [member rendering/reflections/reflection_probe/realtime_max_per_frame].
+			Off by default, so that existing projects look the same as before. New projects use 2 ms.
+		</member>
+		<member name="rendering/reflections/reflection_probe/realtime_max_per_frame" type="int" setter="" getter="" default="0">
+			The most realtime [ReflectionProbe]s ([constant ReflectionProbe.UPDATE_ALWAYS]) that are updated in one frame. Works together with [member rendering/reflections/reflection_probe/realtime_budget_ms]: the lower limit wins, and at least one probe is updated per frame. [code]0[/code] means no limit.
+			Off by default, so that existing projects look the same as before. New projects use 2.
+		</member>
 		<member name="rendering/reflections/sky_reflections/fast_filter_high_quality" type="bool" setter="" getter="" default="false">
 			Use a higher quality variant of the fast filtering algorithm. Significantly slower than using default quality, but results in smoother reflections. Should only be used when the scene is especially detailed.
 		</member>

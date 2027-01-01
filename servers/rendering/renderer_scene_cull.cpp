@@ -3858,6 +3858,10 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 
 	// RT: build wider AABB cull volume for TLAS and light gathering.
 	cull.rt_enabled = p_reflection_probe.is_null() && scene_render->pathtracing_is_used(p_environment, p_viewport);
+	if (p_reflection_probe.is_null()) {
+		probe_budget_camera_position = camera_position;
+		probe_budget_pathtraced = cull.rt_enabled;
+	}
 	// Another pass asked for the scene acceleration structure (see rt_scene_request.h): gather the same instances,
 	// but leave the shadow atlas bookkeeping of the raster path alone.
 	cull.rt_gather = cull.rt_enabled || (p_reflection_probe.is_null() && scene_render->rt_scene_requested(p_viewport));
@@ -4480,6 +4484,66 @@ bool RendererSceneCull::_render_reflection_probe_step(Instance *p_instance, int 
 	return false;
 }
 
+// Godot-Noa: renders the realtime reflection probes that wait in the list, the most important first, until the time budget
+// is used up or the maximum count is reached (each 0 = no limit of that kind). The time is the one the engine needs to set up
+// the six faces and the filter of a probe (milliseconds on the render thread): it follows the number of draw calls seen from
+// the probe, which is also what costs on the graphics card, but it is not GPU time. At least one probe is done per frame,
+// so every probe gets its turn. What is not done stays in the list and is older
+// (and so ranks higher) in the next frame. A probe ranks by its distance to the camera relative to its own size (a probe
+// around the camera first) and by the frames it has waited. With path tracing the probes are not used and are skipped.
+void RendererSceneCull::_render_realtime_probes_budgeted(float p_budget_ms, int p_max_count, bool p_skip_all, Vector<SelfList<InstanceReflectionProbeData> *> &r_done_list) {
+	struct Ranked {
+		SelfList<InstanceReflectionProbeData> *entry;
+		float score;
+		bool operator<(const Ranked &p_other) const { return score < p_other.score; }
+	};
+	LocalVector<Ranked> ranked;
+
+	for (SelfList<InstanceReflectionProbeData> *it = reflection_probe_render_list.first(); it; it = it->next()) {
+		Instance *owner = it->self()->owner;
+		if (RSG::light_storage->reflection_probe_get_update_mode(owner->base) != RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
+			continue;
+		}
+		if (p_skip_all && RSG::light_storage->reflection_probe_instance_has_reflection(it->self()->instance)) {
+			r_done_list.push_back(it); // Nothing to see: the probe is marked as done and comes back when a frame shows it again.
+			continue;
+		}
+		const Vector3 size = RSG::light_storage->reflection_probe_get_size(owner->base);
+		const float half_extent = MAX(0.1f, MAX(size.x, MAX(size.y, size.z)) * 0.5f);
+		const float distance = owner->transform.origin.distance_to(probe_budget_camera_position);
+		const float waited = float(probe_budget_frame - it->self()->last_render_frame);
+		Ranked r;
+		r.entry = it;
+		r.score = (distance / half_extent) / (1.0f + 0.5f * waited);
+		ranked.push_back(r);
+	}
+
+	if (ranked.is_empty()) {
+		return;
+	}
+	ranked.sort();
+
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	const uint64_t budget_us = p_budget_ms > 0.0f ? uint64_t(p_budget_ms * 1000.0f) : UINT64_MAX;
+	for (uint32_t i = 0; i < ranked.size(); i++) {
+		if (i > 0 && p_max_count > 0 && int(i) >= p_max_count) {
+			break;
+		}
+		if (i > 0 && OS::get_singleton()->get_ticks_usec() - start >= budget_us) {
+			break;
+		}
+		InstanceReflectionProbeData *data = ranked[i].entry->self();
+		int step = 0;
+		bool done = false;
+		while (!done) {
+			done = _render_reflection_probe_step(data->owner, step);
+			step++;
+		}
+		data->last_render_frame = probe_budget_frame;
+		r_done_list.push_back(ranked[i].entry);
+	}
+}
+
 void RendererSceneCull::render_probes() {
 	/* REFLECTION PROBES */
 
@@ -4487,6 +4551,13 @@ void RendererSceneCull::render_probes() {
 	Vector<SelfList<InstanceReflectionProbeData> *> done_list;
 
 	bool busy = false;
+
+	// Godot-Noa: realtime probes under a time budget (0 = off: every realtime probe is redone in every frame, like Godot).
+	const float budget_ms = GLOBAL_GET_CACHED(float, "rendering/reflections/reflection_probe/realtime_budget_ms");
+	const int max_per_frame = GLOBAL_GET_CACHED(int, "rendering/reflections/reflection_probe/realtime_max_per_frame");
+	const bool budget_enabled = budget_ms > 0.0f || max_per_frame > 0;
+	const bool pause_in_pathtracing = GLOBAL_GET_CACHED(bool, "rendering/reflections/reflection_probe/pause_in_path_tracing");
+	probe_budget_frame++;
 
 	if (ref_probe) {
 		RENDER_TIMESTAMP("Render ReflectionProbes");
@@ -4511,6 +4582,9 @@ void RendererSceneCull::render_probes() {
 					busy = true; // Do not render another one of this kind.
 				} break;
 				case RSE::REFLECTION_PROBE_UPDATE_ALWAYS: {
+					if (budget_enabled || (pause_in_pathtracing && probe_budget_pathtraced)) {
+						break; // Handled below, ranked and within the budget.
+					}
 					int step = 0;
 					bool done = false;
 					while (!done) {
@@ -4523,6 +4597,10 @@ void RendererSceneCull::render_probes() {
 			}
 
 			ref_probe = next;
+		}
+
+		if (budget_enabled || (pause_in_pathtracing && probe_budget_pathtraced)) {
+			_render_realtime_probes_budgeted(budget_ms, max_per_frame, pause_in_pathtracing && probe_budget_pathtraced, done_list);
 		}
 
 		// Now remove from our list

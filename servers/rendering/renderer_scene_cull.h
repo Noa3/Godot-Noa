@@ -684,6 +684,8 @@ public:
 		SelfList<InstanceReflectionProbeData> update_list;
 
 		int render_step;
+		// Godot-Noa: the frame in which the probe was last rendered, for the realtime update budget.
+		uint64_t last_render_frame = 0;
 
 		InstanceReflectionProbeData() :
 				update_list(this) {
@@ -703,6 +705,11 @@ public:
 	};
 
 	SelfList<InstanceReflectionProbeData>::List reflection_probe_render_list;
+	// Godot-Noa: realtime probe update budget. The camera of the last normal render (probes are ranked by their distance to it)
+	// and whether that render was path traced (realtime probes are not used there).
+	Vector3 probe_budget_camera_position;
+	bool probe_budget_pathtraced = false;
+	uint64_t probe_budget_frame = 0;
 
 	struct InstanceParticlesCollisionData : public InstanceBaseData {
 		RID instance;
@@ -1328,6 +1335,7 @@ public:
 	void update_dirty_instances() const;
 
 	void render_particle_colliders();
+	void _render_realtime_probes_budgeted(float p_budget_ms, int p_max_count, bool p_skip_all, Vector<SelfList<InstanceReflectionProbeData> *> &r_done_list);
 	virtual void render_probes();
 
 	TypedArray<Image> bake_render_uv2(RID p_base, const TypedArray<RID> &p_material_overrides, const Size2i &p_image_size);

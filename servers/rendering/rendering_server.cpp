@@ -3921,6 +3921,14 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/reflection_atlas/reflection_size.mobile", PROPERTY_HINT_RANGE, "4,2048,1"), 128);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/reflection_atlas/reflection_count", PROPERTY_HINT_RANGE, "1,256,1"), 64);
 	GLOBAL_DEF_RST("rendering/reflections/specular_occlusion/enabled", true);
+	// Godot-Noa: realtime reflection probes (update mode Always) are redone in every frame by default. With a budget the engine
+	// renders the most important ones (near the camera, long waiting) until this many milliseconds of setup time are used up;
+	// at least one probe per frame. 0 = off (all probes every frame, like Godot).
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/reflections/reflection_probe/realtime_budget_ms", PROPERTY_HINT_RANGE, "0,50,0.1,or_greater,suffix:ms"), 0.0);
+	// Godot-Noa: the most realtime probes redone in one frame (0 = no limit). Works together with the time budget: the lower one wins.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/reflection_probe/realtime_max_per_frame", PROPERTY_HINT_RANGE, "0,64,1,or_greater"), 0);
+	// Godot-Noa: with path tracing the rasterized probes are not used, so realtime probes are not updated while it is on.
+	GLOBAL_DEF("rendering/reflections/reflection_probe/pause_in_path_tracing", false);
 
 	GLOBAL_DEF("rendering/global_illumination/gi/use_half_resolution", false);
 

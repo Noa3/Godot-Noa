@@ -96,6 +96,7 @@ func _ready() -> void:
 		var data := ResourceLoader.load(file) as ReflectionProbeData
 		if data == null:
 			print("PROBEBAKED error could not load ", file)
+			probe.free() # Not in the tree yet, so nothing else frees it (it would be reported as a leak).
 			get_tree().quit()
 			return
 		print("PROBEBAKED loaded file=%s load_ms=%.1f atlas_sizes=%s compression=%d data_bytes=%d light_reference=%.4f" % [file, (Time.get_ticks_usec() - t_setup) / 1000.0, str(data.get_atlas_sizes()), data.compression, data.get_data_size(), data.get_light_reference()])

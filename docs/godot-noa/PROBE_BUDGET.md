@@ -48,7 +48,7 @@ With hybrid ray tracing (probes as the fallback for rough surfaces and missed ra
 | Mobile | same | same |
 | Compatibility | same | same |
 
-`--max=2` gives 2, 4, 6, 7 in the same order. Mean frame time of the same scene (software Vulkan / GL in the cloud, so only the ratio means something): all probes 218 ms, two per frame 74 ms, one per frame 45 ms (Forward+); 208 / 68 / 39 ms (Mobile); 311 / 96 / 53 ms (Compatibility). The time limit alone (`--budget=3`) let all seven through in one frame, because the setup time of a probe in software rendering is a fraction of a millisecond; on a GPU the recording cost is higher, but this is not measured yet.
+`--max=2` gives 2, 4, 6, 7 in the same order. Mean frame time of the same scene (software Vulkan / GL in the cloud, so only the ratio means something): all probes 218 ms, two per frame 74 ms, one per frame 45 ms (Forward+); 208 / 68 / 39 ms (Mobile); 311 / 96 / 53 ms (Compatibility). The time limit alone (`--budget=3`) let all seven through in one frame, because the setup time of a probe in software rendering is a fraction of a millisecond; on a GPU the recording cost is higher, but this is not measured yet. The test therefore checks a time limit alone (`--max=0`) only for the end result (all probes follow, the nearest one among the first); with `--max=N` it also checks that no more than N+1 follow in the first frame. On a fast GPU `--budget=0.1` lets two or three probes through per frame.
 
 Not run: path tracing (the cloud has no ray tracing pipeline that works, see the working notes), a real GPU.
 

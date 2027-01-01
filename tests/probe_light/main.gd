@@ -6,11 +6,15 @@ extends Node3D
 # pixel of each sphere that reflects the ceiling.
 # Prints "PROBELIGHT ambient=<x> A=<r> B=<r> ratio=<B/A>" and "PROBELIGHT done".
 # User arguments (after "--"): --ambient=<energy> (default 0.08), --rough=<r> (default 0.3), --ao=<value> (default 0.1),
-# --always (update mode Always), --out (saves /tmp/probe_light.png).
+# --always (update mode Always), --out (saves /tmp/probe_light.png), --sdfgi (SDFGI lights the scene), --voxelgi (a baked VoxelGI lights
+# the scene), --toggle (runs three phases: GI off, GI on, GI off again, and prints one line for each; needs --sdfgi or --voxelgi).
+# With a realtime GI on, the match is skipped, so B/A is what it is without the match setting.
 # The setting is a line in project.godot under [rendering] (it needs a restart), see the doc.
 
 var cam: Camera3D
 var sphere_pos: Array[Vector3] = []
+var env: Environment
+var voxel_gi: VoxelGI
 
 func _px(img: Image, i: int) -> Color:
 	var p := cam.unproject_position(sphere_pos[i] + Vector3(0, 0.7 * 0.6, 0))
@@ -28,12 +32,15 @@ func _ready() -> void:
 			rough = float(a.substr(8))
 		elif a.begins_with("--ao="):
 			ao = float(a.substr(5))
-	var env := Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.2, 0.2, 0.2)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(1, 1, 1)
 	env.ambient_light_energy = ambient
+	env.sdfgi_cascades = 6
+	env.sdfgi_min_cell_size = 0.2 # the camera is 100 m away, the outer cascades must reach the room
+	env.sdfgi_max_distance = 1000.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -90,14 +97,37 @@ func _ready() -> void:
 	cam.far = 500.0
 	cam.position = Vector3(0, 0, 100)
 	add_child(cam)
+	if "--voxelgi" in args:
+		voxel_gi = VoxelGI.new()
+		voxel_gi.size = Vector3(6, 4, 6)
+		voxel_gi.position = Vector3(0, 0, 0)
+		add_child(voxel_gi)
+		for i in 5:
+			await get_tree().process_frame
+		voxel_gi.bake()
+		print("PROBELIGHT voxelgi baked=%s" % str(voxel_gi.data != null))
+		voxel_gi.visible = not ("--toggle" in args)
+	env.sdfgi_enabled = "--sdfgi" in args and not ("--toggle" in args)
+	await _measure(args, ambient, rough, "gi_off" if "--toggle" in args else "run")
+	if "--toggle" in args:
+		env.sdfgi_enabled = "--sdfgi" in args
+		if voxel_gi:
+			voxel_gi.visible = true
+		await _measure(args, ambient, rough, "gi_on")
+		env.sdfgi_enabled = false
+		if voxel_gi:
+			voxel_gi.visible = false
+		await _measure(args, ambient, rough, "gi_off_again")
+	print("PROBELIGHT done")
+	get_tree().quit()
+
+func _measure(args: PackedStringArray, ambient: float, rough: float, phase: String) -> void:
 	for i in 30:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	if "--out" in args:
-		img.save_png("/tmp/probe_light.png")
+		img.save_png("/tmp/probe_light_%s.png" % phase)
 	var a := _px(img, 0).srgb_to_linear() # the picture is sRGB encoded, compare linear values
 	var b := _px(img, 1).srgb_to_linear()
-	print("PROBELIGHT ambient=%.3f rough=%.2f A=(%.3f %.3f %.3f) B=(%.3f %.3f %.3f) ratio=%.3f" % [ambient, rough, a.r, a.g, a.b, b.r, b.g, b.b, b.r / maxf(a.r, 0.0001)])
-	print("PROBELIGHT done")
-	get_tree().quit()
+	print("PROBELIGHT phase=%s ambient=%.3f rough=%.2f A=(%.3f %.3f %.3f) B=(%.3f %.3f %.3f) ratio=%.3f" % [phase, ambient, rough, a.r, a.g, a.b, b.r, b.g, b.b, b.r / maxf(a.r, 0.0001)])

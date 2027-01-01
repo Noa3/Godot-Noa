@@ -3642,7 +3642,7 @@
 		</member>
 		<member name="rendering/reflections/reflection_probe/match_local_light" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], a [ReflectionProbe] remembers how much ambient light (sky, lightmaps, occlusion) reached the surfaces around it when it was captured, and dims its reflection on surfaces that receive much less light than that, such as a dark corner of a lit room. Mirror-like surfaces keep more of the reflection than rough ones. Without it a probe shows the same brightness everywhere in its box.
-			Only in the Forward+ renderer. The measurement sees what the capture sees: light from SDFGI or [VoxelGI] is not part of a probe capture, so for levels lit that way leave this off. Probes that were captured before the setting existed in the scene (for example with [constant ReflectionProbe.UPDATE_ONCE] and no update since loading) are measured when they update.
+			Only in the Forward+ renderer. The measurement sees what the capture sees: light from SDFGI or [VoxelGI] is not part of a probe capture, so the match is skipped automatically on surfaces that SDFGI, BBLight or [VoxelGI] light (the old behaviour applies there), and it can be switched on or off at runtime without artifacts. Probes that were captured before the setting existed in the scene (for example with [constant ReflectionProbe.UPDATE_ONCE] and no update since loading) are measured when they update.
 			Off by default, so that existing projects look the same as before. New projects turn it on.
 			[b]Note:[/b] Changing this setting requires a restart.
 		</member>

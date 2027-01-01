@@ -38,10 +38,19 @@ Existing projects render as before: the define is not compiled in, nothing is me
 
 The expected value for B is the light ratio, 0.1. Roughness: at 0.05 B keeps 0.058, at 0.8 it keeps 0.078 (old: 1.00 and 0.73). `UPDATE_ALWAYS` gives the same 0.105. Mobile and Compatibility are unchanged with the setting on (identical pictures).
 
+Realtime GI (`--sdfgi`, `--voxelgi`, `--toggle` run GI off, on, off again; linear red, B/A):
+
+| Case | B/A |
+|---|---|
+| no GI, match on | 0.105 |
+| SDFGI on, match on | 1.000 (skipped, same as match off) |
+| baked VoxelGI on, match on | 0.691 (skipped, same as match off) |
+| toggled off → on → off | 0.105 → 1.000 → 0.105 (SDFGI), 0.105 → 0.691 → 0.105 (VoxelGI), no errors |
+
 ## Limits
 
 * **Forward+ only.** Mobile renders probes into a 10 bit buffer with a 2 bit alpha channel; the measurement cannot travel there. Compatibility has no compute pass. Both keep the old behaviour.
-* **The capture sees what a probe capture sees.** Light from SDFGI and VoxelGI is not part of a probe capture, and the capture of an *interior* probe has no sky ambient light. The reference is therefore the sky or lightmap ambient light of the surroundings; the local light at the surface should come from the same kind of source. For a level that is lit by SDFGI only, leave the setting off (the ratio would compare SDFGI light with sky light). Lightmapped levels and ambient occlusion are what it is built for.
+* **The capture sees what a probe capture sees.** Light from SDFGI and VoxelGI is not part of a probe capture, and the capture of an *interior* probe has no sky ambient light. The reference is therefore the sky or lightmap ambient light of the surroundings; the local light at the surface should come from the same kind of source. Because of that, the renderer **skips the match automatically on every pixel that SDFGI, BBLight (which builds on SDFGI) or VoxelGI lights** (the shader sets a flag where it reads that light), and the surface keeps the old behaviour there. The switch is per pixel and per frame, so turning a GI on or off at runtime needs no restart and leaves no stale state (the probe's reference is measured without GI in any case). Lightmapped levels and ambient occlusion are what the match is built for.
 * A probe with no measurement (nothing but sky in view, or the probe is not captured yet) has reference 0 and behaves as before.
 * Transparent and unshaded surfaces do not count. Transparent ones with alpha below 1 blend into the alpha channel and can disturb the average slightly; they are rare in a probe capture.
 * Baked probes (item 2b) must store the reference in the file; not done yet.

@@ -1841,6 +1841,7 @@ void fragment_shader(in SceneData scene_data) {
 	vec2 probe_light_reference = vec2(0.0); // Godot-Noa: reference ambient light of the probes that reflect here (sum, weight).
 	float probe_ambient_luminance = 0.0; // Godot-Noa: ambient light of the surface before a probe replaces it.
 	float probe_meter_luminance = 0.0; // Godot-Noa: ambient light with occlusion, written to the alpha of a probe capture.
+	bool probe_gi_realtime = false; // Godot-Noa: SDFGI, BBLight or VoxelGI lights this pixel. A probe capture holds no such light, so the match is skipped.
 #endif
 #ifndef MODE_UNSHADED
 	// Used in regular draw pass and when drawing SDFs for SDFGI and materials for VoxelGI.
@@ -2227,6 +2228,9 @@ void fragment_shader(in SceneData scene_data) {
 			if (use_specular) {
 				indirect_specular_light = specular;
 			}
+#ifdef PROBE_LIGHT_MATCH
+			probe_gi_realtime = true;
+#endif
 		}
 	}
 
@@ -2283,6 +2287,9 @@ void fragment_shader(in SceneData scene_data) {
 
 		indirect_specular_light = spec_accum.rgb;
 		ambient_light = amb_accum.rgb;
+#ifdef PROBE_LIGHT_MATCH
+		probe_gi_realtime = true;
+#endif
 	}
 
 	if (!sc_use_forward_gi() && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_GI_BUFFERS)) { //use GI buffers
@@ -2327,6 +2334,10 @@ void fragment_shader(in SceneData scene_data) {
 #endif // USE_MULTIVIEW
 
 		ambient_light = mix(ambient_light, buffer_ambient.rgb, buffer_ambient.a);
+#ifdef PROBE_LIGHT_MATCH
+		// Godot-Noa: the GI buffers come from SDFGI or VoxelGI (or BBLight), so a covered pixel is lit by realtime GI.
+		probe_gi_realtime = probe_gi_realtime || buffer_ambient.a > 0.0;
+#endif
 #ifdef TRANSLUCENT_AMBIENT_USED
 		// Godot-Noa: the GI pass also looked the light up for the flipped normal (gi.glsl). Where the GI covers the pixel, that stands in for the back, so that the sky does not shine into rooms.
 #ifdef USE_MULTIVIEW
@@ -2527,7 +2538,7 @@ void fragment_shader(in SceneData scene_data) {
 		// Low enough for occlusion, high enough for reaction to lights and shadows.
 		specular_occlusion = max(min(reflective_f * specular_occlusion * 10.0, 1.0), specular_occlusion);
 #ifdef PROBE_LIGHT_MATCH
-		if (probe_light_reference.y > 0.0) {
+		if (probe_light_reference.y > 0.0 && !probe_gi_realtime) {
 			// Godot-Noa: the light here against the light around the probe when it was captured. The probe shows the room as it is lit
 			// around its center, so a surface that gets only a fraction of that light (a dark corner) should not shine with all of it.
 			// The ratio acts like ambient occlusion in the roughness aware specular occlusion of Lagarde and Rousiers

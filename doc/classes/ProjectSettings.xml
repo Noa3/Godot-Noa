@@ -4001,6 +4001,9 @@
 			Off by default, so that existing projects look the same as before. New projects turn it on.
 			[b]Note:[/b] Changing this setting requires a restart. Does not change materials with their own [ShaderMaterial] shader, and costs nothing for materials without a height map.
 		</member>
+		<member name="rendering/textures/height_map/self_shadow_allowed" type="bool" setter="" getter="" default="true">
+			The global switch for [member BaseMaterial3D.heightmap_self_shadow]. If [code]false[/code], no [BaseMaterial3D] marches a ray towards the sun through its height map, and the cost is the same as with the effect off on every material (the shader no longer contains the march). Can be changed at runtime: the materials that use the effect rebuild their shader at the start of the next frame, which may cause a short shader compile pause. The quality level of [RenderQuality] also switches it off at [constant RenderQuality.LEVEL_LOW]; the effect is on only when this setting and the level both allow it.
+		</member>
 		<member name="rendering/textures/streaming/memory_budget_mb" type="int" setter="" getter="" default="512">
 			The maximum VRAM (in megabytes) allocated for streamed textures. If exceeded, the system reduces the resolution of less important textures to stay within budget.
 		</member>

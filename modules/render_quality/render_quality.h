@@ -74,6 +74,8 @@ public:
 		float directional_shadow_max_distance = 0.0;
 		// Screen-space contact shadows may run (they also need the project setting). They force a depth pre-pass.
 		bool allow_contact_shadows = true;
+		// BaseMaterial3D height map self shadow may run (it also needs the material's own switch and the project setting).
+		bool allow_heightmap_self_shadow = true;
 		int directional_shadow_filter = 2; // RSE::ShadowQuality
 		int positional_shadow_filter = 2; // RSE::ShadowQuality
 		int ssao_quality = 2; // RSE::EnvironmentSSAOQuality

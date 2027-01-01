@@ -3952,6 +3952,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST("rendering/textures/detail_normal/whiteout_blend", false);
 	GLOBAL_DEF_RST("rendering/textures/triplanar/whiteout_normal_blend", false);
 	GLOBAL_DEF_RST("rendering/textures/height_map/explicit_derivatives", false);
+	GLOBAL_DEF("rendering/textures/height_map/self_shadow_allowed", true);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/default_filters/anisotropic_filtering_level", PROPERTY_HINT_ENUM, String::utf8("Disabled (Fastest),2× (Faster),4× (Fast),8× (Average),16× (Slow)")), 2);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/camera/depth_of_field/depth_of_field_bokeh_shape", PROPERTY_HINT_ENUM, "Box (Fast),Hexagon (Average),Circle (Slowest)"), 1);

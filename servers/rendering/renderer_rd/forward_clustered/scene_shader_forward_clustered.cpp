@@ -1039,6 +1039,8 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 		actions.renames["BACKLIGHT"] = "backlight";
 		actions.renames["AO"] = "ao";
 		actions.renames["AO_LIGHT_AFFECT"] = "ao_light_affect";
+		actions.renames["SUN_DIRECTION"] = "sun_direction";
+		actions.renames["SUN_SHADOW"] = "sun_shadow";
 		actions.renames["EMISSION"] = "emission";
 		actions.renames["EMISSION_INDIRECT"] = "emission_indirect";
 		actions.renames["POINT_COORD"] = "point_coord";
@@ -1096,6 +1098,8 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 		actions.usage_defines["ANISOTROPY_FLOW"] = "@ANISOTROPY";
 		actions.usage_defines["AO"] = "#define AO_USED\n";
 		actions.usage_defines["AO_LIGHT_AFFECT"] = "#define AO_USED\n";
+		actions.usage_defines["SUN_DIRECTION"] = "#define SUN_DIRECTION_USED\n";
+		actions.usage_defines["SUN_SHADOW"] = "#define SUN_SHADOW_USED\n";
 		actions.usage_defines["UV"] = "#define UV_USED\n";
 		actions.usage_defines["UV2"] = "#define UV2_USED\n";
 		actions.usage_defines["BONE_INDICES"] = "#define BONES_USED\n";

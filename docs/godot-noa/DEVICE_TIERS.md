@@ -16,6 +16,7 @@ The measured numbers are in the linked documents; numbers that do not exist yet 
 | Memory | Trim after scene change (740 → 159 MB after freeing 200k nodes), shared VRAM/RAM budget | `godot_noa/memory/*` | [MEMORY_BUDGET.md](MEMORY_BUDGET.md) |
 | Load time | Async shader build, shader warm-up, texture streaming | options | [RUNTIME_PERF.md](RUNTIME_PERF.md) |
 | Heat | Thermal Kit package lowers the scale cap of dynamic resolution | package | |
+| Materials | Height map self shadow (`BaseMaterial3D.heightmap_self_shadow`) is switched off for all materials at Low: the march is not compiled, cost = off | `rendering/textures/height_map/self_shadow_allowed` (on), `BaseMaterial3D.set_heightmap_self_shadow_allowed()` | [PARALLAX.md](PARALLAX.md) |
 
 ## Automatic level
 

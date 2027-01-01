@@ -385,6 +385,7 @@ private:
 		// booleans
 		uint64_t invalid_key : 1;
 		uint64_t deep_parallax : 1;
+		uint64_t heightmap_self_shadow : 1;
 		uint64_t grow : 1;
 		uint64_t proximity_fade : 1;
 		uint64_t orm : 1;
@@ -436,6 +437,7 @@ private:
 		mk.specular_mode = specular_mode;
 		mk.billboard_mode = billboard_mode;
 		mk.deep_parallax = deep_parallax;
+		mk.heightmap_self_shadow = _is_heightmap_self_shadow_active();
 		mk.grow = grow_enabled;
 		mk.proximity_fade = proximity_fade_enabled;
 		mk.distance_fade = distance_fade;
@@ -495,6 +497,8 @@ private:
 		StringName heightmap_min_layers;
 		StringName heightmap_max_layers;
 		StringName heightmap_flip;
+		StringName heightmap_self_shadow_steps;
+		StringName heightmap_self_shadow_strength;
 		StringName uv1_blend_sharpness;
 		StringName uv2_blend_sharpness;
 		StringName grow;
@@ -528,9 +532,15 @@ private:
 
 	static Mutex material_mutex;
 	static SelfList<BaseMaterial3D>::List dirty_materials;
+	// Materials that asked for height map self shadow, and the global switch that can turn it off for all of them.
+	static SelfList<BaseMaterial3D>::List self_shadow_materials;
+	static bool heightmap_self_shadow_allowed; // Effective: project setting and set_heightmap_self_shadow_allowed().
+	static bool heightmap_self_shadow_api_allowed;
+	static void _update_heightmap_self_shadow_allowed();
 	static ShaderNames *shader_names;
 
 	SelfList<BaseMaterial3D> element;
+	SelfList<BaseMaterial3D> self_shadow_element;
 
 	void _update_shader();
 	_FORCE_INLINE_ void _queue_shader_change();
@@ -589,6 +599,9 @@ private:
 	DetailUV detail_uv = DETAIL_UV_1;
 
 	bool deep_parallax = false;
+	bool heightmap_self_shadow = false;
+	int heightmap_self_shadow_steps = 8;
+	float heightmap_self_shadow_strength = 1.0;
 	int deep_parallax_min_layers = 0;
 	int deep_parallax_max_layers = 0;
 	bool heightmap_parallax_flip_tangent = false;
@@ -696,6 +709,15 @@ public:
 
 	void set_heightmap_scale(float p_heightmap_scale);
 	float get_heightmap_scale() const;
+
+	void set_heightmap_self_shadow(bool p_enable);
+	bool is_heightmap_self_shadow_enabled() const;
+
+	void set_heightmap_self_shadow_steps(int p_steps);
+	int get_heightmap_self_shadow_steps() const;
+
+	void set_heightmap_self_shadow_strength(float p_strength);
+	float get_heightmap_self_shadow_strength() const;
 
 	void set_heightmap_deep_parallax(bool p_enable);
 	bool is_heightmap_deep_parallax_enabled() const;
@@ -881,6 +903,11 @@ public:
 	float get_z_clip_scale() const;
 	void set_fov_override(float p_fov_override);
 	float get_fov_override() const;
+
+	// Godot-Noa: the material compiles the self shadow march only while it asks for it AND the global switch allows it.
+	_FORCE_INLINE_ bool _is_heightmap_self_shadow_active() const { return heightmap_self_shadow && heightmap_self_shadow_allowed; }
+	static void set_heightmap_self_shadow_allowed(bool p_allowed);
+	static bool is_heightmap_self_shadow_allowed();
 
 	static void init_shaders();
 	static void finish_shaders();

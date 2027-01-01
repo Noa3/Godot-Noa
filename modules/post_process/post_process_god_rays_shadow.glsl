@@ -28,7 +28,7 @@ layout(push_constant, std430) uniform Params {
 	vec4 ray; // Projection: 1/P00, P02/P00, 1/P11, P12/P11, to turn a screen position into a view direction.
 	vec4 sun_view; // Direction to the sun in view space (xyz), number of directional lights (w).
 	vec4 shape; // Samples, strength, extinction per meter, largest distance.
-	vec4 phase; // Anisotropy, size of a shaft pixel in colour pixels, unused, unused.
+	vec4 phase; // Anisotropy, size of a shaft pixel in colour pixels, share of light scattered evenly, shift of the noise (per frame).
 	vec4 tint; // Colour of the shafts (rgb).
 	vec4 depth; // Entries of the inverse projection that give the view depth: [2][2], [3][2], [2][3], [3][3].
 	vec4 scale; // Colour buffer to real colour, real colour to colour buffer (Mobile stores colors scaled down).
@@ -45,12 +45,14 @@ float shaft_depth(float p_depth_buffer) {
 	return abs(z / w);
 }
 
-// Henyey-Greenstein, divided by its value toward the sun: 1 looking at the sun, smaller the farther away.
+// Henyey-Greenstein, divided by its value toward the sun (1 looking at the sun, smaller the farther away), plus a share that
+// scatters evenly in all directions so that the shafts also show with the sun off the screen.
 float phase_ratio(float p_cos) {
 	float g = params.phase.x;
 	float one_minus = 1.0 - g;
 	float denominator = max(1.0 + g * g - 2.0 * g * p_cos, 0.0001);
-	return pow((one_minus * one_minus) / denominator, 1.5);
+	float lobe = pow((one_minus * one_minus) / denominator, 1.5);
+	return mix(lobe, 1.0, params.phase.z);
 }
 
 // Not normalized, the z is -1: a point of the ray at view depth t is at ray * t.
@@ -131,30 +133,33 @@ void main() {
 	vec3 ray = view_ray(uv);
 	float ray_length = length(ray);
 
-	// Looking away from the sun almost nothing is scattered toward the eye: do not march.
 	float scatter = 0.0;
 	int light = find_sun();
 	float cos_theta = dot(ray / ray_length, params.sun_view.xyz);
 	if (phase_ratio(cos_theta) > 0.002) {
 		float range = min(end_depth, params.shape.w);
 		int count = max(int(params.shape.x), 1);
-		float step_depth = range / float(count);
-		// Light lost by one step, the same everywhere: the steps are equal in length.
-		float step_transmittance = exp(-params.shape.z * step_depth * ray_length);
-		float step_scatter = 1.0 - step_transmittance;
-		// A different start for every pixel hides the steps; the pattern does not move, so it does not flicker. The four pixels
-		// of a 2x2 block take a quarter of the step each (ordered), so that the upsample, which blends them, sees all four.
-		const float bayer[4] = float[4](0.0, 3.0, 2.0, 1.0);
-		float jitter = (bayer[(pos.x & 1) + 2 * (pos.y & 1)] + interleaved_gradient_noise(vec2(pos >> 1))) * 0.25;
+		float sigma = params.shape.z;
+		// The air in front dims what lies behind it, so the samples are placed where the light counts most: evenly in the
+		// fraction of the light that is scattered (a stratified sample of the exponential falloff), so that every sample has the
+		// same weight and the near part, where the shadows matter most, gets the most samples.
+		float total = 1.0 - exp(-sigma * range * ray_length);
+		// A different start for every pixel hides the steps. The 4x4 block of pixels takes sixteen ordered offsets (so that the
+		// upsample, which blends the block, sees all of them) plus a little noise; the pattern does not move, so it does not
+		// flicker. With temporal anti-aliasing on, it also shifts every frame and the anti-aliasing averages it away.
+		const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+		float jitter = (bayer[(pos.x & 3) + 4 * (pos.y & 3)] + interleaved_gradient_noise(vec2(pos >> 2))) * (1.0 / 16.0);
+		jitter = fract(jitter + params.phase.w);
 
-		float transmittance = 1.0;
 		for (int i = 0; i < count; i++) {
-			vec3 position = ray * ((float(i) + jitter) * step_depth);
+			float u = (float(i) + jitter) / float(count);
+			// Physical distance along the ray where the fraction u of the scattered light is behind, then the view depth.
+			float distance_along = total > 0.0001 ? -log(1.0 - u * total) / sigma : u * range * ray_length;
+			vec3 position = ray * (distance_along / ray_length);
 			float visible = light >= 0 ? sun_visibility(uint(light), position) : 1.0;
-			// The light scattered in this step reaches the eye through the air in front of it.
-			scatter += transmittance * step_scatter * visible;
-			transmittance *= step_transmittance;
+			scatter += visible;
 		}
+		scatter *= total / float(count);
 	}
 
 	imageStore(dest_shafts, pos, vec4(scatter, end_depth, 0.0, 0.0));
@@ -183,24 +188,26 @@ void main() {
 	if (phase > 0.002) {
 		float depth_here = shaft_depth(texelFetch(depth_texture, pos, 0).r);
 
-		// The four shaft pixels around this pixel, weighted by distance and by how close their depth is to the depth here.
+		// The 4x4 shaft pixels around this pixel, weighted by distance (a Gaussian about one shaft pixel wide, which covers the
+		// pattern of the noise) and by how close their depth is to the depth here, so that edges stay sharp.
 		int block = int(params.phase.y + 0.5);
 		vec2 low = (vec2(pos) - float(block / 2)) / float(block);
 		ivec2 base = ivec2(floor(low));
-		vec2 f = low - vec2(base);
 		ivec2 low_max = textureSize(source_shafts, 0) - 1;
 
 		float sum = 0.0;
 		float weights = 0.0;
-		for (int i = 0; i < 4; i++) {
-			ivec2 offset = ivec2(i & 1, i >> 1);
-			ivec2 p = clamp(base + offset, ivec2(0), low_max);
-			vec2 s = texelFetch(source_shafts, p, 0).rg;
-			float bilinear = (offset.x == 1 ? f.x : 1.0 - f.x) * (offset.y == 1 ? f.y : 1.0 - f.y);
-			float relative = abs(s.g - depth_here) / max(depth_here, 0.5);
-			float w = bilinear * max(exp(-relative * 16.0), 0.0001);
-			sum += s.r * w;
-			weights += w;
+		for (int y = -1; y <= 2; y++) {
+			for (int x = -1; x <= 2; x++) {
+				ivec2 tap = base + ivec2(x, y);
+				vec2 offset = vec2(tap) - low;
+				float spatial = exp(-dot(offset, offset) * 0.7);
+				vec2 s = texelFetch(source_shafts, clamp(tap, ivec2(0), low_max), 0).rg;
+				float relative = abs(s.g - depth_here) / max(depth_here, 0.5);
+				float w = spatial * max(exp(-relative * 16.0), 0.0001);
+				sum += s.r * w;
+				weights += w;
+			}
 		}
 		shaft = sum / max(weights, 0.000001);
 	}

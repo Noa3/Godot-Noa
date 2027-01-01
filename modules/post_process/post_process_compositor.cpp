@@ -194,7 +194,7 @@ void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state,
 }
 
 // Adds light shafts that follow the shadow map of the sun: p_source is read, the result goes to p_dest.
-bool PostProcessCompositorEffect::_run_god_rays_shadow(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_shafts, RID p_depth, const Size2i &p_size, const GodRays &p_rays, const RenderSceneData *p_scene_data, uint32_t p_view, uint32_t p_light_count, float p_luminance_multiplier) {
+bool PostProcessCompositorEffect::_run_god_rays_shadow(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_shafts, RID p_depth, const Size2i &p_size, const GodRays &p_rays, const RenderSceneData *p_scene_data, uint32_t p_view, uint32_t p_light_count, float p_luminance_multiplier, bool p_temporal, uint32_t p_frame) {
 	RD *rd = RD::get_singleton();
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 	const RID atlas = light_storage->directional_shadow_get_texture();
@@ -239,6 +239,8 @@ bool PostProcessCompositorEffect::_run_god_rays_shadow(PostProcessShaderState *p
 	gp.scale[0] = p_luminance_multiplier;
 	gp.scale[1] = 1.0f / p_luminance_multiplier;
 	gp.phase[1] = float(p_rays.shadow_downscale); // Colour pixels per shaft pixel.
+	gp.phase[2] = 0.25f; // Share of the light that scatters evenly, so that the shafts show with the sun off the screen too.
+	gp.phase[3] = p_temporal ? Math::fmod(float(p_frame) * 0.61803398875f, 1.0f) : 0.0f;
 
 	// Pass 1: the shafts, at reduced size.
 	{
@@ -544,7 +546,7 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 			RID dest = next_image();
 			if (rays_from_shadow) {
 				RID shafts = rb->get_texture_slice(SNAME("PostProcess"), SNAME("god_rays_shadow"), view, 0);
-				if (_run_god_rays_shadow(state, uniform_set_cache, sampler, current, dest, shafts, depth, size, rays, scene_data, view, render_data->directional_light_count, luminance_multiplier)) {
+				if (_run_god_rays_shadow(state, uniform_set_cache, sampler, current, dest, shafts, depth, size, rays, scene_data, view, render_data->directional_light_count, luminance_multiplier, rb->get_use_taa(), p.frame)) {
 					current = dest;
 				}
 			} else {

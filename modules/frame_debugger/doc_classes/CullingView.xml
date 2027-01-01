@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CullingView" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Shows why objects are not drawn: which test of the culling threw them out.
+	</brief_description>
+	<description>
+		The culling view counts, for every object that the renderer leaves out of the picture, the reason ([enum Reason]), and can draw the bounding box of each hidden object in the colour of its reason. It can also freeze the camera that culling uses (while the picture still follows the live camera) and draws the frozen view frustum in white, so you can fly away and see what the frozen camera would hide. The editor shows the numbers, the colours and a picture of the occlusion buffer in the [b]Culling[/b] page of the [b]Frame Debugger[/b] tab.
+		It looks at the [Viewport] of the main window unless [method set_viewport] names another one. Only objects that are drawn as themselves count: meshes, multimeshes, particles and the like. Lights, probes, decals and objects that only cast shadows do not.
+		This class only exists in the editor and in debug builds. Export templates built for release do not contain it, so check [method OS.is_debug_build] before using it from a script. It costs nothing while it is switched off. It works with every renderer, because culling happens on the CPU before the renderer comes in. It does not work with [code]--headless[/code].
+		[b]Example:[/b]
+		[codeblock]
+		if OS.is_debug_build():
+		    CullingView.set_enabled(true)
+		    await get_tree().process_frame
+		    await get_tree().process_frame
+		    print(CullingView.get_stats()["hidden"][CullingView.REASON_FAR_PLANE], " objects are behind the far plane")
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_box_reasons" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the mask set with [method set_box_reasons].
+			</description>
+		</method>
+		<method name="get_depth_image" qualifiers="const">
+			<return type="Image" />
+			<description>
+				Returns the picture of the occlusion buffer asked for with [method set_depth_mip], or [code]null[/code]. The buffer holds the distance from the camera: dark is near, white is far or nothing drawn. The picture is updated with every frame that is culled.
+			</description>
+		</method>
+		<method name="get_depth_mip" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the mip set with [method set_depth_mip].
+			</description>
+		</method>
+		<method name="get_reason_color" qualifiers="static">
+			<return type="Color" />
+			<param index="0" name="reason" type="int" />
+			<description>
+				Returns the colour that the boxes of the given [enum Reason] are drawn in.
+			</description>
+		</method>
+		<method name="get_stats" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the numbers of the last frame that was culled (all zero when the view is off or no frame was culled yet). Keys: [code]frame[/code], [code]geometry[/code] (objects looked at), [code]drawn[/code] (of those, the ones that went on to be drawn), [code]hidden[/code] (a [PackedInt32Array], the number of objects left out per [enum Reason]), [code]boxes_shown[/code] and [code]boxes_dropped[/code] (boxes are limited to 20 000 per frame), [code]frozen[/code], [code]external[/code] (counts reported by other culling systems, each as [code][group, reason, count][/code]) and [code]occlusion[/code] (the state of the occlusion culling guard, see [method RenderingServer.viewport_get_occlusion_culling_info]).
+				An object is counted once, for the first test that failed, in the order of the [enum Reason] values.
+			</description>
+		</method>
+		<method name="is_drawing_boxes" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if boxes are drawn.
+			</description>
+		</method>
+		<method name="is_enabled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the culling view is on.
+			</description>
+		</method>
+		<method name="is_frozen" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the culling camera is frozen.
+			</description>
+		</method>
+		<method name="set_box_reasons">
+			<return type="void" />
+			<param index="0" name="mask" type="int" />
+			<description>
+				Sets whose boxes are drawn: a bit mask with bit [code]1 &lt;&lt; reason[/code] for every [enum Reason]. The numbers in [method get_stats] always count every reason. The default is every reason except [constant REASON_LAYER] and [constant REASON_FRUSTUM], which hide most of a scene all the time.
+			</description>
+		</method>
+		<method name="set_depth_mip">
+			<return type="void" />
+			<param index="0" name="mip" type="int" />
+			<description>
+				Asks for a picture of the given mip of the CPU occlusion buffer in [method get_depth_image]. [code]-1[/code] switches the picture off. Without occlusion culling or occluders there is no buffer and no picture.
+			</description>
+		</method>
+		<method name="set_draw_boxes">
+			<return type="void" />
+			<param index="0" name="draw" type="bool" />
+			<description>
+				Draws the bounding box of every object that is left out, in the colour of its reason, over everything in the game. The boxes are not affected by culling, lights or environment effects.
+			</description>
+		</method>
+		<method name="set_enabled">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Switches the culling view on or off. It costs nothing while off. It also ends any freeze and removes the boxes.
+			</description>
+		</method>
+		<method name="set_frozen">
+			<return type="void" />
+			<param index="0" name="frozen" type="bool" />
+			<description>
+				Freezes the camera that culling uses (frustum, visibility ranges, small object culling and the occlusion buffer) at the position of the next frame. The picture is still drawn from the live camera, and the frozen frustum is drawn in white. The shadow maps are not frozen, so objects that are only visible from the frozen camera may lack their shadows. Only takes effect while the view is on.
+			</description>
+		</method>
+		<method name="set_viewport">
+			<return type="void" />
+			<param index="0" name="viewport" type="Viewport" />
+			<description>
+				Watches the given viewport instead of the main window. Pass [code]null[/code] for the main window again.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="REASON_LAYER" value="0" enum="Reason">
+			The cull mask of the camera does not contain the layer of the object.
+		</constant>
+		<constant name="REASON_ROOM" value="1" enum="Reason">
+			Hidden by room culling or by [method RenderingServer.instance_set_cull_hidden].
+		</constant>
+		<constant name="REASON_FRUSTUM" value="2" enum="Reason">
+			Outside the left, right, top or bottom of the view, or behind the camera.
+		</constant>
+		<constant name="REASON_FAR_PLANE" value="3" enum="Reason">
+			Behind the far plane of the camera ([member Camera3D.far]).
+		</constant>
+		<constant name="REASON_VISIBILITY_RANGE" value="4" enum="Reason">
+			Hidden by the visibility range of the object or of its visibility parent.
+		</constant>
+		<constant name="REASON_SMALL" value="5" enum="Reason">
+			Smaller on screen than [code]rendering/limits/small_object_culling/min_pixels[/code].
+		</constant>
+		<constant name="REASON_OCCLUSION" value="6" enum="Reason">
+			Completely behind an [OccluderInstance3D] (CPU occlusion culling).
+		</constant>
+		<constant name="REASON_MAX" value="7" enum="Reason">
+			Represents the size of the [enum Reason] enum.
+		</constant>
+	</constants>
+</class>

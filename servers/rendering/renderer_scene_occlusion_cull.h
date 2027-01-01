@@ -315,6 +315,13 @@ public:
 		RID get_debug_texture();
 		const Size2i &get_occlusion_buffer_size() const { return occlusion_buffer_size; }
 
+#ifdef DEBUG_ENABLED
+		// Godot-Noa: a picture of one mip of the buffer for the culling view of the Frame Debugger. The buffer holds distances from
+		// the camera; near is dark, far and empty (nothing drawn there) is white. p_range is the distance shown as white.
+		int get_mip_count() const { return mips.size(); }
+		Ref<Image> make_debug_image(int p_mip, float p_range) const;
+#endif
+
 		virtual ~HZBuffer() {}
 	};
 

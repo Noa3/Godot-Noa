@@ -34,9 +34,13 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
+#include "scene/gui/color_rect.h"
+#include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/rich_text_label.h"
+#include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
+#include "scene/gui/tab_container.h"
 #include "scene/gui/texture_rect.h"
 #include "scene/gui/tree.h"
 #include "scene/resources/image_texture.h"
@@ -291,8 +295,308 @@ void FrameDebuggerPanel::set_enabled(bool p_enabled) {
 	if (!p_enabled) {
 		waiting_for_capture = false;
 		suspended_by_panel = false;
+		// A new game starts with the culling view off.
+		updating_culling_controls = true;
+		culling_enabled_check->set_pressed(false);
+		culling_freeze_check->set_pressed(false);
+		updating_culling_controls = false;
+		culling_status->set_text(TTR("Start the game and tick \"Show culling view\"."));
 	}
+	culling_enabled_check->set_disabled(!p_enabled);
 	_update_buttons();
+}
+
+String FrameDebuggerPanel::_reason_name(int p_reason) {
+	switch (p_reason) {
+		case CullingView::REASON_LAYER: {
+			return TTR("Layer mask");
+		}
+		case CullingView::REASON_ROOM: {
+			return TTR("Room or hidden by script");
+		}
+		case CullingView::REASON_FRUSTUM: {
+			return TTR("Outside the view");
+		}
+		case CullingView::REASON_FAR_PLANE: {
+			return TTR("Too far (far plane)");
+		}
+		case CullingView::REASON_VISIBILITY_RANGE: {
+			return TTR("Visibility range");
+		}
+		case CullingView::REASON_SMALL: {
+			return TTR("Too small");
+		}
+		case CullingView::REASON_OCCLUSION: {
+			return TTR("Occluded");
+		}
+	}
+	return String();
+}
+
+String FrameDebuggerPanel::_reason_tooltip(int p_reason) {
+	switch (p_reason) {
+		case CullingView::REASON_LAYER: {
+			return TTR("The camera's cull mask does not contain the layer of the object. Off by default: it is usually meant.");
+		}
+		case CullingView::REASON_ROOM: {
+			return TTR("Hidden by room culling (Room3D) or by RenderingServer.instance_set_cull_hidden().");
+		}
+		case CullingView::REASON_FRUSTUM: {
+			return TTR("Outside the left, right, top or bottom of the view, or behind the camera. Off by default: most of a scene is outside the view.");
+		}
+		case CullingView::REASON_FAR_PLANE: {
+			return TTR("Behind the far plane of the camera (Camera3D.far).");
+		}
+		case CullingView::REASON_VISIBILITY_RANGE: {
+			return TTR("Hidden by the visibility range of the object (visibility_range_begin and _end) or of its visibility parent.");
+		}
+		case CullingView::REASON_SMALL: {
+			return TTR("Smaller on screen than rendering/limits/small_object_culling/min_pixels.");
+		}
+		case CullingView::REASON_OCCLUSION: {
+			return TTR("Completely behind an OccluderInstance3D. Needs occlusion culling in the project settings and at least one occluder. The occlusion culling guard switches this off while it costs more than it saves, see the state below.");
+		}
+	}
+	return String();
+}
+
+void FrameDebuggerPanel::_send_culling_config() {
+	if (session.is_null() || !session->is_active()) {
+		return;
+	}
+	uint32_t mask = 0;
+	for (int i = 0; i < CullingView::REASON_MAX; i++) {
+		if (culling_reason_checks[i]->is_pressed()) {
+			mask |= 1u << i;
+		}
+	}
+	Dictionary config;
+	config["enabled"] = culling_enabled_check->is_pressed();
+	config["boxes"] = culling_boxes_check->is_pressed();
+	config["box_mask"] = (int64_t)mask;
+	config["freeze"] = culling_freeze_check->is_pressed();
+	config["depth_mip"] = culling_depth_check->is_pressed() ? (int)culling_depth_mip->get_value() : -1;
+	Array args;
+	args.push_back(config);
+	session->send_message("frame_debugger:culling_set", args);
+}
+
+void FrameDebuggerPanel::_culling_controls_changed() {
+	if (updating_culling_controls) {
+		return;
+	}
+	const bool on = culling_enabled_check->is_pressed();
+	culling_boxes_check->set_disabled(!on);
+	culling_freeze_check->set_disabled(!on);
+	culling_depth_check->set_disabled(!on);
+	culling_depth_mip->set_editable(on && culling_depth_check->is_pressed());
+	if (!on) {
+		culling_summary->set_text(String());
+		culling_occlusion_label->set_text(String());
+		culling_external_label->set_text(String());
+		culling_depth_preview->set_texture(Ref<Texture2D>());
+		culling_depth_note->set_text(String());
+		for (int i = 0; i < CullingView::REASON_MAX; i++) {
+			culling_reason_counts[i]->set_text("-");
+		}
+		culling_status->set_text(enabled ? TTR("Tick \"Show culling view\" to see why objects are not drawn.") : TTR("Start the game and tick \"Show culling view\"."));
+	} else {
+		culling_status->set_text(TTR("Waiting for the next frame..."));
+	}
+	_send_culling_config();
+}
+
+void FrameDebuggerPanel::_handle_culling_stats(const Dictionary &p_stats) {
+	if (p_stats.get("unavailable", false)) {
+		updating_culling_controls = true;
+		culling_enabled_check->set_pressed(false);
+		updating_culling_controls = false;
+		culling_status->set_text(TTR("The culling view needs a renderer that culls a 3D scene. It does not work with --headless."));
+		return;
+	}
+	if (!culling_enabled_check->is_pressed()) {
+		return; // A message that was on its way while the view was switched off.
+	}
+	const int64_t geometry = p_stats.get("geometry", 0);
+	const int64_t drawn = p_stats.get("drawn", 0);
+	const PackedInt32Array hidden = p_stats.get("hidden", PackedInt32Array());
+	int64_t hidden_total = 0;
+	for (int i = 0; i < CullingView::REASON_MAX; i++) {
+		const int64_t count = i < hidden.size() ? hidden[i] : 0;
+		hidden_total += count;
+		culling_reason_counts[i]->set_text(_format_count(count));
+	}
+	culling_summary->set_text(vformat(TTR("%s objects looked at: %s drawn, %s not drawn."), _format_count(geometry), _format_count(drawn), _format_count(hidden_total)));
+	const int64_t shown = p_stats.get("boxes_shown", 0);
+	const int64_t dropped = p_stats.get("boxes_dropped", 0);
+	String status = vformat(TTR("Frame %d."), (int64_t)p_stats.get("frame", 0));
+	if (p_stats.get("frozen", false)) {
+		status += " " + TTR("The culling camera is frozen: the white frustum in the game is what is culled from.");
+	}
+	if (dropped > 0) {
+		status += " " + vformat(TTR("%s boxes are drawn, %s more were left out."), _format_count(shown), _format_count(dropped));
+	}
+	culling_status->set_text(status);
+
+	const Dictionary occlusion = p_stats.get("occlusion", Dictionary());
+	if (!occlusion.is_empty()) {
+		String line = vformat(TTR("Occlusion culling: %s"), String(occlusion.get("state", "")));
+		const String reason = occlusion.get("pause_reason", "");
+		if (!reason.is_empty()) {
+			line += " (" + reason + ")";
+		}
+		culling_occlusion_label->set_text(line);
+	}
+	String external_text;
+	const Array external = p_stats.get("external", Array());
+	for (int i = 0; i < external.size(); i++) {
+		const Array entry = external[i];
+		if (entry.size() >= 3) {
+			external_text += vformat("%s / %s: %s\n", String(entry[0]), String(entry[1]), _format_count((int64_t)entry[2]));
+		}
+	}
+	culling_external_label->set_text(external_text);
+
+	const Vector<uint8_t> png = p_stats.get("depth_png", Vector<uint8_t>());
+	if (culling_depth_check->is_pressed() && !png.is_empty()) {
+		Ref<Image> image;
+		image.instantiate();
+		if (image->load_png_from_buffer(png) == OK) {
+			culling_depth_preview->set_texture(ImageTexture::create_from_image(image));
+			const int mips = p_stats.get("depth_mip_count", 0);
+			if (mips > 0) {
+				culling_depth_mip->set_max(mips - 1);
+			}
+			culling_depth_note->set_text(vformat(TTR("Mip %d, %d x %d. Dark is near, white is far or nothing drawn."), (int)p_stats.get("depth_mip", 0), image->get_width(), image->get_height()));
+		}
+	} else if (culling_depth_check->is_pressed()) {
+		culling_depth_preview->set_texture(Ref<Texture2D>());
+		culling_depth_note->set_text(TTR("No occlusion buffer: occlusion culling is off in the project settings, or there is no occluder."));
+	}
+}
+
+void FrameDebuggerPanel::_build_culling_page(Control *p_parent) {
+	VBoxContainer *page = memnew(VBoxContainer);
+	p_parent->add_child(page);
+
+	HBoxContainer *toolbar = memnew(HBoxContainer);
+	page->add_child(toolbar);
+
+	culling_enabled_check = memnew(CheckBox);
+	culling_enabled_check->set_text(TTRC("Show culling view"));
+	culling_enabled_check->set_tooltip_text(TTRC("Counts why objects are not drawn, and can draw their boxes in the game. Costs nothing while it is off."));
+	culling_enabled_check->connect(SceneStringName(toggled), callable_mp(this, &FrameDebuggerPanel::_culling_controls_changed).unbind(1));
+	toolbar->add_child(culling_enabled_check);
+
+	culling_boxes_check = memnew(CheckBox);
+	culling_boxes_check->set_text(TTRC("Draw boxes in the game"));
+	culling_boxes_check->set_tooltip_text(TTRC("Draws the bounding box of every object that is not drawn, in the colour of its reason. The boxes are drawn over everything."));
+	culling_boxes_check->set_pressed(true);
+	culling_boxes_check->connect(SceneStringName(toggled), callable_mp(this, &FrameDebuggerPanel::_culling_controls_changed).unbind(1));
+	toolbar->add_child(culling_boxes_check);
+
+	culling_freeze_check = memnew(CheckBox);
+	culling_freeze_check->set_text(TTRC("Freeze culling camera"));
+	culling_freeze_check->set_tooltip_text(TTRC("Keeps culling from the camera of this moment while the picture is still drawn from the live camera. Fly away from the frozen frustum (drawn in white) to see what it would hide."));
+	culling_freeze_check->connect(SceneStringName(toggled), callable_mp(this, &FrameDebuggerPanel::_culling_controls_changed).unbind(1));
+	toolbar->add_child(culling_freeze_check);
+
+	culling_summary = memnew(Label);
+	culling_summary->set_h_size_flags(SIZE_EXPAND_FILL);
+	culling_summary->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
+	toolbar->add_child(culling_summary);
+
+	culling_status = memnew(Label);
+	culling_status->set_theme_type_variation("HeaderSmall");
+	culling_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	culling_status->set_text(TTR("Start the game and tick \"Show culling view\"."));
+	page->add_child(culling_status);
+
+	HSplitContainer *split = memnew(HSplitContainer);
+	split->set_v_size_flags(SIZE_EXPAND_FILL);
+	page->add_child(split);
+
+	VBoxContainer *left = memnew(VBoxContainer);
+	left->set_h_size_flags(SIZE_EXPAND_FILL);
+	split->add_child(left);
+
+	GridContainer *grid = memnew(GridContainer);
+	grid->set_columns(3);
+	left->add_child(grid);
+	const uint32_t default_mask = CullingView::get_default_box_mask();
+	for (int i = 0; i < CullingView::REASON_MAX; i++) {
+		ColorRect *swatch = memnew(ColorRect);
+		swatch->set_custom_minimum_size(Size2(14, 14) * EDSCALE);
+		swatch->set_v_size_flags(SIZE_SHRINK_CENTER);
+		swatch->set_color(CullingView::get_reason_color(i));
+		grid->add_child(swatch);
+
+		culling_reason_checks[i] = memnew(CheckBox);
+		culling_reason_checks[i]->set_text(_reason_name(i));
+		culling_reason_checks[i]->set_tooltip_text(_reason_tooltip(i));
+		culling_reason_checks[i]->set_pressed((default_mask & (1u << i)) != 0);
+		culling_reason_checks[i]->set_h_size_flags(SIZE_EXPAND_FILL);
+		culling_reason_checks[i]->connect(SceneStringName(toggled), callable_mp(this, &FrameDebuggerPanel::_culling_controls_changed).unbind(1));
+		grid->add_child(culling_reason_checks[i]);
+
+		culling_reason_counts[i] = memnew(Label);
+		culling_reason_counts[i]->set_text("-");
+		culling_reason_counts[i]->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
+		culling_reason_counts[i]->set_custom_minimum_size(Size2(80, 0) * EDSCALE);
+		grid->add_child(culling_reason_counts[i]);
+	}
+
+	Label *grid_note = memnew(Label);
+	grid_note->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	grid_note->set_text(TTR("The ticks choose whose boxes are drawn in the game. The numbers always count every reason."));
+	left->add_child(grid_note);
+
+	culling_occlusion_label = memnew(Label);
+	culling_occlusion_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	left->add_child(culling_occlusion_label);
+
+	culling_external_label = memnew(Label);
+	culling_external_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	left->add_child(culling_external_label);
+
+	VBoxContainer *right = memnew(VBoxContainer);
+	right->set_custom_minimum_size(Size2(240 * EDSCALE, 0));
+	split->add_child(right);
+
+	HBoxContainer *depth_bar = memnew(HBoxContainer);
+	right->add_child(depth_bar);
+	culling_depth_check = memnew(CheckBox);
+	culling_depth_check->set_text(TTRC("Occlusion buffer"));
+	culling_depth_check->set_tooltip_text(TTRC("Shows the depth pyramid that the CPU occlusion culling uses (distance from the camera, dark is near, white is far or empty). Objects are hidden when they lie behind it."));
+	culling_depth_check->connect(SceneStringName(toggled), callable_mp(this, &FrameDebuggerPanel::_culling_controls_changed).unbind(1));
+	depth_bar->add_child(culling_depth_check);
+	Label *mip_label = memnew(Label);
+	mip_label->set_text(TTRC("Mip"));
+	depth_bar->add_child(mip_label);
+	culling_depth_mip = memnew(SpinBox);
+	culling_depth_mip->set_min(0);
+	culling_depth_mip->set_max(16);
+	culling_depth_mip->set_step(1);
+	culling_depth_mip->set_editable(false);
+	culling_depth_mip->connect(SceneStringName(value_changed), callable_mp(this, &FrameDebuggerPanel::_culling_controls_changed).unbind(1));
+	depth_bar->add_child(culling_depth_mip);
+
+	culling_depth_preview = memnew(TextureRect);
+	culling_depth_preview->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+	culling_depth_preview->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
+	culling_depth_preview->set_texture_filter(CanvasItem::TEXTURE_FILTER_NEAREST);
+	culling_depth_preview->set_custom_minimum_size(Size2(0, 120 * EDSCALE));
+	culling_depth_preview->set_v_size_flags(SIZE_EXPAND_FILL);
+	right->add_child(culling_depth_preview);
+
+	culling_depth_note = memnew(Label);
+	culling_depth_note->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	right->add_child(culling_depth_note);
+	split->set_split_offset(-260 * EDSCALE);
+
+	culling_boxes_check->set_disabled(true);
+	culling_freeze_check->set_disabled(true);
+	culling_depth_check->set_disabled(true);
 }
 
 bool FrameDebuggerPanel::handle_debug_message(const String &p_message, const Array &p_data) {
@@ -335,6 +639,11 @@ bool FrameDebuggerPanel::handle_debug_message(const String &p_message, const Arr
 			preview->set_texture(Ref<Texture2D>());
 			preview_note->set_text(note.is_empty() ? TTR("No picture available.") : note);
 		}
+		return true;
+	}
+	if (p_message == "frame_debugger:culling") {
+		ERR_FAIL_COND_V(p_data.is_empty(), true);
+		_handle_culling_stats(p_data[0]);
 		return true;
 	}
 	if (p_message == "frame_debugger:unavailable") {
@@ -479,8 +788,21 @@ void FrameDebuggerPanel::_notification(int p_what) {
 FrameDebuggerPanel::FrameDebuggerPanel() {
 	set_name(TTRC("Frame Debugger"));
 
+	TabContainer *pages = memnew(TabContainer);
+	pages->set_v_size_flags(SIZE_EXPAND_FILL);
+	add_child(pages);
+
+	VBoxContainer *draw_page = memnew(VBoxContainer);
+	pages->add_child(draw_page);
+	pages->set_tab_title(0, TTR("Draw Calls"));
+
+	VBoxContainer *culling_page = memnew(VBoxContainer);
+	pages->add_child(culling_page);
+	pages->set_tab_title(1, TTR("Culling"));
+	_build_culling_page(culling_page);
+
 	HBoxContainer *toolbar = memnew(HBoxContainer);
-	add_child(toolbar);
+	draw_page->add_child(toolbar);
 
 	capture_button = memnew(Button);
 	capture_button->set_text(TTRC("Capture Frame"));
@@ -508,11 +830,11 @@ FrameDebuggerPanel::FrameDebuggerPanel() {
 	status_label = memnew(Label);
 	status_label->set_text(TTRC("Press \"Capture Frame\" while the game runs with the Forward+ or Mobile renderer."));
 	status_label->set_theme_type_variation("HeaderSmall");
-	add_child(status_label);
+	draw_page->add_child(status_label);
 
 	HSplitContainer *split = memnew(HSplitContainer);
 	split->set_v_size_flags(SIZE_EXPAND_FILL);
-	add_child(split);
+	draw_page->add_child(split);
 
 	tree = memnew(Tree);
 	tree->set_columns(COLUMN_MAX);

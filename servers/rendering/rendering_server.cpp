@@ -3929,6 +3929,8 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/reflection_probe/realtime_max_per_frame", PROPERTY_HINT_RANGE, "0,64,1,or_greater"), 0);
 	// Godot-Noa: with path tracing the rasterized probes are not used, so realtime probes are not updated while it is on.
 	GLOBAL_DEF("rendering/reflections/reflection_probe/pause_in_path_tracing", false);
+	// Godot-Noa: a probe measures the ambient light around it and dims its reflection where a surface gets much less light (Forward+). Read when the renderer starts.
+	GLOBAL_DEF_RST("rendering/reflections/reflection_probe/match_local_light", false);
 
 	GLOBAL_DEF("rendering/global_illumination/gi/use_half_resolution", false);
 

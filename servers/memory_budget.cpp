@@ -32,7 +32,9 @@
 
 #include "core/config/project_settings.h"
 #include "core/templates/sort_array.h"
+#ifdef RD_ENABLED
 #include "servers/rendering/rendering_device.h"
+#endif
 
 BinaryMutex MemoryBudget::mutex;
 Vector<MemoryBudget::Consumer *> MemoryBudget::consumers;
@@ -191,7 +193,8 @@ void MemoryBudget::update(uint64_t p_now_msec) {
 	Settings settings = load_settings();
 	if (settings.vram_from_driver && settings.budget_bytes[POOL_VRAM] == 0) {
 		// An explicit vram_mb wins. The driver's number changes while other programs use the GPU, so it is read every update.
-#ifdef RD_ENABLED // The RenderingDevice does not exist in the web export.
+#ifdef RD_ENABLED
+		// Builds without a RenderingDevice (web) have no driver budget: it stays 0.
 		const RenderingDevice *rd = RenderingDevice::get_singleton();
 		if (rd != nullptr) {
 			settings.budget_bytes[POOL_VRAM] = get_vram_budget_from_driver(rd->get_device_memory_budget());

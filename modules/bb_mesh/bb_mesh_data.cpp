@@ -106,6 +106,65 @@ void BBMeshData::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "level_count", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_level_count", "get_level_count");
 }
 
+const PackedFloat32Array &BBMeshData::get_cones() const {
+	if (cones_valid) {
+		return cones;
+	}
+	const int cluster_count = get_cluster_count();
+	cones.resize(cluster_count * 4);
+	float *out = cones.ptrw();
+	PackedVector3Array verts;
+	if (surface_arrays.size() > Mesh::ARRAY_VERTEX) {
+		verts = surface_arrays[Mesh::ARRAY_VERTEX];
+	}
+	for (int c = 0; c < cluster_count; c++) {
+		float *o = out + c * 4;
+		o[0] = o[1] = o[2] = 0.0f;
+		o[3] = 2.0f; // No cone.
+		const int first = ranges[c * 2];
+		const int count = ranges[c * 2 + 1];
+		if (count < 3 || first < 0 || first + count > indices.size()) {
+			continue;
+		}
+		// Axis: the sum of the unit normals of the triangles (clockwise winding = front).
+		Vector3 axis;
+		bool bad = false;
+		LocalVector<Vector3> normals;
+		for (int i = first; i + 2 < first + count; i += 3) {
+			const int a = indices[i], b = indices[i + 1], d = indices[i + 2];
+			if (a >= verts.size() || b >= verts.size() || d >= verts.size()) {
+				bad = true;
+				break;
+			}
+			Vector3 n = (verts[d] - verts[a]).cross(verts[b] - verts[a]);
+			const float len = n.length();
+			if (len < 1e-20f) {
+				continue; // Degenerate triangle: no direction, draws nothing.
+			}
+			n /= len;
+			normals.push_back(n);
+			axis += n;
+		}
+		if (bad || normals.is_empty() || axis.length_squared() < 1e-12f) {
+			continue;
+		}
+		axis.normalize();
+		float min_dot = 1.0f;
+		for (const Vector3 &n : normals) {
+			min_dot = MIN(min_dot, n.dot(axis));
+		}
+		if (min_dot <= 0.05f) {
+			continue; // Too wide to ever cull.
+		}
+		o[0] = axis.x;
+		o[1] = axis.y;
+		o[2] = axis.z;
+		o[3] = Math::sqrt(MAX(1.0f - min_dot * min_dot, 0.0f)); // Cutoff, as in meshoptimizer's meshlet bounds.
+	}
+	cones_valid = true;
+	return cones;
+}
+
 Ref<BBMeshData> BBMeshData::build_from_mesh(const Ref<Mesh> &p_mesh, int p_surface) {
 	ERR_FAIL_COND_V(p_mesh.is_null(), Ref<BBMeshData>());
 	ERR_FAIL_INDEX_V(p_surface, p_mesh->get_surface_count(), Ref<BBMeshData>());

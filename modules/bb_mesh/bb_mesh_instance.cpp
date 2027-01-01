@@ -32,11 +32,17 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/main/viewport.h"
+#include "scene/resources/material.h"
 #include "servers/rendering/rendering_server.h"
+
+#ifdef RD_ENABLED
+#include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
+#endif
 
 #include <algorithm>
 
@@ -188,6 +194,146 @@ void BBMeshInstance::_apply(const View &p_view, float p_global_threshold) {
 	last_count = count;
 }
 
+#ifdef RD_ENABLED
+bool BBMeshInstance::_gpu_wanted() const {
+	if (!(bool)GLOBAL_GET("rendering/bb_mesh/enabled") || !(bool)GLOBAL_GET("rendering/bb_mesh/gpu") || _ray_tracing_active()) {
+		return false;
+	}
+	// Only the clustered Forward+ renderer has the indirect draw hook.
+	return RenderingServer::get_singleton()->get_current_rendering_method() == "forward_plus" && RenderingServer::get_singleton()->get_rendering_device() != nullptr;
+}
+
+// Back face culling of clusters is only right when the material culls back faces (and is not double sided).
+bool BBMeshInstance::_cones_valid_for_material() const {
+	if (cone_culling == 1) {
+		return true;
+	}
+	if (cone_culling == 2) {
+		return false;
+	}
+	Ref<Material> m = get_active_material(0);
+	if (m.is_null()) {
+		return true; // The default material culls back faces.
+	}
+	Ref<BaseMaterial3D> bm = m;
+	return bm.is_valid() && bm->get_cull_mode() == BaseMaterial3D::CULL_BACK;
+}
+
+void BBMeshInstance::_gpu_render_thread_set(Ref<BBMeshGPU> p_gpu, RID p_mesh) {
+	RendererRD::MeshStorage *ms = RendererRD::MeshStorage::get_singleton();
+	if (ms && p_gpu->is_ready()) {
+		ms->mesh_surface_set_cluster_draw(p_mesh, 0, p_gpu->get_command_buffer(), p_gpu->get_count_buffer(), p_gpu->get_shadow_command_buffer(), p_gpu->get_shadow_count_buffer(), p_gpu->get_max_draw_count());
+	}
+}
+
+void BBMeshInstance::_gpu_render_thread_clear(RID p_mesh) {
+	RendererRD::MeshStorage *ms = RendererRD::MeshStorage::get_singleton();
+	if (ms) {
+		ms->mesh_surface_set_cluster_draw(p_mesh, 0, RID(), RID(), RID(), RID(), 0);
+	}
+}
+
+void BBMeshInstance::_gpu_setup() {
+	// One surface with the indices of all clusters, one after another: the GPU picks ranges of it.
+	Array arrays = cluster_data->get_surface_arrays();
+	PackedVector3Array verts = arrays[Mesh::ARRAY_VERTEX];
+	index16 = verts.size() <= 65536;
+	const PackedInt32Array all = cluster_data->get_indices();
+	const int stride = index16 ? 2 : 4;
+	RenderingServerTypes::SurfaceData sd = cluster_data->get_surface_cache();
+	sd.index_data.resize(all.size() * stride);
+	if (index16) {
+		uint16_t *w = reinterpret_cast<uint16_t *>(sd.index_data.ptrw());
+		for (int i = 0; i < all.size(); i++) {
+			w[i] = (uint16_t)all[i];
+		}
+	} else {
+		memcpy(sd.index_data.ptrw(), all.ptr(), all.size() * stride);
+	}
+	sd.index_count = all.size();
+	dynamic_mesh.instantiate();
+	dynamic_mesh->add_surface(sd.format, Mesh::PRIMITIVE_TRIANGLES, sd.vertex_data, sd.attribute_data, sd.skin_data, sd.vertex_count, sd.index_data, sd.index_count, sd.aabb, sd.blend_shape_data, sd.bone_aabbs, sd.lods, sd.uv_scale);
+	set_mesh(dynamic_mesh);
+	capacity = all.size();
+	selected_indices = 0;
+
+	gpu.instantiate();
+	RS::get_singleton()->call_on_render_thread(callable_mp(gpu.ptr(), &BBMeshGPU::create).bind(cluster_data));
+	RS::get_singleton()->call_on_render_thread(callable_mp_static(&BBMeshInstance::_gpu_render_thread_set).bind(gpu, dynamic_mesh->get_rid()));
+	gpu_active = true;
+}
+
+void BBMeshInstance::_gpu_teardown() {
+	if (!gpu_active) {
+		return;
+	}
+	if (dynamic_mesh.is_valid()) {
+		RS::get_singleton()->call_on_render_thread(callable_mp_static(&BBMeshInstance::_gpu_render_thread_clear).bind(dynamic_mesh->get_rid()));
+	}
+	gpu.unref();
+	gpu_active = false;
+	// Back to the CPU path: the surface holds all clusters, it is rebuilt on the next selection.
+	dynamic_mesh.unref();
+	set_mesh(Ref<Mesh>());
+	capacity = 0;
+	last_count = 0;
+	dirty = true;
+}
+
+void BBMeshInstance::_gpu_update(float p_global_threshold) {
+	View view;
+	if (!_get_view(view) || !gpu.is_valid()) {
+		return;
+	}
+	Camera3D *cam = get_viewport()->get_camera_3d();
+	const Transform3D xf = get_global_transform();
+	BBMeshGPU::SelectParams params;
+	params.camera_local = view.local;
+	params.pixel_factor = view.factor;
+	params.threshold_px = MAX(error_threshold_px, p_global_threshold);
+	if ((bool)GLOBAL_GET("rendering/bb_mesh/gpu_culling")) {
+		// Culling in object space needs a uniform scale and no mirroring (the planes and the normal cones are
+		// not valid otherwise); everything is then simply drawn.
+		const Vector3 sc = xf.basis.get_scale_abs();
+		const float lo = MIN(sc.x, MIN(sc.y, sc.z)), hi = MAX(sc.x, MAX(sc.y, sc.z));
+		const bool uniform = lo > 1e-6f && hi / lo < 1.01f;
+		if (uniform && cam) {
+			const Vector<Plane> world = cam->get_frustum();
+			if (world.size() == 6) {
+				params.frustum_culling = true;
+				for (int i = 0; i < 6; i++) {
+					Vector3 n = xf.basis.xform_inv(world[i].normal);
+					const float d = world[i].d - world[i].normal.dot(xf.origin);
+					const float len = n.length();
+					params.planes[i] = Plane(n / len, d / len);
+				}
+			}
+			// The cone test assumes view rays from the camera position: not valid for an orthogonal camera
+			// (parallel rays) and not for mirrored transforms (front faces turn around).
+			params.cone_culling = cam->get_projection() == Camera3D::PROJECTION_PERSPECTIVE && xf.basis.determinant() > 0.0f && _cones_valid_for_material();
+		}
+	}
+	gpu->queue_select(params);
+	RS::get_singleton()->call_on_render_thread(callable_mp(gpu.ptr(), &BBMeshGPU::run_pending));
+}
+
+int BBMeshInstance::get_gpu_cluster_count() const {
+	return gpu.is_valid() && gpu->is_ready() ? gpu->read_back_command_count() : 0;
+}
+
+int BBMeshInstance::get_gpu_triangle_count() const {
+	return gpu.is_valid() && gpu->is_ready() ? gpu->read_back_index_count() / 3 : 0;
+}
+#else
+int BBMeshInstance::get_gpu_cluster_count() const {
+	return 0;
+}
+
+int BBMeshInstance::get_gpu_triangle_count() const {
+	return 0;
+}
+#endif
+
 float BBMeshInstance::_compute_global_threshold(int p_budget) {
 	const uint64_t frame = Engine::get_singleton()->get_process_frames();
 	// The shared threshold changes slowly; recompute it only every few frames.
@@ -235,6 +381,22 @@ void BBMeshInstance::_run_scheduler() {
 	};
 	Vector<Job> jobs;
 	for (BBMeshInstance *inst : instances) {
+#ifdef RD_ENABLED
+		if (inst->cluster_data.is_valid() && inst->cluster_data->get_cluster_count() > 0) {
+			const bool want = inst->_gpu_wanted() && inst->is_inside_tree();
+			if (inst->gpu_active && !want) {
+				inst->_gpu_teardown();
+			} else if (!inst->gpu_active && want) {
+				inst->_gpu_setup();
+			}
+			if (inst->gpu_active) {
+				if (inst->is_visible_in_tree()) {
+					inst->_gpu_update(gthr);
+				}
+				continue;
+			}
+		}
+#endif
 		if (inst->cluster_data.is_null() || inst->cluster_data->get_cluster_count() == 0 || !inst->is_visible_in_tree() || inst->time_since_update < inst->update_interval) {
 			continue;
 		}
@@ -269,15 +431,24 @@ void BBMeshInstance::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_update_interval", "seconds"), &BBMeshInstance::set_update_interval);
 	ClassDB::bind_method(D_METHOD("get_update_interval"), &BBMeshInstance::get_update_interval);
 	ClassDB::bind_method(D_METHOD("get_selected_triangle_count"), &BBMeshInstance::get_selected_triangle_count);
+	ClassDB::bind_method(D_METHOD("is_gpu_active"), &BBMeshInstance::is_gpu_active);
+	ClassDB::bind_method(D_METHOD("get_gpu_cluster_count"), &BBMeshInstance::get_gpu_cluster_count);
+	ClassDB::bind_method(D_METHOD("get_gpu_triangle_count"), &BBMeshInstance::get_gpu_triangle_count);
+	ClassDB::bind_method(D_METHOD("set_cone_culling", "mode"), &BBMeshInstance::set_cone_culling);
+	ClassDB::bind_method(D_METHOD("get_cone_culling"), &BBMeshInstance::get_cone_culling);
 	ClassDB::bind_method(D_METHOD("update_now", "camera_world", "pixel_factor"), &BBMeshInstance::update_now);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "cluster_data", PROPERTY_HINT_RESOURCE_TYPE, "BBMeshData"), "set_cluster_data", "get_cluster_data");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "error_threshold_px", PROPERTY_HINT_RANGE, "0.1,16,0.1,or_greater"), "set_error_threshold_px", "get_error_threshold_px");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "triangle_budget", PROPERTY_HINT_RANGE, "0,100000000,1000,or_greater"), "set_triangle_budget", "get_triangle_budget");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "cone_culling", PROPERTY_HINT_ENUM, "Automatic,On,Off"), "set_cone_culling", "get_cone_culling");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "update_interval", PROPERTY_HINT_RANGE, "0,1,0.01,suffix:s"), "set_update_interval", "get_update_interval");
 }
 
 void BBMeshInstance::set_cluster_data(const Ref<BBMeshData> &p_data) {
+#ifdef RD_ENABLED
+	_gpu_teardown();
+#endif
 	cluster_data = p_data;
 	dirty = true;
 	dynamic_mesh.unref();
@@ -305,6 +476,9 @@ void BBMeshInstance::_notification(int p_what) {
 			set_process(cluster_data.is_valid());
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
+#ifdef RD_ENABLED
+			_gpu_teardown();
+#endif
 			instances.erase(this);
 		} break;
 		case NOTIFICATION_PROCESS: {

@@ -31,6 +31,7 @@
 #pragma once
 
 #include "bb_mesh_data.h"
+#include "bb_mesh_gpu.h"
 
 #include "scene/3d/mesh_instance_3d.h"
 
@@ -59,6 +60,21 @@ class BBMeshInstance : public MeshInstance3D {
 	float last_factor = 0.0f;
 	float last_global_threshold = 0.0f;
 	uint64_t last_update_frame = 0;
+
+#ifdef RD_ENABLED
+	// GPU path (rendering/bb_mesh/gpu, Forward+): the surface holds the indices of all clusters and a compute shader
+	// writes the draw commands every frame; see BBMeshGPU and the cluster draw hook in RenderForwardClustered.
+	Ref<BBMeshGPU> gpu;
+	bool gpu_active = false;
+	int cone_culling = 0; // 0 = automatic (from the material), 1 = on, 2 = off.
+	bool _gpu_wanted() const;
+	void _gpu_setup();
+	void _gpu_teardown();
+	void _gpu_update(float p_global_threshold);
+	bool _cones_valid_for_material() const;
+	static void _gpu_render_thread_set(Ref<BBMeshGPU> p_gpu, RID p_mesh);
+	static void _gpu_render_thread_clear(RID p_mesh);
+#endif
 
 	struct View {
 		Vector3 local;
@@ -100,6 +116,18 @@ public:
 	void set_update_interval(float p_v) { update_interval = MAX(p_v, 0.0f); }
 	float get_update_interval() const { return update_interval; }
 	int get_selected_triangle_count() const { return selected_indices / 3; }
+	bool is_gpu_active() const {
+#ifdef RD_ENABLED
+		return gpu_active;
+#else
+		return false;
+#endif
+	}
+	// Stalls the GPU: number of clusters / triangles the last GPU selection drew in the color pass (tests).
+	int get_gpu_cluster_count() const;
+	int get_gpu_triangle_count() const;
+	void set_cone_culling(int p_mode) { cone_culling = CLAMP(p_mode, 0, 2); }
+	int get_cone_culling() const { return cone_culling; }
 	static int get_view_triangle_count();
 	// CPU time of the last BBMesh scheduler run (selection and index updates), in milliseconds.
 	static double get_scheduler_time_ms() { return scheduler_ms; }

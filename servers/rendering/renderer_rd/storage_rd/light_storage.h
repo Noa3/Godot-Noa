@@ -358,6 +358,7 @@ private:
 		// Godot-Noa: baked reflection probes. force_capture ignores the baked data, capture_done says that the capture was filtered completely.
 		bool force_capture = false;
 		bool capture_done = false;
+		uint32_t room_bits = 0; // The rooms whose objects the probe may light (0 = all).
 		int restore_atlas_size = 0; // The atlas is set back to this size when the capture was made with another one (0 = no).
 
 		RendererRD::ForwardID forward_id = -1;
@@ -388,7 +389,7 @@ private:
 		uint32_t ambient_mode;
 		float exposure_normalization;
 		float light_reference; // Godot-Noa: ambient light around the probe when it was captured, patched in on the GPU (0 = unknown).
-		uint32_t pad1;
+		uint32_t room_bits; // Godot-Noa: the rooms whose objects the probe may light (0 = all)
 		uint32_t pad2;
 		float local_matrix[16]; // up to here for spot and omni, rest is for directional
 	};
@@ -426,6 +427,11 @@ private:
 		PackedInt32Array bsp_tree;
 		float specular_intensity = 0.0f;
 
+		// Godot-Noa: the probes resampled on a regular grid, so that moving objects can be lit per pixel.
+		RID probe_grid_texture;
+		Vector3i probe_grid_size;
+		bool probe_grid_failed = false;
+
 		struct BSP {
 			static const int32_t EMPTY_LEAF = INT32_MIN;
 			float plane[4];
@@ -441,6 +447,7 @@ private:
 	float lightmap_probe_capture_update_speed = 4;
 
 	mutable RID_Owner<Lightmap, true> lightmap_owner;
+	static bool _lightmap_tap_sh(const Lightmap *p_lightmap, const Vector3 &p_point, Color *r_sh);
 
 	Vector<RID> shadowmask_textures;
 
@@ -1011,6 +1018,7 @@ public:
 	virtual void reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) override;
 	virtual bool reflection_probe_instance_load_baked(RID p_instance, RID p_reflection_atlas) override;
 	virtual void reflection_probe_instance_request_capture(RID p_instance, int p_restore_atlas_size) override;
+	virtual void reflection_probe_instance_set_room_bits(RID p_instance, uint32_t p_bits) override;
 	virtual Dictionary reflection_probe_instance_get_capture(RID p_instance) override;
 
 	virtual AABB reflection_probe_get_aabb(RID p_probe) const override;
@@ -1162,6 +1170,11 @@ public:
 	virtual AABB lightmap_get_aabb(RID p_lightmap) const override;
 	virtual bool lightmap_is_interior(RID p_lightmap) const override;
 	virtual void lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point, Color *r_sh) override;
+
+	// Godot-Noa: per pixel light of moving objects. Returns a 3D texture (RGBA16F, 7 slabs of the grid on top of each other, each
+	// holding four of the 27 SH numbers) and its cell counts, or an empty RID if the lightmap has no probes or the setting is off.
+	RID lightmap_get_probe_grid(RID p_lightmap, Vector3i &r_size);
+	static bool probe_grids_enabled();
 	virtual void lightmap_set_probe_capture_update_speed(float p_speed) override;
 
 	Dependency *lightmap_get_dependency(RID p_lightmap) const;

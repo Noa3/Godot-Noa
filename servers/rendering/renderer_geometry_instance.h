@@ -117,6 +117,7 @@ public:
 	virtual void set_lod_bias(float p_lod_bias) = 0;
 	virtual void set_shader_compile_mode(RSE::ShaderCompileMode p_mode) = 0;
 	virtual void set_layer_mask(uint32_t p_layer_mask) = 0;
+	virtual void set_room_bits(uint32_t p_room_bits) {} // Godot-Noa: room isolation of reflection probes.
 	virtual void set_fade_range(bool p_enable_near, float p_near_begin, float p_near_end, bool p_enable_far, float p_far_begin, float p_far_end) = 0;
 	virtual void set_parent_fade_alpha(float p_alpha) = 0;
 	virtual void set_transparency(float p_transparency) = 0;
@@ -173,6 +174,7 @@ public:
 	bool use_aabb_center = true;
 
 	uint32_t layer_mask = 1;
+	uint32_t room_bits = 0;
 	bool rt_shadow_caster = true; // RendererSceneCull::is_shadow_cast_by(..., SHADOW_RENDERER_PATH_TRACER).
 	bool rt_shadows_only = false; // cast_shadows == SHADOW_CASTING_SETTING_SHADOWS_ONLY.
 	bool rt_self_shadowing = false; // cast_shadows == SHADOW_CASTING_SETTING_SELF_SHADOWING.
@@ -221,6 +223,7 @@ public:
 	virtual void set_lod_bias(float p_lod_bias) override;
 	virtual void set_shader_compile_mode(RSE::ShaderCompileMode p_mode) override;
 	virtual void set_layer_mask(uint32_t p_layer_mask) override;
+	virtual void set_room_bits(uint32_t p_room_bits) override;
 	virtual void set_fade_range(bool p_enable_near, float p_near_begin, float p_near_end, bool p_enable_far, float p_far_begin, float p_far_end) override;
 	virtual void set_parent_fade_alpha(float p_alpha) override;
 	virtual void set_transparency(float p_transparency) override;

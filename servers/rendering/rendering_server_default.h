@@ -1009,6 +1009,7 @@ public:
 
 	FUNC2(instance_set_ignore_culling, RID, bool)
 	FUNC3(instance_set_cull_hidden, RID, bool, bool)
+	FUNC2(instance_set_room_bits, RID, uint32_t)
 
 	// don't use these in a game!
 	FUNC2RC(Vector<ObjectID>, instances_cull_aabb, const AABB &, RID)

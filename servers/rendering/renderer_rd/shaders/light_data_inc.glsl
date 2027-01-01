@@ -53,7 +53,7 @@ struct ReflectionData {
 	uint ambient_mode;
 	float exposure_normalization;
 	float light_reference; // Godot-Noa: ambient light around the probe when it was captured (0 = unknown)
-	float pad1;
+	uint room_bits; // Godot-Noa: the rooms whose objects the probe may light (0 = all)
 	float pad2;
 	//0-8 is intensity,8-9 is ambient, mode
 	mat4 local_matrix; // up to here for spot and omni, rest is for directional

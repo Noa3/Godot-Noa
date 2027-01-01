@@ -3324,6 +3324,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("instance_set_visibility_parent", "instance", "parent"), &RenderingServer::instance_set_visibility_parent);
 	ClassDB::bind_method(D_METHOD("instance_set_ignore_culling", "instance", "enabled"), &RenderingServer::instance_set_ignore_culling);
 	ClassDB::bind_method(D_METHOD("instance_set_cull_hidden", "instance", "hidden", "keep_shadows"), &RenderingServer::instance_set_cull_hidden, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("instance_set_room_bits", "instance", "bits"), &RenderingServer::instance_set_room_bits);
 
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_flag", "instance", "flag", "enabled"), &RenderingServer::instance_geometry_set_flag);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_cast_shadows_setting", "instance", "shadow_casting_setting"), &RenderingServer::instance_geometry_set_cast_shadows_setting);
@@ -4040,6 +4041,12 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/probe_capture/update_speed", PROPERTY_HINT_RANGE, "0.001,256,0.001"), 15);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/primitive_meshes/texel_size", PROPERTY_HINT_RANGE, "0.001,100,0.001"), 0.2);
 	GLOBAL_DEF("rendering/lightmapping/lightmap_gi/use_bicubic_filter", true);
+	GLOBAL_DEF("rendering/lightmapping/lightmap_gi/per_pixel_probes", false);
+	GLOBAL_DEF("rendering/lightmapping/lightmap_gi/adaptive_probe_placement", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/adaptive_probe_levels", PROPERTY_HINT_RANGE, "0,3,1"), 2);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/adaptive_probe_max_count", PROPERTY_HINT_RANGE, "64,100000,1,or_greater"), 10000);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/adaptive_probe_plain_spacing", PROPERTY_HINT_RANGE, "1,2,1"), 2);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/lightmap_gi/probe_grid_cell_size", PROPERTY_HINT_RANGE, "0.1,16,0.05,or_greater,suffix:m"), 1.0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/max_visible_lightmaps", PROPERTY_HINT_RANGE, "8,32,1", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), 8);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/probe_ray_count", PROPERTY_HINT_ENUM, "8 (Fastest),16,32,64,96,128 (Slowest)"), 1);

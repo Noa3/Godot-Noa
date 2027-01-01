@@ -2188,6 +2188,12 @@ bool LightStorage::reflection_probe_instance_load_baked(RID p_instance, RID p_re
 	return true;
 }
 
+void LightStorage::reflection_probe_instance_set_room_bits(RID p_instance, uint32_t p_bits) {
+	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(rpi);
+	rpi->room_bits = p_bits & 0xFFF;
+}
+
 void LightStorage::reflection_probe_instance_request_capture(RID p_instance, int p_restore_atlas_size) {
 	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
@@ -2444,6 +2450,7 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 		reflection_ubo.box_offset[1] = origin_offset.y;
 		reflection_ubo.box_offset[2] = origin_offset.z;
 		reflection_ubo.mask = probe->reflection_mask;
+		reflection_ubo.room_bits = rpi->room_bits;
 
 		reflection_ubo.intensity = probe->intensity;
 		reflection_ubo.blend_distance = probe->blend_distance;
@@ -2514,6 +2521,9 @@ void LightStorage::lightmap_initialize(RID p_lightmap) {
 void LightStorage::lightmap_free(RID p_rid) {
 	lightmap_set_textures(p_rid, RID(), false);
 	Lightmap *lightmap = lightmap_owner.get_or_null(p_rid);
+	if (lightmap->probe_grid_texture.is_valid()) {
+		RD::get_singleton()->free_rid(lightmap->probe_grid_texture);
+	}
 	lightmap->dependency.deleted_notify(p_rid);
 	lightmap_owner.free(p_rid);
 }
@@ -2635,6 +2645,12 @@ void LightStorage::lightmap_set_probe_capture_data(RID p_lightmap, const PackedV
 		ERR_FAIL_COND((p_bsp_tree.size() % 6) != 0);
 	}
 
+	if (lm->probe_grid_texture.is_valid()) {
+		RD::get_singleton()->free_rid(lm->probe_grid_texture);
+		lm->probe_grid_texture = RID();
+	}
+	lm->probe_grid_failed = false;
+
 	lm->points = p_points;
 	lm->bsp_tree = p_bsp_tree;
 	lm->point_sh = p_point_sh;
@@ -2684,16 +2700,14 @@ Dependency *LightStorage::lightmap_get_dependency(RID p_lightmap) const {
 	return &lm->dependency;
 }
 
-void LightStorage::lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point, Color *r_sh) {
-	Lightmap *lm = lightmap_owner.get_or_null(p_lightmap);
-	ERR_FAIL_NULL(lm);
-
+// Returns false when the point is outside of the probes.
+bool LightStorage::_lightmap_tap_sh(const Lightmap *lm, const Vector3 &p_point, Color *r_sh) {
 	for (int i = 0; i < 9; i++) {
 		r_sh[i] = Color(0, 0, 0, 0);
 	}
 
 	if (!lm->points.size() || !lm->bsp_tree.size() || !lm->tetrahedra.size()) {
-		return;
+		return false;
 	}
 
 	static_assert(sizeof(Lightmap::BSP) == 24);
@@ -2703,20 +2717,20 @@ void LightStorage::lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point,
 	while (node >= 0) {
 		if (Plane(bsp[node].plane[0], bsp[node].plane[1], bsp[node].plane[2], bsp[node].plane[3]).is_point_over(p_point)) {
 #ifdef DEBUG_ENABLED
-			ERR_FAIL_COND(bsp[node].over >= 0 && bsp[node].over < node);
+			ERR_FAIL_COND_V(bsp[node].over >= 0 && bsp[node].over < node, false);
 #endif
 
 			node = bsp[node].over;
 		} else {
 #ifdef DEBUG_ENABLED
-			ERR_FAIL_COND(bsp[node].under >= 0 && bsp[node].under < node);
+			ERR_FAIL_COND_V(bsp[node].under >= 0 && bsp[node].under < node, false);
 #endif
 			node = bsp[node].under;
 		}
 	}
 
 	if (node == Lightmap::BSP::EMPTY_LEAF) {
-		return; //nothing could be done
+		return false; //nothing could be done
 	}
 
 	node = Math::abs(node) - 1;
@@ -2732,6 +2746,150 @@ void LightStorage::lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point,
 			r_sh[j] += sh_colors[i][j] * c;
 		}
 	}
+	return true;
+}
+
+void LightStorage::lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point, Color *r_sh) {
+	Lightmap *lm = lightmap_owner.get_or_null(p_lightmap);
+	ERR_FAIL_NULL(lm);
+	_lightmap_tap_sh(lm, p_point, r_sh);
+}
+
+// Godot-Noa: the probes of a lightmap resampled on a regular grid over its bounds, one cell per probe_grid_cell_size (the grid is
+// made coarser if it would get too big). The grid texture is 3D with seven slabs of the grid on top of each other (slab s holds the
+// SH numbers 4s to 4s+3 of the 9 * 3 = 27 numbers; the shader fetches each slab with the hardware filter). Cells outside of the
+// probes take the value of their nearest cells inside, so the edges do not fade to black.
+bool LightStorage::probe_grids_enabled() {
+	return GLOBAL_GET("rendering/lightmapping/lightmap_gi/per_pixel_probes");
+}
+
+RID LightStorage::lightmap_get_probe_grid(RID p_lightmap, Vector3i &r_size) {
+	Lightmap *lm = lightmap_owner.get_or_null(p_lightmap);
+	ERR_FAIL_NULL_V(lm, RID());
+	if (lm->probe_grid_texture.is_valid()) {
+		r_size = lm->probe_grid_size;
+		return lm->probe_grid_texture;
+	}
+	if (lm->probe_grid_failed || !lm->points.size() || !lm->bsp_tree.size() || !lm->tetrahedra.size() || lm->bounds.size.x <= 0.0 || lm->bounds.size.y <= 0.0 || lm->bounds.size.z <= 0.0) {
+		return RID();
+	}
+
+	const int max_cells = 1 << 18;
+	float cell = MAX(0.05f, float(GLOBAL_GET("rendering/lightmapping/lightmap_gi/probe_grid_cell_size")));
+	Vector3i size;
+	while (true) {
+		size = Vector3i(CLAMP(int(Math::ceil(lm->bounds.size.x / cell)), 2, 512), CLAMP(int(Math::ceil(lm->bounds.size.y / cell)), 2, 512), CLAMP(int(Math::ceil(lm->bounds.size.z / cell)), 2, 512));
+		if (int64_t(size.x) * size.y * size.z <= max_cells) {
+			break;
+		}
+		cell *= 1.25f;
+	}
+	const int count = size.x * size.y * size.z;
+
+	LocalVector<float> values; // 27 numbers per cell.
+	values.resize(count * 27);
+	LocalVector<uint8_t> valid;
+	valid.resize(count);
+	auto cell_index = [&](int x, int y, int z) { return (z * size.y + y) * size.x + x; };
+	int valid_count = 0;
+	for (int z = 0; z < size.z; z++) {
+		for (int y = 0; y < size.y; y++) {
+			for (int x = 0; x < size.x; x++) {
+				const Vector3 p = lm->bounds.position + lm->bounds.size * Vector3((x + 0.5f) / size.x, (y + 0.5f) / size.y, (z + 0.5f) / size.z);
+				Color sh[9];
+				const int at = cell_index(x, y, z);
+				const bool ok = _lightmap_tap_sh(lm, p, sh);
+				valid[at] = ok ? 1 : 0;
+				valid_count += ok ? 1 : 0;
+				for (int j = 0; j < 9; j++) {
+					values[at * 27 + j * 3 + 0] = sh[j].r;
+					values[at * 27 + j * 3 + 1] = sh[j].g;
+					values[at * 27 + j * 3 + 2] = sh[j].b;
+				}
+			}
+		}
+	}
+	if (valid_count == 0) {
+		lm->probe_grid_failed = true;
+		return RID();
+	}
+	// Spread the values into the cells outside of the probes, one layer of cells per pass.
+	for (int pass = 0; pass < 64 && valid_count < count; pass++) {
+		LocalVector<uint8_t> next;
+		next.resize(valid.size());
+		for (uint32_t i = 0; i < valid.size(); i++) {
+			next[i] = valid[i];
+		}
+		for (int z = 0; z < size.z; z++) {
+			for (int y = 0; y < size.y; y++) {
+				for (int x = 0; x < size.x; x++) {
+					const int at = cell_index(x, y, z);
+					if (valid[at]) {
+						continue;
+					}
+					float sum[27] = {};
+					int neighbors = 0;
+					const int offsets[6][3] = { { -1, 0, 0 }, { 1, 0, 0 }, { 0, -1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 } };
+					for (const int (&o)[3] : offsets) {
+						const int nx = x + o[0], ny = y + o[1], nz = z + o[2];
+						if (nx < 0 || ny < 0 || nz < 0 || nx >= size.x || ny >= size.y || nz >= size.z) {
+							continue;
+						}
+						const int n_at = cell_index(nx, ny, nz);
+						if (!valid[n_at]) {
+							continue;
+						}
+						for (int k = 0; k < 27; k++) {
+							sum[k] += values[n_at * 27 + k];
+						}
+						neighbors++;
+					}
+					if (neighbors > 0) {
+						for (int k = 0; k < 27; k++) {
+							values[at * 27 + k] = sum[k] / neighbors;
+						}
+						next[at] = 1;
+						valid_count++;
+					}
+				}
+			}
+		}
+		for (uint32_t i = 0; i < valid.size(); i++) {
+			valid[i] = next[i];
+		}
+	}
+
+	// Slab s, texel (x, y, s * size.z + z): numbers 4s .. 4s+3 of the cell (the 28th is zero).
+	Vector<uint8_t> data;
+	data.resize(size_t(count) * 7 * 4 * 2);
+	uint16_t *out = reinterpret_cast<uint16_t *>(data.ptrw());
+	for (int s = 0; s < 7; s++) {
+		for (int z = 0; z < size.z; z++) {
+			for (int y = 0; y < size.y; y++) {
+				for (int x = 0; x < size.x; x++) {
+					const int at = cell_index(x, y, z);
+					const size_t texel = (size_t(s * size.z + z) * size.y + y) * size.x + x;
+					for (int k = 0; k < 4; k++) {
+						const int n = s * 4 + k;
+						out[texel * 4 + k] = Math::make_half_float(n < 27 ? values[at * 27 + n] : 0.0f);
+					}
+				}
+			}
+		}
+	}
+
+	RD::TextureFormat tf;
+	tf.format = RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
+	tf.width = size.x;
+	tf.height = size.y;
+	tf.depth = size.z * 7;
+	tf.texture_type = RD::TEXTURE_TYPE_3D;
+	tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT;
+	Vector<Vector<uint8_t>> slices;
+	slices.push_back(data);
+	lm->probe_grid_texture = RD::get_singleton()->texture_create(tf, RD::TextureView(), slices);
+	lm->probe_grid_size = size;
+	return lm->probe_grid_texture;
 }
 
 bool LightStorage::lightmap_is_interior(RID p_lightmap) const {

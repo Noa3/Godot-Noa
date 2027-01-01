@@ -10,8 +10,9 @@
 //  MODE_SHAFTS: at reduced size, march from the camera to the surface (or to the maximum distance in front of the sky),
 //               ask the shadow map of the sun at every step, and add up the scattered light with the transmittance of
 //               the air. Writes the light (R) and the view depth the ray ended at (G).
-//  MODE_APPLY:  upsample the shaft image with weights that follow the depth (so the shafts do not bleed over edges),
-//               multiply by the phase function of the direction, and add the result to the colour image.
+//  MODE_BLUR:   smooth the shaft image at its own size with weights that follow the depth, over more than the pattern of
+//               the noise; only then is it cheap to upsample it with four reads (post_process_god_rays_blend.glsl, which
+//               adds it to the colour image).
 //
 // The shadow data is the one the renderer uploaded for this render: the list of directional lights and the atlas with
 // their shadow maps. Both renderers that use compositor effects (Forward+ and Mobile) keep it in the same place.
@@ -35,31 +36,7 @@ layout(push_constant, std430) uniform Params {
 }
 params;
 
-// The depth a shaft pixel is compared by: the view depth of the surface, or far beyond the largest distance for the sky.
-float shaft_depth(float p_depth_buffer) {
-	if (p_depth_buffer <= 0.000001) { // Reversed depth: 0 is the far plane, nothing was drawn there.
-		return params.shape.w * 4.0;
-	}
-	float z = params.depth.x * p_depth_buffer + params.depth.y;
-	float w = params.depth.z * p_depth_buffer + params.depth.w;
-	return abs(z / w);
-}
-
-// Henyey-Greenstein, divided by its value toward the sun (1 looking at the sun, smaller the farther away), plus a share that
-// scatters evenly in all directions so that the shafts also show with the sun off the screen.
-float phase_ratio(float p_cos) {
-	float g = params.phase.x;
-	float one_minus = 1.0 - g;
-	float denominator = max(1.0 + g * g - 2.0 * g * p_cos, 0.0001);
-	float lobe = pow((one_minus * one_minus) / denominator, 1.5);
-	return mix(lobe, 1.0, params.phase.z);
-}
-
-// Not normalized, the z is -1: a point of the ray at view depth t is at ray * t.
-vec3 view_ray(vec2 p_uv) {
-	vec2 ndc = p_uv * 2.0 - 1.0;
-	return vec3((ndc.x + params.ray.y) * params.ray.x, (ndc.y + params.ray.w) * params.ray.z, -1.0);
-}
+#include "post_process_god_rays_shadow_inc.glsl"
 
 #if defined(MODE_SHAFTS)
 
@@ -165,12 +142,10 @@ void main() {
 	imageStore(dest_shafts, pos, vec4(scatter, end_depth, 0.0, 0.0));
 }
 
-#elif defined(MODE_APPLY)
+#elif defined(MODE_BLUR)
 
-layout(set = 0, binding = 0) uniform sampler2D source_color;
-layout(set = 0, binding = 1) uniform texture2D source_shafts;
-layout(set = 0, binding = 2) uniform texture2D depth_texture;
-layout(rgba16f, set = 1, binding = 0) uniform restrict writeonly image2D dest_color;
+layout(set = 0, binding = 0) uniform texture2D source_shafts;
+layout(rg16f, set = 1, binding = 0) uniform restrict writeonly image2D dest_shafts;
 
 void main() {
 	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
@@ -178,42 +153,24 @@ void main() {
 		return;
 	}
 
-	vec2 uv = (vec2(pos) + 0.5) / vec2(params.size);
-	vec4 color = textureLod(source_color, uv, 0.0);
+	ivec2 low_max = params.size - 1;
+	vec2 center = texelFetch(source_shafts, pos, 0).rg;
 
-	vec3 ray = normalize(view_ray(uv));
-	float phase = phase_ratio(dot(ray, params.sun_view.xyz));
-
-	float shaft = 0.0;
-	if (phase > 0.002) {
-		float depth_here = shaft_depth(texelFetch(depth_texture, pos, 0).r);
-
-		// The 4x4 shaft pixels around this pixel, weighted by distance (a Gaussian about one shaft pixel wide, which covers the
-		// pattern of the noise) and by how close their depth is to the depth here, so that edges stay sharp.
-		int block = int(params.phase.y + 0.5);
-		vec2 low = (vec2(pos) - float(block / 2)) / float(block);
-		ivec2 base = ivec2(floor(low));
-		ivec2 low_max = textureSize(source_shafts, 0) - 1;
-
-		float sum = 0.0;
-		float weights = 0.0;
-		for (int y = -1; y <= 2; y++) {
-			for (int x = -1; x <= 2; x++) {
-				ivec2 tap = base + ivec2(x, y);
-				vec2 offset = vec2(tap) - low;
-				float spatial = exp(-dot(offset, offset) * 0.7);
-				vec2 s = texelFetch(source_shafts, clamp(tap, ivec2(0), low_max), 0).rg;
-				float relative = abs(s.g - depth_here) / max(depth_here, 0.5);
-				float w = spatial * max(exp(-relative * 16.0), 0.0001);
-				sum += s.r * w;
-				weights += w;
-			}
+	// 5x5 pixels with the weights (1 2 2 2 1): a box four wide convolved with a box two wide, which has no response at the
+	// period of the 4x4 noise pattern. The depth weight keeps the shafts from bleeding over edges.
+	const float weights_1d[5] = float[5](1.0, 2.0, 2.0, 2.0, 1.0);
+	float sum = 0.0;
+	float total = 0.0;
+	for (int y = -2; y <= 2; y++) {
+		for (int x = -2; x <= 2; x++) {
+			vec2 s = texelFetch(source_shafts, clamp(pos + ivec2(x, y), ivec2(0), low_max), 0).rg;
+			float relative = abs(s.g - center.g) / max(center.g, 0.5);
+			float w = weights_1d[x + 2] * weights_1d[y + 2] * max(exp(-relative * 16.0), 0.0001);
+			sum += s.r * w;
+			total += w;
 		}
-		shaft = sum / max(weights, 0.000001);
 	}
-
-	color.rgb += params.tint.rgb * (shaft * phase * params.shape.y * params.scale.y);
-	imageStore(dest_color, pos, color);
+	imageStore(dest_shafts, pos, vec4(sum / max(total, 0.000001), center.g, 0.0, 0.0));
 }
 
 #endif

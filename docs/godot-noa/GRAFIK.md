@@ -20,7 +20,7 @@ Module `modules/render_quality`. Four levels plus `Custom`:
 | High | MSAA 2x + SMAA | 100 % | soft (medium), 4096 | SSAO, SSIL, SSR, glow, volumetric fog |
 | Ultra | MSAA 4x + SMAA + TAA (Forward+ only) | 100 % | soft (high), 8192 | everything, also SDFGI (64 rays without the GI ladder, if the environment asks for it), SSAO/SSIL/SSR at full resolution |
 
-The levels also set anisotropic filtering (2x to 16x), the mesh LOD threshold and the quality of SSAO, SSIL, SSR, subsurface scattering, SDFGI and volumetric fog.
+The levels also set anisotropic filtering (2x to 16x), the mesh LOD threshold and the quality of SSAO, SSIL, SSR, subsurface scattering, SDFGI and volumetric fog. The light shafts of the post-processing module (`PostProcessGodRays`) follow the level too: Low switches them off, Medium uses a cheap setting (see GOD_RAYS.md).
 
 - Choose the level in the project settings (`rendering/quality/level`) or from a script, also at run time:
 

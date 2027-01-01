@@ -108,3 +108,96 @@ static func views_from_positions(positions: PackedVector3Array, grid: int, spher
 			for di in 2:
 				mask[(i0 + di) + (j0 + dj) * grid] = 1
 	return mask
+
+
+## Strips: the impostor quad is drawn as this many horizontal strips, each only as wide as the object is
+## there. The atlas stores, for every patch of four neighbouring views (the views one quad blends) and every
+## band, the columns the silhouette of the object covers from any direction inside the patch.
+const STRIP_BANDS := 8
+## The widest strip table: the smallest texture width every renderer has.
+const STRIP_MAX_WIDTH := 2048
+
+
+## Direction of the (fractional) frame position [param cell] (see [method frame_dir]).
+static func cell_dir(cell: Vector2, grid: int, sphere := false) -> Vector3:
+	var t := cell / (grid - 1) * 2.0 - Vector2.ONE
+	if sphere:
+		var h := 1.0 - absf(t.x) - absf(t.y)
+		if h < 0.0:
+			t = Vector2((1.0 - absf(t.y)) * _sign(t.x), (1.0 - absf(t.x)) * _sign(t.y))
+		return Vector3(t.x, h, t.y).normalized()
+	var p := Vector2(t.x + t.y, t.x - t.y) * 0.5
+	var y := 1.0 - absf(p.x) - absf(p.y)
+	return Vector3(p.x, maxf(y, 0.0), p.y).normalized()
+
+
+## The silhouette record of one picture ([param image], alpha = coverage): per band two bytes (column min,
+## column max) in 1/255 of the picture width, rounded outwards. Every pixel with an alpha above zero counts
+## (nothing thin may be missed), and the band reaches a few rows over its edges. An empty band is (255, 0).
+@warning_ignore("integer_division")
+static func strips_of_picture(image: Image, bands := STRIP_BANDS) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(bands * 2)
+	var w := image.get_width()
+	var h := image.get_height()
+	var grow := maxi(2, h / 32)
+	if image.get_format() != Image.FORMAT_RGBA8:
+		image = image.duplicate() as Image
+		image.convert(Image.FORMAT_RGBA8)
+	for m in bands:
+		var y0 := maxi(m * h / bands - grow, 0)
+		var y1 := mini((m + 1) * h / bands + grow, h)
+		var used := image.get_region(Rect2i(0, y0, w, y1 - y0)).get_used_rect()
+		if used.size.x <= 0:
+			out[m * 2] = 255
+			out[m * 2 + 1] = 0
+		else:
+			out[m * 2] = clampi(floori(float(used.position.x) / w * 255.0), 0, 255)
+			out[m * 2 + 1] = clampi(ceili(float(used.end.x) / w * 255.0), 0, 255)
+	return out
+
+
+## Keeps the coverage of every picture when the mip levels shrink it (alpha-tested foliage thins out: a leaf
+## that fills 30 % of a texel at level 3 has alpha 0.3 and vanishes at the 0.5 test). [param page] is a
+## page of pictures of [param frame] pixels with [param frame_count] pictures per side, with mip levels.
+## Per picture and level the alpha is raised until as many texels pass 0.5 as passed at level 0 (relative to
+## the picture size), by at most [param max_boost]. Returns the new page.
+@warning_ignore("integer_division")
+static func keep_coverage_in_mips(page: Image, frame: int, frame_count: int, max_boost := 4.0) -> Image:
+	var data := page.get_data()
+	var size := page.get_width()
+	var levels := page.get_mipmap_count()
+	var base := page.get_mipmap_offset(0)
+	for fy in frame_count:
+		for fx in frame_count:
+			var passing := 0
+			for y in frame:
+				var row := base + ((fy * frame + y) * size + fx * frame) * 4 + 3
+				for x in frame:
+					if data[row + x * 4] >= 128:
+						passing += 1
+			if passing == 0:
+				continue
+			var fraction := float(passing) / float(frame * frame)
+			for level in range(1, levels + 1):
+				var fsize := frame >> level
+				var psize := size >> level
+				if fsize < 2:
+					break
+				var offset := page.get_mipmap_offset(level)
+				var alphas := PackedByteArray()
+				for y in fsize:
+					var row := offset + ((fy * fsize + y) * psize + fx * fsize) * 4 + 3
+					for x in fsize:
+						alphas.append(data[row + x * 4])
+				var target := clampi(roundi(fraction * fsize * fsize), 1, alphas.size())
+				alphas.sort()
+				var reach := alphas[alphas.size() - target]
+				if reach >= 128 or reach == 0:
+					continue
+				var boost := minf(127.5 / reach, max_boost)
+				for y in fsize:
+					var row := offset + ((fy * fsize + y) * psize + fx * fsize) * 4 + 3
+					for x in fsize:
+						data[row + x * 4] = mini(int(data[row + x * 4] * boost + 0.5), 255)
+	return Image.create_from_data(size, size, levels > 0, page.get_format(), data)

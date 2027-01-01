@@ -24,6 +24,8 @@ func _initialize() -> void:
 	_test_basis()
 	_test_globals()
 	_test_forest()
+	_test_strips()
+	_test_alpha_mips()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -182,3 +184,79 @@ func _test_forest() -> void:
 	check(chunk_a == chunk_b, "points in one chunk share a key")
 	check(chunk_a != chunk_c, "points in different chunks differ")
 	forest.queue_free()
+
+
+func _test_strips() -> void:
+	# a picture with a block over bands 2 and 3 (rows 16..31 of 64) and a dot in the last band
+	var image := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+	for y in range(18, 30):
+		for x in range(10, 40):
+			image.set_pixel(x, y, Color(1, 1, 1, 1))
+	image.set_pixel(5, 63, Color(1, 1, 1, 0.9))
+	var record := ImpostorMath.strips_of_picture(image)
+	check(record.size() == ImpostorMath.STRIP_BANDS * 2, "one record of two bytes per band")
+	for m in ImpostorMath.STRIP_BANDS:
+		var u0 := record[m * 2]
+		var u1 := record[m * 2 + 1]
+		match m:
+			2, 3:
+				check(u0 <= int(10.0 / 64.0 * 255.0) and u1 >= int(40.0 / 64.0 * 255.0), "band %d holds columns 10..39" % m)
+				check(u0 > 20 and u1 < 200, "band %d is tight (%d..%d)" % [m, u0, u1])
+			7:
+				check(u0 <= int(5.0 / 64.0 * 255.0) and u1 >= int(6.0 / 64.0 * 255.0) and u1 < 40, "band 7 holds only the dot at column 5")
+			_:
+				check(u0 > u1, "band %d is empty" % m)
+	image.fill(Color(1, 1, 1, 1))
+	record = ImpostorMath.strips_of_picture(image)
+	for m in ImpostorMath.STRIP_BANDS:
+		check(record[m * 2] == 0 and record[m * 2 + 1] == 255, "a full picture gives full bands")
+	for grid in [4, 8]:
+		for sphere in [false, true]:
+			for i in grid:
+				for j in grid:
+					var d1 := ImpostorMath.cell_dir(Vector2(i, j), grid, sphere)
+					var d2 := ImpostorMath.frame_dir(i, j, grid, sphere)
+					check((d1 - d2).length() < 1e-5, "cell_dir agrees with frame_dir at whole cells (%d %d %d %s)" % [grid, i, j, sphere])
+	var atlas := ImpostorAtlas.new()
+	atlas.grid = 4
+	check(not atlas.has_strips(), "an atlas without records has no strips")
+	atlas.variants = [{}, {}]
+	atlas.strip_bands = 8
+	atlas.strips.resize(2 * 9 * 8 * 2)
+	check(atlas.has_strips(), "records of the right size count as strips")
+	check(atlas.make_strip_table().get_width() == 72 and atlas.make_strip_table().get_height() == 2, "the strip table has a column per patch and band and a row per variant")
+	var mesh := ImpostorAtlas.make_strip_mesh(8)
+	check(mesh.get_surface_count() == 1 and (mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == 32, "the strip mesh has 8 quads")
+
+
+func _passing(page: Image, level: int) -> int:
+	var size := page.get_width()
+	var data := page.get_data()
+	var offset := page.get_mipmap_offset(level)
+	var psize := size >> level
+	var n := 0
+	for i in psize * psize:
+		if data[offset + i * 4 + 3] >= 128:
+			n += 1
+	return n
+
+
+func _test_alpha_mips() -> void:
+	# sparse foliage: every 4th pixel in a 3 x 3 pattern is solid, about 11 % of the picture; the mip
+	# levels average it to an alpha of 0.11 that never passes 0.5 without the boost
+	var frame := 32
+	var image := Image.create_empty(frame * 2, frame * 2, false, Image.FORMAT_RGBA8)
+	for y in frame * 2:
+		for x in frame * 2:
+			if x % 3 == 0 and y % 3 == 0:
+				image.set_pixel(x, y, Color(1, 1, 1, 1))
+	image.generate_mipmaps()
+	var before := _passing(image, 2)
+	var boosted := ImpostorMath.keep_coverage_in_mips(image, frame, 2)
+	var after := _passing(boosted, 2)
+	var wanted := int(round(0.111 * 8.0 * 8.0 * 4.0))  # level 2: pictures of 8 x 8 texels, four of them
+	check(before < wanted / 4, "without the boost the level 2 texels that pass the test are few (%d of about %d)" % [before, wanted])
+	check(absi(after - wanted) <= wanted / 3, "the boost keeps the coverage at level 2 (%d, wanted about %d)" % [after, wanted])
+	check(boosted.get_mipmap_count() == image.get_mipmap_count() and boosted.get_width() == image.get_width(), "the boosted page keeps its mip chain")
+	var level0 := _passing(boosted, 0)
+	check(level0 == _passing(image, 0), "level 0 is not touched")

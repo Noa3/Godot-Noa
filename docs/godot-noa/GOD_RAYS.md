@@ -81,6 +81,18 @@ Falls back to the picture-based rays when: the setting is off, the sun is not a 
 
 Compatibility renderer and Web: not possible at a sensible cost. Compatibility has no compositor effects, and spatial shaders cannot read the shadow map of a directional light there. The web export uses the Compatibility renderer, and the module is not built without the RenderingDevice.
 
+### Measurements on the PC (1080p, cost over "no effect")
+
+| | AMD iGPU, Forward+ | AMD iGPU, Mobile | RTX 5090 |
+|---|---|---|---|
+| Screen-space rays (default) | +5.0 ms | +4.9 ms | |
+| Shadow map, default (`shadow_downscale` 2, 24 steps) | +4.3 ms | +4.3 ms | about +0.04 ms |
+| Shadow map, cheap (`shadow_downscale` 4, 12 steps) | +1.57 ms | +1.54 ms | about +0.02 ms |
+
+Before the shafts were blended (composite of the whole image) the same settings cost +5.8 (screen-space), +6.0 (shadow map, default) and +3.7 ms (shadow map, cheap) on the iGPU. Per pass on the iGPU at the default shadow-map setting: march 2.81 ms, smooth 0.48 ms, blend 1.00 ms (`tests/god_rays --passes=<n>`).
+
+Advice: on weak GPUs (integrated graphics, phones) use the shadow-map version with `shadow_downscale = 4` and `shadow_samples = 12`; it is cheaper than the screen-space rays and shows real shadows. The march is the largest part, so the steps and the downscale are the settings that matter. The `Medium` quality level sets exactly this, `Low` switches the shafts off. On a fast GPU the cost is negligible at any setting.
+
 ### Measurements (cloud, software Vulkan lavapipe, 960×540)
 
 Forward+ and Mobile give almost the same image (mean difference 2 of 255); the manual sun vector shows the same as the light (difference 1). With energy 0 the rays disappear. Frame times on software Vulkan say little; measure them on the PC (`--time=300`, with and without `--rays`, also with `--samples=24` and `--scale=0.5`).

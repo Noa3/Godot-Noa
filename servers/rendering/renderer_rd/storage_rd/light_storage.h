@@ -289,10 +289,13 @@ private:
 		float baked_exposure = 1.0;
 
 		// Godot-Noa: baked capture (RSE::REFLECTION_PROBE_UPDATE_BAKED), one image per level of the atlas layer.
-		Vector<Ref<Image>> baked_mips;
-		int baked_atlas_size = 0;
-		float baked_light_reference = 0.0;
-		float baked_exposure_normalization = 1.0;
+		struct BakedVariant {
+			int atlas_size = 0;
+			Vector<Ref<Image>> mips;
+			float light_reference = 0.0;
+			float exposure_normalization = 1.0;
+		};
+		Vector<BakedVariant> baked_variants; // One per reflection atlas size the probe was baked for.
 
 		Dependency dependency;
 	};
@@ -355,6 +358,7 @@ private:
 		// Godot-Noa: baked reflection probes. force_capture ignores the baked data, capture_done says that the capture was filtered completely.
 		bool force_capture = false;
 		bool capture_done = false;
+		int restore_atlas_size = 0; // The atlas is set back to this size when the capture was made with another one (0 = no).
 
 		RendererRD::ForwardID forward_id = -1;
 
@@ -1004,9 +1008,9 @@ public:
 	virtual void reflection_probe_set_mesh_lod_threshold(RID p_probe, float p_ratio) override;
 
 	void reflection_probe_set_baked_exposure(RID p_probe, float p_exposure);
-	virtual void reflection_probe_set_baked_data(RID p_probe, const Array &p_mips, int p_atlas_size, float p_light_reference, float p_exposure_normalization) override;
+	virtual void reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) override;
 	virtual bool reflection_probe_instance_load_baked(RID p_instance, RID p_reflection_atlas) override;
-	virtual void reflection_probe_instance_request_capture(RID p_instance) override;
+	virtual void reflection_probe_instance_request_capture(RID p_instance, int p_restore_atlas_size) override;
 	virtual Dictionary reflection_probe_instance_get_capture(RID p_instance) override;
 
 	virtual AABB reflection_probe_get_aabb(RID p_probe) const override;

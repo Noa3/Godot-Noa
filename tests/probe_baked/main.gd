@@ -98,7 +98,7 @@ func _ready() -> void:
 			print("PROBEBAKED error could not load ", file)
 			get_tree().quit()
 			return
-		print("PROBEBAKED loaded file=%s load_ms=%.1f mips=%d atlas_size=%d compression=%d data_bytes=%d light_reference=%.4f" % [file, (Time.get_ticks_usec() - t_setup) / 1000.0, data.get_mip_count(), data.atlas_size, data.compression, data.get_data_size(), data.light_reference])
+		print("PROBEBAKED loaded file=%s load_ms=%.1f atlas_sizes=%s compression=%d data_bytes=%d light_reference=%.4f" % [file, (Time.get_ticks_usec() - t_setup) / 1000.0, str(data.get_atlas_sizes()), data.compression, data.get_data_size(), data.get_light_reference()])
 		probe.baked_data = data
 	add_child(probe)
 	cam = Camera3D.new()
@@ -121,12 +121,14 @@ func _ready() -> void:
 			print("PROBEBAKED error bake failed")
 			get_tree().quit()
 			return
-		print("PROBEBAKED bake done ms=%.0f mips=%d atlas_size=%d compression=%d data_bytes=%d light_reference=%.4f exposure=%.4f" % [(Time.get_ticks_usec() - t_bake) / 1000.0, data.get_mip_count(), data.atlas_size, data.compression, data.get_data_size(), data.light_reference, data.exposure_normalization])
-		for i in data.get_mip_count():
-			var im: Image = data.mips[i]
-			print("PROBEBAKED mip %d %dx%d format=%d bytes=%d" % [i, im.get_width(), im.get_height(), im.get_format(), im.get_data().size()])
+		print("PROBEBAKED bake done ms=%.0f atlas_sizes=%s compression=%d data_bytes=%d light_reference=%.4f exposure=%.4f" % [(Time.get_ticks_usec() - t_bake) / 1000.0, str(data.get_atlas_sizes()), data.compression, data.get_data_size(), data.get_light_reference(), data.get_exposure_normalization()])
+		for size in data.get_atlas_sizes():
+			var bytes := 0
+			for im: Image in data.get_mips(size):
+				bytes += im.get_data().size()
+			print("PROBEBAKED variant atlas_size=%d mips=%d first=%dx%d bytes=%d" % [size, data.get_mip_count(size), data.get_mips(size)[0].get_width(), data.get_mips(size)[0].get_height(), bytes])
 		var t_dec := Time.get_ticks_usec()
-		for im in data.mips:
+		for im: Image in data.get_mips():
 			var c: Image = im.duplicate()
 			if c.is_compressed():
 				c.decompress()

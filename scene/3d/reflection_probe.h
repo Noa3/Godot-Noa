@@ -71,6 +71,9 @@ private:
 	Ref<ReflectionProbeData> baked_data;
 	bool baking = false;
 	int bake_frames = 0;
+	Vector<int> bake_sizes; // Reflection atlas sizes to bake for (0 = the current one).
+	int bake_index = 0;
+	Ref<ReflectionProbeData> bake_data;
 	ReflectionProbeData::Compression bake_compression = ReflectionProbeData::COMPRESSION_BPTC;
 	void _collect_scene_hash(Node *p_node, const AABB &p_probe_box, uint32_t &r_hash) const;
 	void _baked_data_changed();

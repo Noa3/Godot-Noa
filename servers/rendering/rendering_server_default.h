@@ -548,7 +548,7 @@ public:
 	FUNC2(reflection_probe_set_reflection_mask, RID, uint32_t)
 	FUNC2(reflection_probe_set_resolution, RID, int)
 	FUNC2(reflection_probe_set_mesh_lod_threshold, RID, float)
-	FUNC5(reflection_probe_set_baked_data, RID, const Array &, int, float, float)
+	FUNC2(reflection_probe_set_baked_data, RID, const Array &)
 
 	/* LIGHTMAP */
 
@@ -994,7 +994,7 @@ public:
 
 	FUNC1(instance_teleport, RID)
 
-	FUNC1(instance_reflection_probe_request_capture, RID)
+	FUNC2(instance_reflection_probe_request_capture, RID, int)
 	FUNC1R(Dictionary, instance_reflection_probe_get_capture, RID)
 
 	FUNC2(instance_set_custom_aabb, RID, AABB)

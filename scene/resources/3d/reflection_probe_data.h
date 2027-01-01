@@ -47,10 +47,9 @@ public:
 	};
 
 private:
-	Array mips;
-	int atlas_size = 0;
-	float light_reference = 0.0;
-	float exposure_normalization = 1.0;
+	// One entry per reflection atlas size the probe was baked for (desktop and phones use different sizes): a Dictionary with
+	// atlas_size, mips (one Image per level), light_reference and exposure.
+	Array variants;
 	Compression compression = COMPRESSION_BPTC;
 	int64_t settings_hash = 0;
 	int64_t scene_hash = 0;
@@ -61,14 +60,8 @@ protected:
 	static void _bind_methods();
 
 public:
-	void set_mips(const Array &p_mips);
-	Array get_mips() const;
-	void set_atlas_size(int p_size);
-	int get_atlas_size() const;
-	void set_light_reference(float p_reference);
-	float get_light_reference() const;
-	void set_exposure_normalization(float p_exposure);
-	float get_exposure_normalization() const;
+	void set_variants(const Array &p_variants);
+	Array get_variants() const;
 	void set_compression(Compression p_compression);
 	Compression get_compression() const;
 	void set_settings_hash(int64_t p_hash);
@@ -76,13 +69,21 @@ public:
 	void set_scene_hash(int64_t p_hash);
 	int64_t get_scene_hash() const;
 
-	// Builds the levels from the raw capture of RenderingServer.instance_reflection_probe_get_capture().
-	Error set_capture(const Dictionary &p_capture, Compression p_compression);
+	void clear();
+	// Adds the raw capture of RenderingServer.instance_reflection_probe_get_capture() as a variant (replaces the variant of the same atlas size).
+	Error add_capture(const Dictionary &p_capture, Compression p_compression);
 	// Converts the stored levels to another compression (through RGBH, so converting an already compressed bake loses a little more).
 	Error recompress(Compression p_compression);
 
-	int get_mip_count() const;
-	// Bytes of all levels in memory, which is about what the resource adds to the file.
+	PackedInt32Array get_atlas_sizes() const;
+	bool has_atlas_size(int p_size) const;
+	// The light reference of the variant of this atlas size (the first one for 0), see ProjectSettings rendering/reflections/reflection_probe/match_local_light.
+	float get_light_reference(int p_atlas_size = 0) const;
+	float get_exposure_normalization(int p_atlas_size = 0) const;
+	// Levels of a variant (the first one for 0).
+	Array get_mips(int p_atlas_size = 0) const;
+	int get_mip_count(int p_atlas_size = 0) const;
+	// Bytes of all levels of all variants in memory, which is about what the resource adds to the file.
 	int64_t get_data_size() const;
 	bool is_empty() const;
 

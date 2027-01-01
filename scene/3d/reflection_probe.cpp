@@ -31,6 +31,7 @@
 #include "reflection_probe.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/3d/light_3d.h"
@@ -216,9 +217,9 @@ void ReflectionProbe::set_baked_data(const Ref<ReflectionProbeData> &p_data) {
 
 void ReflectionProbe::_baked_data_changed() {
 	if (baked_data.is_valid() && !baked_data->is_empty()) {
-		RS::get_singleton()->reflection_probe_set_baked_data(get_base(), baked_data->get_mips(), baked_data->get_atlas_size(), baked_data->get_light_reference(), baked_data->get_exposure_normalization());
+		RS::get_singleton()->reflection_probe_set_baked_data(get_base(), baked_data->get_variants());
 	} else {
-		RS::get_singleton()->reflection_probe_set_baked_data(get_base(), Array(), 0, 0.0, 1.0);
+		RS::get_singleton()->reflection_probe_set_baked_data(get_base(), Array());
 	}
 }
 
@@ -233,7 +234,19 @@ Error ReflectionProbe::bake(ReflectionProbeData::Compression p_compression) {
 	baking = true;
 	bake_frames = 0;
 	bake_compression = p_compression;
-	RS::get_singleton()->instance_reflection_probe_request_capture(get_instance());
+	// Phones use another reflection atlas size than desktop ("reflection_size.mobile"), and baked data fits only the size it was made with,
+	// so the probe is baked for both. A size of 0 is the atlas as it is now (the desktop size in the editor).
+	bake_sizes.clear();
+	bake_sizes.push_back(0);
+	const String size_setting = "rendering/reflections/reflection_atlas/reflection_size";
+	const int desktop_size = ProjectSettings::get_singleton()->get_setting(size_setting);
+	const int mobile_size = ProjectSettings::get_singleton()->get_setting_with_override_and_custom_features(size_setting, Vector<String>({ "mobile" }));
+	if (mobile_size != desktop_size && mobile_size > 0) {
+		bake_sizes.push_back(mobile_size);
+	}
+	bake_index = 0;
+	bake_data.instantiate();
+	RS::get_singleton()->instance_reflection_probe_request_capture(get_instance(), bake_sizes[0]);
 	set_process_internal(true);
 	return OK;
 }
@@ -343,14 +356,22 @@ void ReflectionProbe::_notification(int p_what) {
 				}
 				return;
 			}
-			baking = false;
-			set_process_internal(false);
-			Ref<ReflectionProbeData> data;
-			data.instantiate();
-			if (data->set_capture(capture, bake_compression) != OK) {
+			if (bake_data->add_capture(capture, bake_compression) != OK) {
+				baking = false;
+				set_process_internal(false);
 				emit_signal(SNAME("bake_finished"), Ref<ReflectionProbeData>());
 				return;
 			}
+			bake_index++;
+			if (bake_index < bake_sizes.size()) {
+				bake_frames = 0;
+				RS::get_singleton()->instance_reflection_probe_request_capture(get_instance(), bake_sizes[bake_index]);
+				return;
+			}
+			baking = false;
+			set_process_internal(false);
+			Ref<ReflectionProbeData> data = bake_data;
+			bake_data.unref();
 			data->set_settings_hash(get_bake_settings_hash());
 			data->set_scene_hash(get_bake_scene_hash());
 			set_baked_data(data);

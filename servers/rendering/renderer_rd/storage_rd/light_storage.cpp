@@ -2033,22 +2033,30 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 
 // Godot-Noa: baked reflection probes (RSE::REFLECTION_PROBE_UPDATE_BAKED, see ReflectionProbeData).
 
-void LightStorage::reflection_probe_set_baked_data(RID p_probe, const Array &p_mips, int p_atlas_size, float p_light_reference, float p_exposure_normalization) {
+void LightStorage::reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) {
 	ReflectionProbe *reflection_probe = reflection_probe_owner.get_or_null(p_probe);
 	ERR_FAIL_NULL(reflection_probe);
 
-	reflection_probe->baked_mips.clear();
-	for (int i = 0; i < p_mips.size(); i++) {
-		Ref<Image> image = p_mips[i];
-		if (image.is_null() || image->is_empty()) {
-			reflection_probe->baked_mips.clear();
-			break;
+	reflection_probe->baked_variants.clear();
+	for (int v = 0; v < p_variants.size(); v++) {
+		Dictionary variant = p_variants[v];
+		Array mips = variant.get("mips", Array());
+		ReflectionProbe::BakedVariant baked;
+		baked.atlas_size = variant.get("atlas_size", 0);
+		baked.light_reference = variant.get("light_reference", 0.0);
+		baked.exposure_normalization = variant.get("exposure", 1.0);
+		for (int i = 0; i < mips.size(); i++) {
+			Ref<Image> image = mips[i];
+			if (image.is_null() || image->is_empty()) {
+				baked.mips.clear();
+				break;
+			}
+			baked.mips.push_back(image);
 		}
-		reflection_probe->baked_mips.push_back(image);
+		if (!baked.mips.is_empty()) {
+			reflection_probe->baked_variants.push_back(baked);
+		}
 	}
-	reflection_probe->baked_atlas_size = p_atlas_size;
-	reflection_probe->baked_light_reference = p_light_reference;
-	reflection_probe->baked_exposure_normalization = p_exposure_normalization;
 	// Instances start over with the new data.
 	reflection_probe->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_REFLECTION_PROBE);
 }
@@ -2126,18 +2134,25 @@ bool LightStorage::reflection_probe_instance_load_baked(RID p_instance, RID p_re
 	ReflectionProbe *probe = reflection_probe_owner.get_or_null(rpi->probe);
 	ERR_FAIL_NULL_V(probe, false);
 
-	if (rpi->force_capture || probe->baked_mips.is_empty() || rpi->atlas_index < 0 || atlas->reflection.is_null() || atlas->update_always) {
+	if (rpi->force_capture || probe->baked_variants.is_empty() || rpi->atlas_index < 0 || atlas->reflection.is_null() || atlas->update_always) {
 		return false;
 	}
 
 	const uint32_t mip_count = atlas->reflections[rpi->atlas_index].data.layers[0].mipmaps.size();
-	if (probe->baked_atlas_size != atlas->size || probe->baked_mips.size() != (int)mip_count || probe->baked_mips[0]->get_width() != atlas->reflection_texture_size) {
-		WARN_PRINT_ONCE(vformat("Baked reflection probe data does not fit the reflection atlas (baked with size %d and %d levels, the atlas has size %d and %d levels). The probe captures itself. Bake it again with the current Rendering > Reflections > Reflection Atlas > Reflection Size setting.", probe->baked_atlas_size, probe->baked_mips.size(), atlas->size, mip_count));
+	const ReflectionProbe::BakedVariant *variant = nullptr;
+	for (const ReflectionProbe::BakedVariant &candidate : probe->baked_variants) {
+		if (candidate.atlas_size == atlas->size && candidate.mips.size() == (int)mip_count && candidate.mips[0]->get_width() == atlas->reflection_texture_size) {
+			variant = &candidate;
+			break;
+		}
+	}
+	if (!variant) {
+		WARN_PRINT_ONCE(vformat("Baked reflection probe data has nothing for the reflection atlas size %d (%d levels). The probe captures itself. Bake it again; a bake covers the sizes of the Reflection Size setting and its mobile override.", atlas->size, mip_count));
 		return false;
 	}
 
 	Vector<uint8_t> data;
-	if (!_reflection_bake_decode(probe->baked_mips, get_reflection_probe_color_format(), data)) {
+	if (!_reflection_bake_decode(variant->mips, get_reflection_probe_color_format(), data)) {
 		WARN_PRINT_ONCE("Baked reflection probe data could not be decoded. The probe captures itself.");
 		return false;
 	}
@@ -2161,10 +2176,10 @@ bool LightStorage::reflection_probe_instance_load_baked(RID p_instance, RID p_re
 			atlas->light_meter_layers = atlas->count;
 			atlas->light_meter_buffer = ProbeLightMeter::create_buffer(atlas->light_meter_layers);
 		}
-		const float reference = probe->baked_light_reference;
+		const float reference = variant->light_reference;
 		RD::get_singleton()->buffer_update(atlas->light_meter_buffer, rpi->atlas_index * sizeof(float), sizeof(float), &reference);
 	}
-	probe->baked_exposure = probe->baked_exposure_normalization;
+	probe->baked_exposure = variant->exposure_normalization;
 	RD::get_singleton()->draw_command_end_label();
 
 	rpi->rendering = false;
@@ -2173,10 +2188,11 @@ bool LightStorage::reflection_probe_instance_load_baked(RID p_instance, RID p_re
 	return true;
 }
 
-void LightStorage::reflection_probe_instance_request_capture(RID p_instance) {
+void LightStorage::reflection_probe_instance_request_capture(RID p_instance, int p_restore_atlas_size) {
 	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
 	rpi->force_capture = true;
+	rpi->restore_atlas_size = p_restore_atlas_size;
 	rpi->capture_done = false;
 	rpi->dirty = true;
 	rpi->rendering = false; // A capture that is running is started again; its result would not be the request's.
@@ -2217,6 +2233,12 @@ Dictionary LightStorage::reflection_probe_instance_get_capture(RID p_instance) {
 	rpi->force_capture = false;
 	rpi->capture_done = false;
 	rpi->dirty = true;
+	if (rpi->restore_atlas_size > 0) {
+		// The capture was made with another atlas size: set the atlas back (every probe captures again).
+		const int restore = rpi->restore_atlas_size;
+		rpi->restore_atlas_size = 0;
+		reflection_atlas_set_size(rpi->atlas, restore, atlas->count);
+	}
 	return result;
 }
 

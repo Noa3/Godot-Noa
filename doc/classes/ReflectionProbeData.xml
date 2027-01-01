@@ -5,66 +5,98 @@
 	</brief_description>
 	<description>
 		Holds the result of baking a [ReflectionProbe] in the editor: the levels of the probe's reflection atlas layer, already filtered for every roughness, so nothing has to be captured or filtered when the scene loads. A probe in [constant ReflectionProbe.UPDATE_BAKED] mode shows it. The levels are stored as HDR images, either uncompressed or compressed (BC6H or ASTC HDR); the renderer decodes them when the probe loads, so every platform can use every format.
-		The data fits the reflection atlas size it was baked with ([member ProjectSettings.rendering/reflections/reflection_atlas/reflection_size]); with another size the probe captures itself and prints a warning. It also stores the ambient light around the probe for [member ProjectSettings.rendering/reflections/reflection_probe/match_local_light]. Create it with [method ReflectionProbe.bake] or the [b]Bake Reflection Probe[/b] button of the 3D editor.
+		The data holds one variant for each reflection atlas size the project uses ([member ProjectSettings.rendering/reflections/reflection_atlas/reflection_size] and its [code].mobile[/code] override, so that phones do not have to capture); with an atlas size that has no variant the probe captures itself and prints a warning. It also stores the ambient light around the probe for [member ProjectSettings.rendering/reflections/reflection_probe/match_local_light]. Create it with [method ReflectionProbe.bake] or the [b]Bake Reflection Probe[/b] button of the 3D editor.
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="add_capture">
+			<return type="int" enum="Error" />
+			<param index="0" name="capture" type="Dictionary" />
+			<param index="1" name="compression" type="int" enum="ReflectionProbeData.Compression" />
+			<description>
+				Adds the raw capture of [method RenderingServer.instance_reflection_probe_get_capture] as a variant and compresses it. A variant of the same atlas size is replaced. Used by [method ReflectionProbe.bake].
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all variants.
+			</description>
+		</method>
+		<method name="get_atlas_sizes" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the reflection atlas sizes that the data has a variant for.
+			</description>
+		</method>
 		<method name="get_data_size" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the size in bytes of all levels in memory, which is about what the resource adds to a file.
+				Returns the size in bytes of all levels of all variants in memory, which is about what the resource adds to a file.
+			</description>
+		</method>
+		<method name="get_exposure_normalization" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="atlas_size" type="int" default="0" />
+			<description>
+				Returns the exposure of the capture of the variant for [param atlas_size] ([code]0[/code] = the first variant).
+			</description>
+		</method>
+		<method name="get_light_reference" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="atlas_size" type="int" default="0" />
+			<description>
+				Returns the ambient light around the probe when the variant for [param atlas_size] was baked ([code]0[/code] = the first variant), used by [member ProjectSettings.rendering/reflections/reflection_probe/match_local_light]. [code]0[/code] means that no measurement was stored (the setting was off or the renderer is not Forward+), and the probe then behaves as without the setting.
 			</description>
 		</method>
 		<method name="get_mip_count" qualifiers="const">
 			<return type="int" />
+			<param index="0" name="atlas_size" type="int" default="0" />
 			<description>
-				Returns the number of levels.
+				Returns the number of levels of the variant for [param atlas_size] ([code]0[/code] = the first variant).
+			</description>
+		</method>
+		<method name="get_mips" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="atlas_size" type="int" default="0" />
+			<description>
+				Returns the levels of the variant for [param atlas_size] ([code]0[/code] = the first variant) as [Image]s, the largest first, in [constant Image.FORMAT_RGBH] or a compressed HDR format.
+			</description>
+		</method>
+		<method name="has_atlas_size" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="atlas_size" type="int" />
+			<description>
+				Returns [code]true[/code] if there is a variant for this reflection atlas size.
 			</description>
 		</method>
 		<method name="is_empty" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] if there are no levels.
+				Returns [code]true[/code] if there are no variants.
 			</description>
 		</method>
 		<method name="recompress">
 			<return type="int" enum="Error" />
 			<param index="0" name="compression" type="int" enum="ReflectionProbeData.Compression" />
 			<description>
-				Converts the stored levels to another [enum Compression]. The levels go through uncompressed HDR on the way, so converting an already compressed bake loses a little more than baking with that format directly.
-			</description>
-		</method>
-		<method name="set_capture">
-			<return type="int" enum="Error" />
-			<param index="0" name="capture" type="Dictionary" />
-			<param index="1" name="compression" type="int" enum="ReflectionProbeData.Compression" />
-			<description>
-				Builds the levels from the raw capture of [method RenderingServer.instance_reflection_probe_get_capture] and compresses them. Used by [method ReflectionProbe.bake].
+				Converts the stored levels of all variants to another [enum Compression]. The levels go through uncompressed HDR on the way, so converting an already compressed bake loses a little more than baking with that format directly.
 			</description>
 		</method>
 	</methods>
 	<members>
-		<member name="atlas_size" type="int" setter="set_atlas_size" getter="get_atlas_size" default="0">
-			The reflection atlas size the data was baked with. The probe only shows the data if the atlas has this size at run time.
-		</member>
 		<member name="compression" type="int" setter="set_compression" getter="get_compression" enum="ReflectionProbeData.Compression" default="1">
 			How the levels are stored.
-		</member>
-		<member name="exposure_normalization" type="float" setter="set_exposure_normalization" getter="get_exposure_normalization" default="1.0">
-			The exposure of the capture. The renderer corrects for a different exposure when the data is shown.
-		</member>
-		<member name="light_reference" type="float" setter="set_light_reference" getter="get_light_reference" default="0.0">
-			The ambient light around the probe when it was baked, used by [member ProjectSettings.rendering/reflections/reflection_probe/match_local_light]. [code]0[/code] means that no measurement was stored (the setting was off or the renderer is not Forward+), and the probe then behaves as without the setting.
-		</member>
-		<member name="mips" type="Array" setter="set_mips" getter="get_mips" default="[]">
-			The levels of the atlas layer as [Image]s, the largest first, in [constant Image.FORMAT_RGBH] or a compressed HDR format.
 		</member>
 		<member name="scene_hash" type="int" setter="set_scene_hash" getter="get_scene_hash" default="0">
 			Hash of the objects and lights that the probe saw when it was baked. Used to tell that the data is out of date, see [method ReflectionProbe.is_baked_data_outdated].
 		</member>
 		<member name="settings_hash" type="int" setter="set_settings_hash" getter="get_settings_hash" default="0">
 			Hash of the probe settings and transform when it was baked. Used to tell that the data is out of date.
+		</member>
+		<member name="variants" type="Array" setter="set_variants" getter="get_variants" default="[]">
+			The baked captures, one [Dictionary] per reflection atlas size with the keys [code]atlas_size[/code], [code]mips[/code], [code]light_reference[/code] and [code]exposure[/code]. Use the methods to read them.
 		</member>
 	</members>
 	<constants>
@@ -75,7 +107,7 @@
 			BC6H, 1 byte per pixel. Close to the capture (differences in the second decimal) and quick to decode.
 		</constant>
 		<constant name="COMPRESSION_ASTC" value="2" enum="Compression">
-			ASTC HDR 6x6, about 0.45 byte per pixel, the smallest file. Lossier and slower to decode than BC6H. Levels whose size is not a multiple of 6 stay uncompressed.
+			ASTC HDR 6x6, about 0.45 byte per pixel, the smallest file. Lossier and slower to decode than BC6H. Levels whose size is not a multiple of 6 (all levels of a reflection atlas of 128, for example) use BC6H instead.
 		</constant>
 	</constants>
 </class>

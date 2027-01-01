@@ -18,7 +18,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="compression" type="int" enum="ReflectionProbeData.Compression" default="1" />
 			<description>
-				Captures the probe once, filters it for every roughness and stores the result in a new [ReflectionProbeData], which is also set as [member baked_data]. It takes a few frames; [signal bake_finished] is emitted with the data, or with [code]null[/code] if baking failed. The probe must be inside the scene tree and must not be in [constant UPDATE_ALWAYS] mode. Returns [constant ERR_BUSY] while a bake is running. Baking needs the Forward+ or Mobile renderer.
+				Captures the probe once, filters it for every roughness and stores the result in a new [ReflectionProbeData], which is also set as [member baked_data]. The probe is baked for the reflection atlas size of the editor and, if it differs, for the mobile override of [member ProjectSettings.rendering/reflections/reflection_atlas/reflection_size] (every probe of the scene captures again while that runs). It takes a few frames; [signal bake_finished] is emitted with the data, or with [code]null[/code] if baking failed. The probe must be inside the scene tree and must not be in [constant UPDATE_ALWAYS] mode. Returns [constant ERR_BUSY] while a bake is running. Baking needs the Forward+ or Mobile renderer.
 				The editor button [b]Bake Reflection Probe[/b] calls this and saves the data as a file next to the scene.
 			</description>
 		</method>
@@ -118,7 +118,7 @@
 			Update the probe every frame. This provides better results for fast-moving dynamic objects (such as cars). However, it has a significant performance cost. Due to the cost, it's recommended to only use one ReflectionProbe with [constant UPDATE_ALWAYS] at most per scene. For all other use cases, use [constant UPDATE_ONCE].
 		</constant>
 		<constant name="UPDATE_BAKED" value="2" enum="UpdateMode">
-			The probe shows a capture that was baked in the editor (see [member baked_data] and [method bake]) and captures and filters nothing when the scene loads. Without baked data, or when the data does not fit the reflection atlas size, the probe captures itself once like [constant UPDATE_ONCE].
+			The probe shows a capture that was baked in the editor (see [member baked_data] and [method bake]) and captures and filters nothing when the scene loads. Without baked data, or when the data has nothing for the reflection atlas size in use, the probe captures itself once like [constant UPDATE_ONCE].
 		</constant>
 		<constant name="AMBIENT_DISABLED" value="0" enum="AmbientMode">
 			Do not apply any ambient lighting inside the [ReflectionProbe]'s box defined by its [member size].

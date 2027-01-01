@@ -2059,8 +2059,9 @@
 		<method name="instance_reflection_probe_request_capture">
 			<return type="void" />
 			<param index="0" name="instance" type="RID" />
+			<param index="1" name="atlas_size" type="int" default="0" />
 			<description>
-				Asks a reflection probe instance to capture and filter once, even if baked data is set. Read the result with [method instance_reflection_probe_get_capture].
+				Asks a reflection probe instance to capture and filter once, even if baked data is set. With an [param atlas_size] other than [code]0[/code] the reflection atlas is resized for the capture (which makes every probe capture again) and set back when the result is read. Read the result with [method instance_reflection_probe_get_capture].
 			</description>
 		</method>
 		<method name="instance_set_base">
@@ -3656,12 +3657,9 @@
 		<method name="reflection_probe_set_baked_data">
 			<return type="void" />
 			<param index="0" name="probe" type="RID" />
-			<param index="1" name="mips" type="Array" />
-			<param index="2" name="atlas_size" type="int" />
-			<param index="3" name="light_reference" type="float" />
-			<param index="4" name="exposure_normalization" type="float" />
+			<param index="1" name="variants" type="Array" />
 			<description>
-				Sets the baked capture that a probe in [constant REFLECTION_PROBE_UPDATE_BAKED] mode shows. [param mips] holds one [Image] per level of the reflection atlas layer, already filtered for every roughness ([code]RGBH[/code] or a compressed HDR format such as [constant Image.FORMAT_BPTC_RGBFU]). [param atlas_size] is the reflection atlas size the data was captured with; it must equal the atlas size used at run time ([member ProjectSettings.rendering/reflections/reflection_atlas/reflection_size]), otherwise the probe captures itself. [param light_reference] is the ambient light around the probe measured at capture time (see [member ProjectSettings.rendering/reflections/reflection_probe/match_local_light]), and [param exposure_normalization] the exposure of the capture. An empty array removes the data. See [ReflectionProbeData].
+				Sets the baked captures that a probe in [constant REFLECTION_PROBE_UPDATE_BAKED] mode shows. [param variants] holds one [Dictionary] per reflection atlas size the data was baked for, with the keys [code]atlas_size[/code] (int), [code]mips[/code] (an [Array] with one [Image] per level of the atlas layer, already filtered for every roughness, [code]RGBH[/code] or a compressed HDR format such as [constant Image.FORMAT_BPTC_RGBFU]), [code]light_reference[/code] (the ambient light around the probe measured at capture time, see [member ProjectSettings.rendering/reflections/reflection_probe/match_local_light]) and [code]exposure[/code] (the exposure normalization of the capture). The probe shows the variant that matches the atlas size in use ([member ProjectSettings.rendering/reflections/reflection_atlas/reflection_size]); without a match it captures itself. An empty array removes the data. See [ReflectionProbeData].
 			</description>
 		</method>
 		<method name="reflection_probe_set_blend_distance">

@@ -2647,7 +2647,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("reflection_probe_set_reflection_mask", "probe", "layers"), &RenderingServer::reflection_probe_set_reflection_mask);
 	ClassDB::bind_method(D_METHOD("reflection_probe_set_resolution", "probe", "resolution"), &RenderingServer::reflection_probe_set_resolution);
 	ClassDB::bind_method(D_METHOD("reflection_probe_set_mesh_lod_threshold", "probe", "pixels"), &RenderingServer::reflection_probe_set_mesh_lod_threshold);
-	ClassDB::bind_method(D_METHOD("reflection_probe_set_baked_data", "probe", "mips", "atlas_size", "light_reference", "exposure_normalization"), &RenderingServer::reflection_probe_set_baked_data);
+	ClassDB::bind_method(D_METHOD("reflection_probe_set_baked_data", "probe", "variants"), &RenderingServer::reflection_probe_set_baked_data);
 
 	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_UPDATE_ONCE);
 	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_UPDATE_ALWAYS);
@@ -3311,7 +3311,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_transparency", "instance", "transparency"), &RenderingServer::instance_geometry_set_transparency);
 
 	ClassDB::bind_method(D_METHOD("instance_teleport", "instance"), &RenderingServer::instance_teleport);
-	ClassDB::bind_method(D_METHOD("instance_reflection_probe_request_capture", "instance"), &RenderingServer::instance_reflection_probe_request_capture);
+	ClassDB::bind_method(D_METHOD("instance_reflection_probe_request_capture", "instance", "atlas_size"), &RenderingServer::instance_reflection_probe_request_capture, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("instance_reflection_probe_get_capture", "instance"), &RenderingServer::instance_reflection_probe_get_capture);
 
 	ClassDB::bind_method(D_METHOD("instance_set_custom_aabb", "instance", "aabb"), &RenderingServer::instance_set_custom_aabb);

@@ -1146,14 +1146,21 @@ void RendererSceneCull::instance_teleport(RID p_instance) {
 }
 
 // Godot-Noa: baked reflection probes, see ReflectionProbeData.
-void RendererSceneCull::instance_reflection_probe_request_capture(RID p_instance) {
+void RendererSceneCull::instance_reflection_probe_request_capture(RID p_instance, int p_atlas_size) {
 	Instance *instance = instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(instance);
 	ERR_FAIL_COND(instance->base_type != RSE::INSTANCE_REFLECTION_PROBE);
 	InstanceReflectionProbeData *reflection_probe = static_cast<InstanceReflectionProbeData *>(instance->base_data);
 	ERR_FAIL_NULL(reflection_probe);
 	ERR_FAIL_NULL_MSG(instance->scenario, "The reflection probe must be inside a scenario (the scene tree) to capture.");
-	RSG::light_storage->reflection_probe_instance_request_capture(reflection_probe->instance);
+	RID atlas = instance->scenario->reflection_atlas;
+	int restore_size = 0;
+	if (p_atlas_size > 0 && p_atlas_size != RSG::light_storage->reflection_atlas_get_size(atlas)) {
+		// A bake for another atlas size (phones use a smaller one): the atlas is resized for the capture, which makes every probe capture again, and is set back when the result is read.
+		restore_size = RSG::light_storage->reflection_atlas_get_size(atlas);
+		RSG::light_storage->reflection_atlas_set_size(atlas, p_atlas_size, int(GLOBAL_GET("rendering/reflections/reflection_atlas/reflection_count")));
+	}
+	RSG::light_storage->reflection_probe_instance_request_capture(reflection_probe->instance, restore_size);
 	// Queue it directly: the normal path only queues probes that a camera sees, and a bake must not depend on where the editor camera looks.
 	if (!reflection_probe->update_list.in_list()) {
 		reflection_probe->render_step = 0;

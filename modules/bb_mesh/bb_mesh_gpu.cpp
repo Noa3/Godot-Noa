@@ -88,6 +88,52 @@ layout(push_constant, std430) uniform Params {
 	vec4 planes[6]; // object space, normals point out of the frustum, unit length
 } params;
 
+// The error test: is this cluster part of the selected cut for the camera?
+bool lod_selected(Cluster c) {
+	if (c.self_error > 0.0) {
+		vec3 d = c.self_sphere.xyz - params.camera;
+		float need = c.self_sphere.w + c.self_error * params.k;
+		if (dot(d, d) < need * need) {
+			return false;
+		}
+	}
+	if (c.parent_error < 3.0e38) {
+		vec3 d = c.parent_sphere.xyz - params.camera;
+		float need = c.parent_sphere.w + c.parent_error * params.k;
+		if (dot(d, d) >= need * need) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// View culling, only applied to the clusters that would be drawn.
+bool view_visible(Cluster c) {
+	if ((params.flags & 1u) != 0u) {
+		for (int p = 0; p < 6; p++) {
+			if (dot(params.planes[p].xyz, c.self_sphere.xyz) - params.planes[p].w > c.self_sphere.w) {
+				return false;
+			}
+		}
+	}
+	if ((params.flags & 2u) != 0u && c.cone.w <= 1.0) {
+		vec3 d = c.self_sphere.xyz - params.camera;
+		if (dot(d, c.cone.xyz) >= c.cone.w * length(d) + c.self_sphere.w) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Neighboring clusters that are both drawn and whose indices follow each other become one draw: the draw count, not
+// the triangle count, is what the GPU pays for with clusters of about a hundred triangles. Runs never cross a
+// multiple of RUN_ALIGN, so every thread can decide on its own whether it starts a run and how long it is.
+const uint RUN_ALIGN = 32u;
+
+bool chains(Cluster prev, Cluster next) {
+	return prev.first_index + prev.index_count == next.first_index;
+}
+
 void main() {
 	uint i = gl_GlobalInvocationID.x;
 	if ((params.flags & 4u) != 0u) {
@@ -106,39 +152,51 @@ void main() {
 		return;
 	}
 	Cluster c = clusters[i];
-	if (c.self_error > 0.0) {
-		vec3 d = c.self_sphere.xyz - params.camera;
-		float need = c.self_sphere.w + c.self_error * params.k;
-		if (dot(d, d) < need * need) {
-			return;
-		}
+	if (!lod_selected(c)) {
+		return;
 	}
-	if (c.parent_error < 3.0e38) {
-		vec3 d = c.parent_sphere.xyz - params.camera;
-		float need = c.parent_sphere.w + c.parent_error * params.k;
-		if (dot(d, d) >= need * need) {
-			return;
-		}
+	bool chained_to_prev = false;
+	Cluster prev = c;
+	if ((i % RUN_ALIGN) != 0u) {
+		prev = clusters[i - 1u];
+		chained_to_prev = chains(prev, c) && lod_selected(prev);
 	}
-	Command cmd = Command(c.index_count, 1u, c.first_index, 0, params.instance_slot);
-	uint shadow_slot = atomicAdd(shadow_count, 1u);
-	shadow_commands[shadow_slot] = cmd;
-	// View culling, only for the clusters that would be drawn.
-	if ((params.flags & 1u) != 0u) {
-		for (int p = 0; p < 6; p++) {
-			if (dot(params.planes[p].xyz, c.self_sphere.xyz) - params.planes[p].w > c.self_sphere.w) {
-				return;
+	bool shadow_start = !chained_to_prev;
+	bool view_start = view_visible(c) && !(chained_to_prev && view_visible(prev));
+	if (!shadow_start && !view_start) {
+		return;
+	}
+	// Extend the runs to the following clusters, up to the next alignment boundary.
+	uint shadow_total = c.index_count;
+	uint view_total = c.index_count;
+	bool shadow_open = shadow_start;
+	bool view_open = view_start;
+	Cluster last = c;
+	for (uint j = i + 1u; j < min(params.cluster_count, (i / RUN_ALIGN + 1u) * RUN_ALIGN) && (shadow_open || view_open); j++) {
+		Cluster n = clusters[j];
+		if (!chains(last, n) || !lod_selected(n)) {
+			break;
+		}
+		if (shadow_open) {
+			shadow_total += n.index_count;
+		}
+		if (view_open) {
+			if (view_visible(n)) {
+				view_total += n.index_count;
+			} else {
+				view_open = false;
 			}
 		}
+		last = n;
 	}
-	if ((params.flags & 2u) != 0u && c.cone.w <= 1.0) {
-		vec3 d = c.self_sphere.xyz - params.camera;
-		if (dot(d, c.cone.xyz) >= c.cone.w * length(d) + c.self_sphere.w) {
-			return;
-		}
+	if (shadow_start) {
+		uint shadow_slot = atomicAdd(shadow_count, 1u);
+		shadow_commands[shadow_slot] = Command(shadow_total, 1u, c.first_index, 0, params.instance_slot);
 	}
-	uint slot = atomicAdd(count, 1u);
-	commands[slot] = cmd;
+	if (view_start) {
+		uint slot = atomicAdd(count, 1u);
+		commands[slot] = Command(view_total, 1u, c.first_index, 0, params.instance_slot);
+	}
 }
 )";
 

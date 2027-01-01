@@ -174,12 +174,28 @@ bool occluded(Cluster c) {
 	}
 	uv_min = clamp(uv_min, vec2(0.0), vec2(1.0));
 	uv_max = clamp(uv_max, vec2(0.0), vec2(1.0));
-	vec2 extent_px = (uv_max - uv_min) * params.pyramid.xy;
-	float mip = clamp(ceil(log2(max(max(extent_px.x, extent_px.y), 1.0))), 0.0, float(params.misc.w) - 1.0);
-	float farthest = textureLod(pyramid_tex, vec2(uv_min.x, uv_min.y), mip).x;
-	farthest = min(farthest, textureLod(pyramid_tex, vec2(uv_max.x, uv_min.y), mip).x);
-	farthest = min(farthest, textureLod(pyramid_tex, vec2(uv_min.x, uv_max.y), mip).x);
-	farthest = min(farthest, textureLod(pyramid_tex, vec2(uv_max.x, uv_max.y), mip).x);
+	// Integer texel math on the pyramid: texel j of mip m holds the source texels [2j, 2j+1] of mip m-1 (the last one
+	// also the odd extra row or column), so it covers mip 0 texels [j * 2^m, (j + 1) * 2^m) and the last one the rest.
+	// Normalized coordinates do not match this for sizes that are not a power of two and can miss an occluder.
+	vec2 min_px = uv_min * params.pyramid.xy;
+	vec2 max_px = uv_max * params.pyramid.xy;
+	float extent_px = max(max_px.x - min_px.x, max_px.y - min_px.y);
+	int mip = int(clamp(ceil(log2(max(extent_px, 1.0))), 0.0, float(params.misc.w) - 1.0));
+	// Levels above 6 are not used: large clusters read a few more texels of level 6 instead (a screen sized cluster
+	// reads about 10 x 6). The coarsest levels of the pyramid gave false occlusion in the tests.
+	mip = min(mip, 6);
+	ivec2 level_size = textureSize(pyramid_tex, mip);
+	ivec2 t0 = min(ivec2(floor(min_px)) >> mip, level_size - 1);
+	ivec2 t1 = min(ivec2(floor(max_px)) >> mip, level_size - 1);
+	float farthest = 1.0;
+	for (int y = t0.y; y <= t1.y; y++) {
+		for (int x = t0.x; x <= t1.x; x++) {
+			farthest = min(farthest, texelFetch(pyramid_tex, ivec2(x, y), mip).x);
+		}
+		if (farthest <= nearest) {
+			return false; // Already not occluded.
+		}
+	}
 	return nearest < farthest;
 }
 

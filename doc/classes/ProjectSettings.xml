@@ -3977,6 +3977,11 @@
 		<member name="rendering/textures/streaming/memory_budget_enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], limits the maximum VRAM allocated for streamed textures to the value specified in [member rendering/textures/streaming/memory_budget_mb]. If exceeded, the system reduces the resolution of textures to stay within budget.
 		</member>
+		<member name="rendering/textures/height_map/explicit_derivatives" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a [BaseMaterial3D] with [member BaseMaterial3D.heightmap_enabled] reads all its textures with the derivatives of the UV coordinates from before the height map offset. If [code]false[/code], the derivatives of the offset coordinates are used, which jump at steps of the height map and give ragged edges and one pixel wide mip seams there, and the reads in the search loop use derivatives that are not defined when pixels of a quad leave the loop at different steps.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart. Does not change materials with their own [ShaderMaterial] shader, and costs nothing for materials without a height map.
+		</member>
 		<member name="rendering/textures/streaming/memory_budget_mb" type="int" setter="" getter="" default="512">
 			The maximum VRAM (in megabytes) allocated for streamed textures. If exceeded, the system reduces the resolution of less important textures to stay within budget.
 		</member>

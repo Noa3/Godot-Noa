@@ -173,6 +173,7 @@ func _initialize() -> void:
 	var tight_area := _view(atlas, near, transforms, variants, Mode.STRIPS, true)
 	check((split_lit.forest as LodForest).get_impostor_materials().size() == 2, "tight_min_pixels > 0 makes two materials (strips and plain quad)")
 	check((tight_lit.forest as LodForest).get_impostor_material().get_shader_parameter("strip_bands") == float(atlas.strip_bands), "the forest draws with strips")
+	check((tight_lit.forest as LodForest).get_impostor_material().get_shader_parameter("parallax_min_px") == 24.0, "parallax_min_pixels = -1 means 24 px for an atlas with strips")
 	check((full_lit.forest as LodForest).get_impostor_material().get_shader_parameter("strip_bands") == null, "tight_impostors = false draws the plain quad")
 	# [distance in radii of the bounding sphere, elevation (degrees), azimuth (degrees)]
 	var poses := [[3.6, 0.0, 10.0], [4.5, 30.0, 100.0], [5.5, 60.0, 200.0], [8.0, 85.0, 300.0], [12.0, 89.7, 20.0],
@@ -224,7 +225,10 @@ func _initialize() -> void:
 			check(lost_split[0] == 0, "%s: nothing is cut off by the strips (%d pixels outside the strips' area, up to %d px away from it, first %s)" % [label, lost_split[0], lost_split[2], cut[1]])
 			check(lost_split[1] <= gained + 6, "%s: few pixels flip to discarded inside the strips (%d lost inside, %d gained)" % [label, lost_split[1], gained])
 			worst_inside = maxi(worst_inside, lost_split[1])
-			check(cut[0] <= maxi(16, drawn / 100), "%s: strips change next to no pixel of the full-width strips (%d differ)" % [label, cut[0]])
+			# Colour differences (not lost pixels) between two triangulations of the same quad: on real GPUs the mip
+			# level of a pixel at the edge of a narrow strip differs by rounding in sparse alpha-tested foliage.
+			# No cut is involved (checked above), so the limit follows the drawn pixels (3 %, at least 16).
+			check(cut[0] <= maxi(16, drawn * 3 / 100), "%s: strips change next to no pixel of the full-width strips (%d differ)" % [label, cut[0]])
 			check(d[2] <= 6 and d[0] <= maxi(12, drawn / 50), "%s: about the picture of the plain quad (%d of %d pixels differ, %d missing; flat strips alone: %d)" % [label, d[0], drawn, d[2], flat[0]])
 			check(split[2] <= 6 and split[0] <= maxi(12, drawn / 50), "%s: the split build looks like the plain quad (%d differ, %d missing)" % [label, split[0], split[2]])
 			check(area_tight <= area_full, "%s: strips rasterize no more pixels (%d against %d)" % [label, area_tight, area_full])

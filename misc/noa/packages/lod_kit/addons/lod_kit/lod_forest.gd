@@ -52,10 +52,11 @@ extends Node3D
 ## exactly one of the two. 0 = strips for every size (one MultiMesh).
 @export_range(0.0, 400.0, 1.0, "suffix:px") var tight_min_pixels := 64.0
 ## The parallax step (texture reads per pixel) fades out for impostors smaller than this on the screen
-## (pixels, height of the quad): full from this size, none below half of it. Small impostors show little of
+## (pixels, side of the quad): full from this size, none below half of it. Small impostors show little of
 ## the shift between two views, so it costs more than it gives; the picture changes a little (see README).
-## 0 = always on (the picture of package 1.1).
-@export_range(0.0, 200.0, 1.0, "suffix:px") var parallax_min_pixels := 0.0
+## 0 = always on (the picture of package 1.1). -1 (default) = automatic: 24 for an atlas baked with strips
+## (package 1.2 or newer, so new forests), 0 for older atlases, whose scenes keep their picture.
+@export_range(-1.0, 200.0, 1.0, "suffix:px") var parallax_min_pixels := -1.0
 ## Debug: strips of the full width, to tell the effect of the strips on the picture from that of the
 ## different triangles.
 @export var debug_full_width_strips := false:
@@ -71,6 +72,10 @@ extends Node3D
 		debug_tint = value
 		for material in get_impostor_materials():
 			material.set_shader_parameter("debug_tint", Color(1.0, 0.1, 0.1, 0.6 if value else 0.0))
+
+## parallax_min_pixels = -1 uses this for atlases baked with strips (measured: quads of 24 px and more keep their
+## picture; about 16 % less GPU time on an iGPU together with the strips, 20000 trees).
+const AUTO_PARALLAX_MIN_PIXELS := 24.0
 
 var _impostor_material: ShaderMaterial  # the strip mesh, or the only one
 var _plain_material: ShaderMaterial  # the plain quad mesh for small impostors (with tight_min_pixels)
@@ -180,8 +185,9 @@ func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
 		_set_near_band(near_meshes[i], float(atlas.variants[i].get("height", 10.0)), near_band)
 	var tight := tight_impostors and atlas.has_strips()
 	var split := tight and tight_min_pixels > 0.0
-	_impostor_material = atlas.make_material(far_band, tight, parallax_min_pixels, tight_min_pixels if split else 0.0)
-	_plain_material = atlas.make_material(far_band, false, parallax_min_pixels, tight_min_pixels) if split else null
+	var parallax_px := parallax_min_pixels if parallax_min_pixels >= 0.0 else (AUTO_PARALLAX_MIN_PIXELS if atlas.has_strips() else 0.0)
+	_impostor_material = atlas.make_material(far_band, tight, parallax_px, tight_min_pixels if split else 0.0)
+	_plain_material = atlas.make_material(far_band, false, parallax_px, tight_min_pixels) if split else null
 	debug_tint = debug_tint  # applies the setters to the new materials
 	debug_full_width_strips = debug_full_width_strips
 

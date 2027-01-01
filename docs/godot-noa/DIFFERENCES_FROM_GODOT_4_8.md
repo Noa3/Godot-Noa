@@ -704,6 +704,11 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 - Hardware: RenderQuality hardware summary (with `resizable_bar_reason`), `RenderQuality.get_memory_budget()` and a pipeline variant counter (`rendering/rendering_device/pipeline_cache/log_variant_stats`).
 - Surface state: decal puddles read water from the map, a per-point wetness/snow query, a showcase scene; wet ground is slightly glossier only where a map exists. decal_kit 1.2.6. Opt-in photo preset with a photo room demo.
 
+## Merged on 2026-12-31 (test bundle 101)
+
+- BBMesh GPU culling (`rendering/bb_mesh/gpu`, off by default, Forward+ with a RenderingDevice): a compute shader picks the visible clusters and the color pass draws them with an indirect count draw; with the setting off nothing changes.
+- Path tracing debug switches `rendering/pathtracing/debug/ignore_alpha_clip` and `dlss_rr_normals_f16` (both off by default), DLSS Ray Reconstruction documentation (the feature stays off), photo preset path tracing starting values, `device_allocated_bytes` in `RenderQuality.get_memory_budget()`.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

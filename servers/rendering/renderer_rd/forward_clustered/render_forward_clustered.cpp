@@ -3037,6 +3037,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 		if (cluster_hiz) {
 			// Pyramid of the depth drawn so far, test the other clusters against it, draw those that are visible.
+			RENDER_TIMESTAMP("BBMesh Hi-Z Depth Pyramid");
 			RD::get_singleton()->draw_command_begin_label("BBMesh Occlusion Resolve");
 			if (depth_pyramid == nullptr) {
 				depth_pyramid = memnew(RendererRD::DepthPyramid);
@@ -3049,14 +3050,17 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			RID pyramid = depth_pyramid->get_texture(rb, RendererRD::DepthPyramid::KIND_FARTHEST);
 			const Size2i pyramid_size = depth_pyramid->get_size(rb);
 			const int pyramid_mips = depth_pyramid->get_mip_count(rb);
+			RENDER_TIMESTAMP("BBMesh Hi-Z Resolve");
 			cluster_occlusion_providers[0]->resolve_cluster_draws_batch(cluster_occlusion_providers, pyramid, clip_from_world, pyramid_size, pyramid_mips);
 			RD::get_singleton()->draw_command_end_label();
 
 			RenderListParameters second_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, depth_pass_mode, 0, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
 			second_params.cluster_set = RenderListParameters::CLUSTER_SET_B_ONLY;
+			RENDER_TIMESTAMP("BBMesh Hi-Z Second Depth Pre-Pass");
 			RD::get_singleton()->draw_command_begin_label("Render Depth Pre-Pass (BBMesh clusters)");
 			_render_list_with_draw_list(&second_params, depth_framebuffer, RD::DRAW_DEFAULT_ALL, depth_pass_clear, 0.0f, 0u, p_render_data->render_region);
 			RD::get_singleton()->draw_command_end_label();
+			RENDER_TIMESTAMP("After BBMesh Hi-Z");
 		}
 
 		RD::get_singleton()->draw_command_end_label();

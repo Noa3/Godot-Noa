@@ -427,6 +427,11 @@ private:
 		PackedInt32Array bsp_tree;
 		float specular_intensity = 0.0f;
 
+		// Godot-Noa: the probes resampled on a regular grid, so that moving objects can be lit per pixel.
+		RID probe_grid_texture;
+		Vector3i probe_grid_size;
+		bool probe_grid_failed = false;
+
 		struct BSP {
 			static const int32_t EMPTY_LEAF = INT32_MIN;
 			float plane[4];
@@ -442,6 +447,7 @@ private:
 	float lightmap_probe_capture_update_speed = 4;
 
 	mutable RID_Owner<Lightmap, true> lightmap_owner;
+	static bool _lightmap_tap_sh(const Lightmap *p_lightmap, const Vector3 &p_point, Color *r_sh);
 
 	Vector<RID> shadowmask_textures;
 
@@ -1164,6 +1170,11 @@ public:
 	virtual AABB lightmap_get_aabb(RID p_lightmap) const override;
 	virtual bool lightmap_is_interior(RID p_lightmap) const override;
 	virtual void lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point, Color *r_sh) override;
+
+	// Godot-Noa: per pixel light of moving objects. Returns a 3D texture (RGBA16F, 7 slabs of the grid on top of each other, each
+	// holding four of the 27 SH numbers) and its cell counts, or an empty RID if the lightmap has no probes or the setting is off.
+	RID lightmap_get_probe_grid(RID p_lightmap, Vector3i &r_size);
+	static bool probe_grids_enabled();
 	virtual void lightmap_set_probe_capture_update_speed(float p_speed) override;
 
 	Dependency *lightmap_get_dependency(RID p_lightmap) const;

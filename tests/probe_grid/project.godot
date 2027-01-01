@@ -1,0 +1,14 @@
+; Godot-Noa test project for baked per pixel light of moving objects from lightmap probes (rendering/lightmapping/lightmap_gi/per_pixel_probes), see docs/godot-noa/PROBE_GRID.md
+config_version=5
+
+[application]
+
+config/name="probe_grid"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]

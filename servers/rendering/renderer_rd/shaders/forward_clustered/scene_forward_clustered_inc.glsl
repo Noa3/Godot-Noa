@@ -539,6 +539,35 @@ layout(set = 1, binding = 42) uniform texture2DArray depth_pyramid_buffer;
 layout(set = 1, binding = 42) uniform texture2D depth_pyramid_buffer;
 #endif
 #endif
+// Godot-Noa: the probes of the nearest lightmaps resampled on a grid, for the per pixel light of moving objects (see LightStorage::lightmap_get_probe_grid()).
+layout(set = 1, binding = 43) uniform texture3D lightmap_probe_grids[MAX_LIGHTMAP_GRIDS];
+
+struct LightmapGrid {
+	vec4 world_to_unit[3]; // The world position in the unit cube of the lightmap bounds.
+	vec4 normal_xform[3]; // The world normal in lightmap space.
+	vec4 size_and_valid; // xyz: cells of the grid, w: 1 for a used entry.
+};
+
+layout(set = 1, binding = 44, std430) restrict readonly buffer LightmapGrids {
+	LightmapGrid data[MAX_LIGHTMAP_GRIDS];
+}
+lightmap_grids;
+
+// Godot-Noa: diffuse light from 9 SH coefficients (27 numbers, red green blue each) in the direction n.
+vec3 lightmap_probe_sh_diffuse(float f[28], vec3 n) {
+	const float c[5] = float[](0.886227, 1.023327, 0.858086, 0.247708, 0.429043);
+	vec3 sh0 = vec3(f[0], f[1], f[2]);
+	vec3 sh1 = vec3(f[3], f[4], f[5]);
+	vec3 sh2 = vec3(f[6], f[7], f[8]);
+	vec3 sh3 = vec3(f[9], f[10], f[11]);
+	vec3 sh4 = vec3(f[12], f[13], f[14]);
+	vec3 sh5 = vec3(f[15], f[16], f[17]);
+	vec3 sh6 = vec3(f[18], f[19], f[20]);
+	vec3 sh7 = vec3(f[21], f[22], f[23]);
+	vec3 sh8 = vec3(f[24], f[25], f[26]);
+	return c[0] * sh0 + c[1] * sh1 * n.y + c[1] * sh2 * n.z + c[1] * sh3 * n.x + c[2] * sh4 * n.x * n.y + c[2] * sh5 * n.y * n.z + c[3] * sh6 * (3.0 * n.z * n.z - 1.0) + c[2] * sh7 * n.x * n.z + c[4] * sh8 * (n.x * n.x - n.y * n.y);
+}
+
 // Godot-Noa: SDFGI distance field cascades, used for shadows beyond the shadow map range.
 layout(set = 1, binding = 39) uniform texture3D sdfgi_sdf_cascades[SDFGI_MAX_CASCADES];
 

@@ -3355,6 +3355,13 @@
 		<member name="rendering/lightmapping/lightmap_gi/max_visible_lightmaps" type="int" setter="" getter="" default="8">
 			How many [LightmapGI] nodes can show their baked light at the same time in the Forward+ and Mobile renderers. Meshes of further [LightmapGI] nodes that are in view are drawn without baked light. A [LightmapGI] with many meshes counts once, so prefer one node per level and use more only where parts of a level are baked separately. Every lightmap takes two texture bindings in the scene shader; on devices that offer fewer than 128 textures per shader stage the limit stays at 8. The default is 8 for existing projects, as in Godot 4.8; new Forward+ and Mobile projects created with Godot-Noa start with 16.
 		</member>
+		<member name="rendering/lightmapping/lightmap_gi/per_pixel_probes" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], objects that get their light from the [LightmapProbe]s of a [LightmapGI] ([member GeometryInstance3D.gi_mode] set to dynamic) read the probes for every pixel, instead of taking one value at the center of the object for all of it. A long or big object next to a light/shade border is then lit differently at its two ends, and a moving object changes light smoothly while it crosses the border. The probes of the nearest [LightmapGI] nodes (up to 4) are resampled on a 3D grid the first time they are needed (see [member rendering/lightmapping/lightmap_gi/probe_grid_cell_size]); at the border of the grid the light fades back to the value of the object.
+			Only in the Forward+ renderer (Mobile and Compatibility keep one value per object). Off by default, so that existing projects look as before. New projects turn it on.
+		</member>
+		<member name="rendering/lightmapping/lightmap_gi/probe_grid_cell_size" type="float" setter="" getter="" default="1.0">
+			The size in meters of a cell of the grid that [member rendering/lightmapping/lightmap_gi/per_pixel_probes] builds from the probes of a [LightmapGI]. Smaller cells follow the probes closer and cost more memory: a cell takes 56 bytes, and a grid is made coarser when it would need more than 262,144 cells (14.7 MB). Changing it applies to the lightmaps that are loaded afterwards.
+		</member>
 		<member name="rendering/lightmapping/primitive_meshes/texel_size" type="float" setter="" getter="" default="0.2">
 			The texel_size that is used to calculate the [member Mesh.lightmap_size_hint] on [PrimitiveMesh] resources if [member PrimitiveMesh.add_uv2] is enabled.
 		</member>

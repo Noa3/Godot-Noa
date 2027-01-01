@@ -339,6 +339,14 @@ protected:
 		float sh[9 * 4];
 	};
 
+	// Godot-Noa: per pixel light of moving objects, see LightStorage::lightmap_get_probe_grid().
+	static const uint32_t MAX_LIGHTMAP_GRIDS = 4;
+	struct LightmapGridData {
+		float world_to_unit[12]; // Three rows: the world position in the unit cube of the lightmap bounds.
+		float normal_xform[12]; // Three rows: world normal to lightmap space.
+		float size_and_valid[4]; // Cells of the grid; w is 1 for a used entry.
+	};
+
 	// When changing any of these enums, remember to change the corresponding enums in the shader files as well.
 	enum {
 		INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT = 1 << 2,
@@ -500,6 +508,11 @@ protected:
 		bool lightmap_has_sh[MAX_LIGHTMAPS];
 		bool lightmap_has_specular[MAX_LIGHTMAPS];
 		uint32_t lightmaps_used = 0;
+		LightmapGridData lightmap_grids[MAX_LIGHTMAP_GRIDS];
+		RID lightmap_grid_textures[MAX_LIGHTMAP_GRIDS];
+		uint32_t lightmap_grids_used = 0;
+		bool lightmap_grids_uploaded = false;
+		RID lightmap_grid_buffer;
 		uint32_t max_lightmaps;
 		RID lightmap_buffer;
 

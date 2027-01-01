@@ -1997,30 +1997,67 @@ void fragment_shader(in SceneData scene_data) {
 				0.429043 // l2p2 				sqrt(15.0/(16.0*PI))* PI*1.0/4.0
 		);
 
-		ambient_light += (c[0] * lightmap_captures.data[index].sh[0].rgb +
-								 c[1] * lightmap_captures.data[index].sh[1].rgb * wnormal.y +
-								 c[1] * lightmap_captures.data[index].sh[2].rgb * wnormal.z +
-								 c[1] * lightmap_captures.data[index].sh[3].rgb * wnormal.x +
-								 c[2] * lightmap_captures.data[index].sh[4].rgb * wnormal.x * wnormal.y +
-								 c[2] * lightmap_captures.data[index].sh[5].rgb * wnormal.y * wnormal.z +
-								 c[3] * lightmap_captures.data[index].sh[6].rgb * (3.0 * wnormal.z * wnormal.z - 1.0) +
-								 c[2] * lightmap_captures.data[index].sh[7].rgb * wnormal.x * wnormal.z +
-								 c[4] * lightmap_captures.data[index].sh[8].rgb * (wnormal.x * wnormal.x - wnormal.y * wnormal.y)) *
+		vec3 object_ambient = (c[0] * lightmap_captures.data[index].sh[0].rgb +
+									  c[1] * lightmap_captures.data[index].sh[1].rgb * wnormal.y +
+									  c[1] * lightmap_captures.data[index].sh[2].rgb * wnormal.z +
+									  c[1] * lightmap_captures.data[index].sh[3].rgb * wnormal.x +
+									  c[2] * lightmap_captures.data[index].sh[4].rgb * wnormal.x * wnormal.y +
+									  c[2] * lightmap_captures.data[index].sh[5].rgb * wnormal.y * wnormal.z +
+									  c[3] * lightmap_captures.data[index].sh[6].rgb * (3.0 * wnormal.z * wnormal.z - 1.0) +
+									  c[2] * lightmap_captures.data[index].sh[7].rgb * wnormal.x * wnormal.z +
+									  c[4] * lightmap_captures.data[index].sh[8].rgb * (wnormal.x * wnormal.x - wnormal.y * wnormal.y)) *
 				scene_data.IBL_exposure_normalization;
+		vec3 ambient_front_value = object_ambient;
 #ifdef TRANSLUCENT_AMBIENT_USED
-		{
-			vec3 wnormal_back = -wnormal;
-			ambient_back += (c[0] * lightmap_captures.data[index].sh[0].rgb +
-									c[1] * lightmap_captures.data[index].sh[1].rgb * wnormal_back.y +
-									c[1] * lightmap_captures.data[index].sh[2].rgb * wnormal_back.z +
-									c[1] * lightmap_captures.data[index].sh[3].rgb * wnormal_back.x +
-									c[2] * lightmap_captures.data[index].sh[4].rgb * wnormal_back.x * wnormal_back.y +
-									c[2] * lightmap_captures.data[index].sh[5].rgb * wnormal_back.y * wnormal_back.z +
-									c[3] * lightmap_captures.data[index].sh[6].rgb * (3.0 * wnormal_back.z * wnormal_back.z - 1.0) +
-									c[2] * lightmap_captures.data[index].sh[7].rgb * wnormal_back.x * wnormal_back.z +
-									c[4] * lightmap_captures.data[index].sh[8].rgb * (wnormal_back.x * wnormal_back.x - wnormal_back.y * wnormal_back.y)) *
-					scene_data.IBL_exposure_normalization;
+		vec3 wnormal_back = -wnormal;
+		vec3 ambient_back_value = (c[0] * lightmap_captures.data[index].sh[0].rgb +
+										  c[1] * lightmap_captures.data[index].sh[1].rgb * wnormal_back.y +
+										  c[1] * lightmap_captures.data[index].sh[2].rgb * wnormal_back.z +
+										  c[1] * lightmap_captures.data[index].sh[3].rgb * wnormal_back.x +
+										  c[2] * lightmap_captures.data[index].sh[4].rgb * wnormal_back.x * wnormal_back.y +
+										  c[2] * lightmap_captures.data[index].sh[5].rgb * wnormal_back.y * wnormal_back.z +
+										  c[3] * lightmap_captures.data[index].sh[6].rgb * (3.0 * wnormal_back.z * wnormal_back.z - 1.0) +
+										  c[2] * lightmap_captures.data[index].sh[7].rgb * wnormal_back.x * wnormal_back.z +
+										  c[4] * lightmap_captures.data[index].sh[8].rgb * (wnormal_back.x * wnormal_back.x - wnormal_back.y * wnormal_back.y)) *
+				scene_data.IBL_exposure_normalization;
+#endif
+
+		// Godot-Noa: per pixel light. Inside the probe grid of a lightmap the light is read per pixel from the grid instead of
+		// being the same for the whole object; at the border of the grid it fades back to the value of the object.
+		if (lightmap_grids.data[0].size_and_valid.w > 0.5) {
+			vec4 world_position = vec4((inv_view_matrix * vec4(vertex, 1.0)).xyz, 1.0);
+			for (uint g = 0; g < MAX_LIGHTMAP_GRIDS; g++) {
+				if (lightmap_grids.data[g].size_and_valid.w < 0.5) {
+					break;
+				}
+				vec3 unit = vec3(dot(lightmap_grids.data[g].world_to_unit[0], world_position), dot(lightmap_grids.data[g].world_to_unit[1], world_position), dot(lightmap_grids.data[g].world_to_unit[2], world_position));
+				vec3 grid_size = lightmap_grids.data[g].size_and_valid.xyz;
+				vec3 inside = min(unit, vec3(1.0) - unit) * grid_size;
+				float grid_weight = clamp(min(inside.x, min(inside.y, inside.z)), 0.0, 1.0);
+				if (grid_weight <= 0.0) {
+					continue;
+				}
+				float coefficients[28];
+				float slab_z = clamp(unit.z * grid_size.z, 0.5, grid_size.z - 0.5);
+				for (int slab = 0; slab < 7; slab++) {
+					vec4 v = textureLod(sampler3D(lightmap_probe_grids[g], SAMPLER_LINEAR_CLAMP), vec3(unit.xy, (float(slab) * grid_size.z + slab_z) / (7.0 * grid_size.z)), 0.0);
+					coefficients[slab * 4 + 0] = v.x;
+					coefficients[slab * 4 + 1] = v.y;
+					coefficients[slab * 4 + 2] = v.z;
+					coefficients[slab * 4 + 3] = v.w;
+				}
+				vec3 local_normal = vec3(dot(lightmap_grids.data[g].normal_xform[0].xyz, wnormal), dot(lightmap_grids.data[g].normal_xform[1].xyz, wnormal), dot(lightmap_grids.data[g].normal_xform[2].xyz, wnormal));
+				ambient_front_value = mix(object_ambient, lightmap_probe_sh_diffuse(coefficients, local_normal) * scene_data.IBL_exposure_normalization, grid_weight);
+#ifdef TRANSLUCENT_AMBIENT_USED
+				ambient_back_value = mix(ambient_back_value, lightmap_probe_sh_diffuse(coefficients, -local_normal) * scene_data.IBL_exposure_normalization, grid_weight);
+#endif
+				break;
+			}
 		}
+
+		ambient_light += ambient_front_value;
+#ifdef TRANSLUCENT_AMBIENT_USED
+		ambient_back += ambient_back_value;
 #endif
 
 	} else if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) { // has actual lightmap

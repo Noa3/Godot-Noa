@@ -6,7 +6,7 @@ extends Node3D
 # Without a budget all seven follow in one frame. With a tiny budget (one probe per frame) they follow one after the other,
 # the probe nearest to the camera first.
 # Prints "PROBEBUDGET <phase> frame=<n> updated=<count> order=<indices>" and "PROBEBUDGET done ok|FAIL".
-# User arguments (after "--"): --max=<n> (most probes per frame), --budget=<ms> (default 0.001; its setup time is tiny in software rendering, use --max=1 there), --frames=<n> (warm-up frames, default 20), --bench (print mean frame times and stop).
+# User arguments (after "--"): --max=<n> (most probes per frame), --budget=<ms> (default 0.001; its setup time is tiny in software rendering, use --max=1 there), --frames=<n> (warm-up frames, default 20), --bench (print mean frame times and stop), --pt (path tracing check, see below).
 
 const COUNT := 7
 const SPACING := 4.0
@@ -119,6 +119,30 @@ func _ready() -> void:
 				await get_tree().process_frame
 				await RenderingServer.frame_post_draw
 			print("PROBEBUDGET bench max_per_frame=%d mean frame %.1f ms" % [cfg[1], (Time.get_ticks_usec() - t0) / 40000.0])
+		get_tree().quit()
+		return
+
+	if "--pt" in args:
+		# Needs `rendering/raytracing/enabled=true` in project.godot and a GPU with ray tracing pipelines. Path tracing draws the
+		# whole picture itself, so realtime probes are not read: with pause_in_path_tracing they must not cost anything.
+		# Prints the mean frame time with the pause off and on, then switches back to rasterising and checks that all probes follow.
+		for pause in [false, true]:
+			ProjectSettings.set_setting("rendering/reflections/reflection_probe/pause_in_path_tracing", pause)
+			RenderingServer.set_raytracing_mode(RenderingServer.RAYTRACING_MODE_PATHTRACED)
+			for i in 30:
+				await get_tree().process_frame
+			var t0 := Time.get_ticks_usec()
+			for i in 40:
+				await get_tree().process_frame
+				await RenderingServer.frame_post_draw
+			print("PROBEBUDGET pt pause=%s mean frame %.1f ms" % [str(pause), (Time.get_ticks_usec() - t0) / 40000.0])
+		RenderingServer.set_raytracing_mode(RenderingServer.RAYTRACING_MODE_OFF)
+		panel_material.albedo_color = Color(1, 0, 0)
+		for i in 4:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		t = _read(Color(1, 0, 0))
+		print("PROBEBUDGET back to raster updated=%d %s" % [t.size(), "ok" if t.size() == COUNT else "FAIL"])
 		get_tree().quit()
 		return
 

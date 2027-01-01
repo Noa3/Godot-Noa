@@ -8,6 +8,14 @@ shader_type spatial;
 // picture is shifted per pixel towards the actual view direction (one parallax step), which hides most of the
 // jump between two views. INSTANCE_CUSTOM.x is the variant. ImpostorAtlas.make_material() sets every uniform.
 //
+// Tight strips (optional, see ImpostorAtlas.make_strip_mesh): instead of one quad the impostor is drawn as
+// strip_bands horizontal strips, each only as wide as the silhouette of the object is there. The baker stores,
+// for every patch of four neighbouring views (the ones this shader blends) and every band, the columns the
+// silhouette covers from any direction in the patch (strip_table); the vertex shader moves the corners of the
+// strips to those columns plus a margin for the filtering of the mip level. Fewer pixels are rasterized; the
+// ones that are drawn are the same. Where the silhouette is not known to match (looking straight down or up,
+// a tilted instance, a hemisphere impostor seen from below) the strip is the full width.
+//
 // The fade with the detailed layer is a screen-door crossfade: both shaders compute the same visible
 // fraction from the distance, the detailed layer keeps the pixels below it, the impostor the rest, so the
 // pixel set is exactly complementary (no double object, no hole). See lod_fade.gdshaderinc.
@@ -26,6 +34,16 @@ uniform float grid = 8.0;
 uniform float page_frames = 8.0;
 // Distance band of this layer for a 25 m object: fade in over x..y, fade out over z..w (0 = never).
 uniform vec4 band = vec4(130.0, 150.0, 5600.0, 6000.0);
+// Tight strips: number of strips of the mesh (0 = one full quad), the table of what every picture holds.
+uniform float strip_bands = 0.0;
+uniform sampler2D strip_table : filter_nearest, repeat_disable;  // per variant row, per patch and band: column min, max of the silhouette (1/255 of the width)
+uniform float strip_margin = 2.0;  // margin of the strips in texels of the mip level the fragment shader reads
+uniform float strip_slack = 0.05;  // extra margin (share of the half width) for where a blended picture reaches beyond the silhouette
+uniform float frame_px = 128.0;  // pixels of one picture
+// Impostors smaller than this on the screen (pixels, quad height) skip the parallax step (0 = never).
+uniform float parallax_min_px = 0.0;
+// 1: colour every rasterized pixel of the impostors white, before any discard (measures the area).
+uniform float show_area = 0.0;
 // Debug colour (a = strength): shows where the impostors are drawn.
 uniform vec4 debug_tint : source_color = vec4(1.0, 0.0, 0.0, 0.0);
 
@@ -123,8 +141,13 @@ void vertex() {
 	float rw = info.w * s;
 	vec3 to_cam = CAMERA_POSITION_WORLD - center;
 	through = variant_lod[id].y;
-	parallax = variant_lod[id].w;
 	radius = info.w;
+	// size of the impostor on the screen (pixels), for the parallax cut-off and the margin of the strips
+	float focal = abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5;  // abs: some renderers flip y
+	bool perspective = abs(PROJECTION_MATRIX[2][3]) > 0.5;
+	float screen_px = perspective ? 2.0 * rw * focal / max(length(to_cam), 0.01) : 1.0e6;
+	float par = screen_px >= parallax_min_px ? variant_lod[id].w : 0.0;
+	parallax = par;
 	cam_dist = lod_distance(MODEL_MATRIX[3].xyz);
 	band_scaled = lod_band_for_height(band, variant_lod[id].x * s);
 	// objects still drawn in detail: no quad at all (a near quad would rasterize and discard every pixel)
@@ -132,6 +155,7 @@ void vertex() {
 
 	// camera direction in object space (hemisphere variants: folded onto the captured upper hemisphere)
 	vec3 d_obj = normalize(inverse(m) * to_cam);
+	vec3 view_obj = d_obj;
 	v_obj = d_obj;
 	if (!sphere) {
 		d_obj.y = max(d_obj.y, 0.0);
@@ -157,6 +181,26 @@ void vertex() {
 	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
 	vec3 upv = cross(fwd, right);
 	vec2 corner = vec2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
+	if (strip_bands > 0.5 && !hidden) {
+		// tight strips: the corners of this strip move in to the columns of the silhouette
+		bool upright = normalize(m[1]).y > 0.9985;  // the quad axes follow the world up: only right for instances that stand
+		bool known = abs(view_obj.y) < 0.98 && (sphere || view_obj.y > -0.03);
+		if (upright && known) {
+			int bands = int(strip_bands + 0.5);
+			int patch = int(base.x + base.y * (grid - 1.0) + 0.5);
+			vec2 t = texelFetch(strip_table, ivec2(patch * bands + int(UV2.x + 0.5), id), 0).rg;
+			// margin (in quad half widths) for the filtering of the mip level the fragment shader will pick
+			float mip = perspective ? clamp(log2(max(frame_px / max(screen_px, 1.0), 1.0)) + 0.5, 0.0, 3.5) : 3.5;
+			float pad = (strip_margin * exp2(mip) + 2.0) * 2.0 / frame_px + strip_slack;
+			if (t.g < t.r) {
+				corner.x = 0.0;  // nothing in this band
+			} else {
+				float lo = max(t.r * 2.0 - 1.0 - pad, -1.0);
+				float hi = min(t.g * 2.0 - 1.0 + pad, 1.0);
+				corner.x = UV.x < 0.5 ? lo : hi;
+			}
+		}
+	}
 	vec3 world = center + (right * corner.x + upv * corner.y) * rw;
 	VERTEX = hidden ? vec3(0.0) : world;
 	q_obj = inverse(m) * (world - center);
@@ -225,36 +269,43 @@ vec4 tap(sampler2DArray t, float slot, vec2 f, float lod) {
 }
 
 void fragment() {
-	// cap the mip level so a frame never bleeds into its neighbors in the page; computed first, before any
-	// discard, because the Compatibility renderer takes it from screen-space derivatives
-	vec3 c0 = slot_coord(max(slots.x, 0.0), frame_uv(dv0, q_obj, radius));
-	float lod = slots.x >= 0.0 ? min(page_lod(c0.xy), 3.5) : 0.0;
+	if (show_area > 0.5) {
+		// measuring mode: every rasterized pixel white, before any discard
+		ALBEDO = vec3(0.0);
+		EMISSION = vec3(1.0);
+		SPECULAR = 0.0;
+	} else {
+		// cap the mip level so a frame never bleeds into its neighbors in the page; computed first, before any
+		// discard, because the Compatibility renderer takes it from screen-space derivatives
+		vec3 c0 = slot_coord(max(slots.x, 0.0), frame_uv(dv0, q_obj, radius));
+		float lod = slots.x >= 0.0 ? min(page_lod(c0.xy), 3.5) : 0.0;
 
-	// screen-door crossfade: the detailed layer keeps exactly the other pixels
-	if (!lod_keep(band_scaled, cam_dist, lod_dither(FRAGCOORD.xy))) {
-		discard;
-	}
+		// screen-door crossfade: the detailed layer keeps exactly the other pixels
+		if (!lod_keep(band_scaled, cam_dist, lod_dither(FRAGCOORD.xy))) {
+			discard;
+		}
 
-	vec2 f0 = corner_uv(slots.x, dv0, lod), f1 = corner_uv(slots.y, dv1, lod);
-	vec2 f2 = corner_uv(slots.z, dv2, lod), f3 = corner_uv(slots.w, dv3, lod);
-	vec4 a0 = tap(albedo_tex, slots.x, f0, lod), a1 = tap(albedo_tex, slots.y, f1, lod);
-	vec4 a2 = tap(albedo_tex, slots.z, f2, lod), a3 = tap(albedo_tex, slots.w, f3, lod);
-	vec4 w = wts * vec4(a0.a, a1.a, a2.a, a3.a);
-	float cov = w.x + w.y + w.z + w.w;
-	if (cov < 0.5) {
-		discard;
+		vec2 f0 = corner_uv(slots.x, dv0, lod), f1 = corner_uv(slots.y, dv1, lod);
+		vec2 f2 = corner_uv(slots.z, dv2, lod), f3 = corner_uv(slots.w, dv3, lod);
+		vec4 a0 = tap(albedo_tex, slots.x, f0, lod), a1 = tap(albedo_tex, slots.y, f1, lod);
+		vec4 a2 = tap(albedo_tex, slots.z, f2, lod), a3 = tap(albedo_tex, slots.w, f3, lod);
+		vec4 w = wts * vec4(a0.a, a1.a, a2.a, a3.a);
+		float cov = w.x + w.y + w.z + w.w;
+		if (cov < 0.5) {
+			discard;
+		}
+		vec3 col = (a0.rgb * w.x + a1.rgb * w.y + a2.rgb * w.z + a3.rgb * w.w) / cov;
+		vec3 n = tap(normal_tex, slots.x, f0, lod).rgb * w.x + tap(normal_tex, slots.y, f1, lod).rgb * w.y
+				+ tap(normal_tex, slots.z, f2, lod).rgb * w.z + tap(normal_tex, slots.w, f3, lod).rgb * w.w;
+		n = normalize(n / cov * 2.0 - 1.0);
+		vec3 nw = normalize(mat3(MODEL_MATRIX) * n);
+		NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+		ALBEDO = mix(col, debug_tint.rgb, debug_tint.a);
+		ROUGHNESS = 0.85;
+		// No specular, and no backlight for needles: the baked normals of two-sided needle cards all face the
+		// bake camera, so against the sun both terms would light whole forests chalk-white. Broad leaves let
+		// the sun through, or a third of the crown turns black against the light; brown is wood and stays dark.
+		SPECULAR = 0.0;
+		BACKLIGHT = vec3(1.10, 1.0, 0.50) * through * smoothstep(0.95, 1.35, col.g / max(col.r, 0.001));
 	}
-	vec3 col = (a0.rgb * w.x + a1.rgb * w.y + a2.rgb * w.z + a3.rgb * w.w) / cov;
-	vec3 n = tap(normal_tex, slots.x, f0, lod).rgb * w.x + tap(normal_tex, slots.y, f1, lod).rgb * w.y
-			+ tap(normal_tex, slots.z, f2, lod).rgb * w.z + tap(normal_tex, slots.w, f3, lod).rgb * w.w;
-	n = normalize(n / cov * 2.0 - 1.0);
-	vec3 nw = normalize(mat3(MODEL_MATRIX) * n);
-	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
-	ALBEDO = mix(col, debug_tint.rgb, debug_tint.a);
-	ROUGHNESS = 0.85;
-	// No specular, and no backlight for needles: the baked normals of two-sided needle cards all face the
-	// bake camera, so against the sun both terms would light whole forests chalk-white. Broad leaves let
-	// the sun through, or a third of the crown turns black against the light; brown is wood and stays dark.
-	SPECULAR = 0.0;
-	BACKLIGHT = vec3(1.10, 1.0, 0.50) * through * smoothstep(0.95, 1.35, col.g / max(col.r, 0.001));
 }

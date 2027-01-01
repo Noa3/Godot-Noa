@@ -41,6 +41,15 @@ extends Node3D
 ## Most array layers (pages) the shared build uses; more fall back to the per-model build. Phones and the
 ## Compatibility renderer allow 256 layers.
 @export_range(1, 2048, 1) var max_shared_pages := 256
+## Draw every impostor as a few strips that are only as wide as the picture is there, instead of one full
+## quad: the same picture on a third to a half fewer pixels (the pixels around the tree are never shaded).
+## Needs an atlas baked with strips (package 1.2 or newer, option "strips" of [ImpostorBaker]); older
+## atlases are drawn with the full quad as before.
+@export var tight_impostors := true
+## Impostors smaller than this on the screen (pixels, height of the quad) skip the parallax step, which is
+## only worth its texture reads when the shift between two pictures can be seen. 0 = always (the picture of
+## package 1.1).
+@export_range(0.0, 200.0, 1.0, "suffix:px") var parallax_min_pixels := 0.0
 ## The near layer casts shadows (the impostors never do).
 @export var near_casts_shadows := true
 ## Colors the impostors (to see where they are drawn).
@@ -88,6 +97,11 @@ func get_instance_count() -> int:
 	return _instance_count
 
 
+## The material of the impostors (null before [method build]), for the debug parameters of the shader.
+func get_impostor_material() -> ShaderMaterial:
+	return _impostor_material
+
+
 ## Builds the forest. [param transforms] are world transforms of the trees (relative to this node),
 ## [param variants] the index into the atlas and [member near_meshes] of each tree.
 func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
@@ -109,7 +123,8 @@ func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
 	var far_band := Vector4(switch_start, switch_end, far_start, far_end)
 	for i in atlas.variants.size():
 		_set_near_band(near_meshes[i], float(atlas.variants[i].get("height", 10.0)), near_band)
-	_impostor_material = atlas.make_material(far_band)
+	var tight := tight_impostors and atlas.has_strips()
+	_impostor_material = atlas.make_material(far_band, tight, parallax_min_pixels)
 	debug_tint = debug_tint  # applies the setter to the new material
 
 	# Sort the trees into chunks: key -> variant -> indices.
@@ -125,8 +140,12 @@ func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
 		list.append(i)
 		by_variant[v] = list  # packed arrays are copied on read: store the changed one back
 
-	var quad := QuadMesh.new()
-	quad.size = Vector2.ONE
+	var quad: Mesh
+	if tight:
+		quad = ImpostorAtlas.make_strip_mesh(atlas.strip_bands)
+	else:
+		quad = QuadMesh.new()
+		(quad as QuadMesh).size = Vector2.ONE
 	var shared := shared_impostor_batches and can_share_impostors()
 	for key: Vector2i in chunks:
 		var center := Vector3((key.x + 0.5) * chunk_size, 0.0, (key.y + 0.5) * chunk_size)

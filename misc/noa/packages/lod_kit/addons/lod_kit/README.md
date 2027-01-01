@@ -48,7 +48,20 @@ Die Beispielszene `addons/lod_kit/demo/lod_demo.tscn` backt beim Start drei Bäu
 * **Gemeinsames Seiten-Array**: alle Varianten teilen sich Seiten mit `page_frames` x `page_frames` Bildern; eine Nachschlagetabelle sagt, wo das Bild einer Ansicht liegt. Ein Draw-Call und ein Material für alle Modelle bleibt möglich.
 * **Blockkompression**: `{"compress": Image.COMPRESS_BPTC}` (oder ETC2/ASTC für Handys) macht die Seiten etwa 4-mal kleiner, das Bild bleibt gleich.
 * **Tiefe und Parallaxe**: der Alpha-Kanal der Normalen-Seiten trägt die Tiefe; der Shader verschiebt jedes Bild pro Pixel zur echten Blickrichtung (zwei Schritte). Das verdeckt den Sprung zwischen zwei Ansichten. `{"depth": false}` schaltet es aus.
-* Atlanten aus Version 1.0 (eine Ebene je Variante, volle Halbkugel) laden weiter und werden gelesen wie vorher.
+* Atlanten aus Version 1.0 (eine Ebene je Variante, volle Halbkugel) laden weiter und werden gelesen wie vorher. Ebenso Atlanten aus 1.1 (ohne Streifen).
+
+## Tight strips (since 1.2)
+
+An impostor used to be one full quad, and every pixel of it ran the fragment shader (four pictures, parallax, relighting) before the coverage test threw most of them away. Since 1.2 the quad is drawn as eight horizontal strips, each only as wide as the object is there.
+
+* **Baker**: `ImpostorBaker.bake` renders the silhouette of the object the way the impostor quad sees it (camera facing the object, up = world up) from the corners, edge middles and middle of every patch of four neighbouring views, and stores per patch and band the columns it covers (`strips` in the atlas: 8 bands, 2 bytes each; `{"strips": false}` leaves it out). Atlases from before 1.2 have no records and are drawn with the full quad.
+* **Shader**: the vertex shader looks up the patch it blends, moves the corners of its strip to those columns and adds a margin for the filtering of the mip level (from the size on the screen) and a small slack (`strip_slack`). The picture is the same; only pixels that the coverage test would have thrown away are not rasterized. The strip keeps the full width where the silhouette is not known to match: looking straight down or up, a tilted instance (only yaw is followed), a hemisphere impostor seen from below the horizon.
+* **Switches**: `LodForest.tight_impostors` (default on, needs an atlas with strips) and `ImpostorAtlas.make_material(band, tight, parallax_min_pixels)` with `ImpostorAtlas.make_strip_mesh(bands)` when you draw without a forest. `LodForest.parallax_min_pixels` (default 0 = always) skips the parallax step for impostors smaller than this on the screen; it changes the picture (the jump between two views shows), so it is off unless a measurement says it pays.
+* **Debug**: the material parameter `show_area = 1` colours every rasterized pixel of the impostors white, before any discard; count them to see what the strips save.
+* **Level switch**: the fade between the model and the impostor is a function of the distance alone (no state), so a camera that shakes at the threshold only moves the dither by a fraction of the fade range; there is nothing to flicker, and a hysteresis buffer would only add state.
+* **Mip levels and thin foliage**: `{"alpha_mips": true}` raises the alpha of the smaller mip levels so that foliage keeps its coverage (off by default; the test canopy of solid leaf blobs keeps 94 % of its area at level 3 without it).
+
+Tests: `tests/strip_test.gd` (same picture with and without strips from 30 directions per instance, straight above and below included, 3.6 to 120 radii away, rotated and scaled instances, pine, sparse alpha-tested canopy, floating island; counts the rasterized pixels; passes in Forward+, Mobile and Compatibility), `tests/run_strip_bench.sh` (GPU time on a machine with a GPU).
 
 ## Grenzen
 

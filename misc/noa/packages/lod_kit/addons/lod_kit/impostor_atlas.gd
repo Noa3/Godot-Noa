@@ -22,7 +22,7 @@ extends Resource
 ## Object-space normals (n * 0.5 + 0.5). Alpha = depth along the view direction when the variant has
 ## "parallax" > 0 (0 = nearest to the camera, 1 = farthest, across the bounding sphere's diameter).
 @export var normal: Texture2DArray
-## Renderer and package version that baked this atlas, for example "forward_plus;1.1.3". Empty for atlases
+## Renderer and package version that baked this atlas, for example "forward_plus;1.2.0". Empty for atlases
 ## baked before 1.1.2.
 @export var baked_by := ""
 var _dark_checked := false
@@ -31,6 +31,15 @@ var _dark_checked := false
 ## slots: PackedInt32Array (grid x grid, -1 = not baked; absent = all baked, first format)}.
 ## Center and radius are the bounding sphere in model units, height is the model height in meters.
 @export var variants: Array[Dictionary] = []
+## Silhouette strips for the tight impostor quads (see [method ImpostorMath.strips_of_picture]): per variant,
+## per patch of four neighbouring views ((grid - 1) x (grid - 1), index i + j * (grid - 1)), per band, two
+## bytes (column min, column max of what the object covers seen from any direction in the patch).
+## Empty = atlases baked before 1.2, which are drawn with one full quad as before.
+@export var strips := PackedByteArray()
+## The baker raised the alpha of the mip levels to keep the coverage (option alpha_mips).
+@export var alpha_mips := false
+## Bands per picture in [member strips] (0 = none).
+@export var strip_bands := 0
 
 const MAX_VARIANTS := 64
 const SHADER := preload("res://addons/lod_kit/impostor.gdshader")
@@ -47,6 +56,52 @@ func get_slot(variant: int, k: int) -> int:
 	if slots.is_empty():
 		return variant * grid * grid + k
 	return slots[k]
+
+
+## Number of patches (four neighbouring views) of the strip table.
+func get_patch_count() -> int:
+	return (grid - 1) * (grid - 1)
+
+
+## True when the impostors can be drawn as tight strips: the atlas has the strip records and the strip table
+## fits the width every renderer has.
+func has_strips() -> bool:
+	return strip_bands > 0 and strips.size() == variants.size() * get_patch_count() * strip_bands * 2 \
+			and get_patch_count() * strip_bands <= ImpostorMath.STRIP_MAX_WIDTH
+
+
+## The strip table of the shader: one row per variant, one pixel per patch and band: (column min, column max)
+## of the silhouette in 1/255 of the quad width.
+func make_strip_table() -> Image:
+	return Image.create_from_data(get_patch_count() * strip_bands, maxi(variants.size(), 1), false, Image.FORMAT_RG8, strips)
+
+
+## The mesh of the tight impostor quads: [param bands] horizontal strips, UV2.x = number of the strip, UV.y
+## counts from the top of the quad. The shader sets the position of every corner itself.
+static func make_strip_mesh(bands: int) -> ArrayMesh:
+	var vertices := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for b in bands:
+		var top := float(b) / bands
+		var bottom := float(b + 1) / bands
+		var n := vertices.size()
+		vertices.append_array([Vector3(-0.5, 0.5 - top, 0.0), Vector3(0.5, 0.5 - top, 0.0),
+				Vector3(-0.5, 0.5 - bottom, 0.0), Vector3(0.5, 0.5 - bottom, 0.0)])
+		uvs.append_array([Vector2(0.0, top), Vector2(1.0, top), Vector2(0.0, bottom), Vector2(1.0, bottom)])
+		for i in 4:
+			uv2s.append(Vector2(b, 0.0))
+		indices.append_array([n, n + 1, n + 2, n + 2, n + 1, n + 3])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 ## How many pictures are stored.
@@ -97,8 +152,10 @@ func normals_look_dark() -> bool:
 
 
 ## A ready ShaderMaterial for the impostor quads. [param band] is the distance band of the impostors for
-## a 25 m object: fade in over x..y, fade out over z..w.
-func make_material(band := Vector4(130.0, 150.0, 5600.0, 6000.0)) -> ShaderMaterial:
+## a 25 m object: fade in over x..y, fade out over z..w. [param tight] draws them as strips (use the mesh of
+## [method make_strip_mesh]; needs [method has_strips], otherwise it is ignored and a plain quad is meant).
+## [param parallax_min_pixels]: impostors smaller than this on the screen skip the parallax step (0 = never).
+func make_material(band := Vector4(130.0, 150.0, 5600.0, 6000.0), tight := false, parallax_min_pixels := 0.0) -> ShaderMaterial:
 	assert(variants.size() <= MAX_VARIANTS, "an impostor atlas holds at most %d variants" % MAX_VARIANTS)
 	var info := PackedVector4Array()
 	var lod_info := PackedVector4Array()
@@ -126,6 +183,13 @@ func make_material(band := Vector4(130.0, 150.0, 5600.0, 6000.0)) -> ShaderMater
 	material.set_shader_parameter("grid", float(grid))
 	material.set_shader_parameter("page_frames", float(get_page_frames()))
 	material.set_shader_parameter("band", band)
+	material.set_shader_parameter("frame_px", float(frame))
+	material.set_shader_parameter("parallax_min_px", parallax_min_pixels)
+	if tight and has_strips():
+		material.set_shader_parameter("strip_table", ImageTexture.create_from_image(make_strip_table()))
+		material.set_shader_parameter("strip_bands", float(strip_bands))
+		# boosted mip alpha reaches further beyond the edge of a picture
+		material.set_shader_parameter("strip_margin", 4.0 if alpha_mips else 2.0)
 	return material
 
 

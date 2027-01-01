@@ -41,6 +41,10 @@ const WAIT_FRAMES := 4
 ## [br]- [code]depth[/code]: bake depth (normal alpha) for the parallax step. Default true.
 ## [br]- [code]compress[/code]: an Image.CompressMode (for example Image.COMPRESS_BPTC) for the pages, or -1
 ## for none. Default -1. Compressed pages are 4 to 8 times smaller; pick a mode your target GPUs support.
+## [br]- [code]alpha_mips[/code]: keep the coverage of every picture in the smaller mip levels (alpha-tested foliage
+## otherwise thins out and fades at a distance). Default false.
+## [br]- [code]strips[/code]: store which columns of every picture hold something, so that [LodForest] can draw
+## the impostors as tight strips instead of a full quad (the same picture on far fewer pixels). Default true.
 @warning_ignore("integer_division")
 static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supersample := 2,
 		material_converter := Callable(), options := {}) -> ImpostorAtlas:
@@ -50,6 +54,8 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 	var with_depth: bool = options.get("depth", true)
 	var compress: int = options.get("compress", -1)
 	var margin: int = options.get("margin", 1)
+	var alpha_mips: bool = options.get("alpha_mips", false)
+	var with_strips: bool = options.get("strips", true) and grid >= 3 and (grid - 1) * (grid - 1) * ImpostorMath.STRIP_BANDS <= ImpostorMath.STRIP_MAX_WIDTH
 	var tree := host.get_tree()
 	var size := frame * supersample
 	var world := World3D.new()
@@ -80,9 +86,11 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 	atlas.grid = grid
 	atlas.frame = frame
 	atlas.page_frames = page_frames
-	atlas.baked_by = "%s;1.1.3" % RenderingServer.get_current_rendering_method()
+	atlas.baked_by = "%s;1.2.0" % RenderingServer.get_current_rendering_method()
 	var sphere_option: Variant = options.get("sphere", false)
 	var views_option: Array = options.get("views", [])
+	atlas.alpha_mips = alpha_mips
+	atlas.strip_bands = ImpostorMath.STRIP_BANDS if with_strips else 0
 	var frames_albedo: Array[Image] = []  # all baked pictures, in slot order
 	var frames_normal: Array[Image] = []
 	for index in roots.size():
@@ -104,6 +112,8 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 		var slots := PackedInt32Array()
 		slots.resize(grid * grid)
 		slots.fill(-1)
+		for k in grid * grid:
+			viewports[k].size = Vector2i(size, size)
 		var captured: Array = []  # per mode: Dictionary k -> Image
 		for mode in (3 if with_depth else 2):
 			for s in surfaces:
@@ -165,6 +175,8 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 			"parallax": 1.0 if with_depth else 0.0,
 			"slots": slots,
 		})
+		if with_strips:
+			atlas.strips.append_array(await _bake_silhouettes(viewports, cameras, surfaces, material_converter, center, radius, grid, frame, sphere))
 		holder.remove_child(model)
 		model.free()
 	group.queue_free()
@@ -187,6 +199,8 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 	for p in page_count:
 		albedo_pages[p].generate_mipmaps()
 		normal_pages[p].generate_mipmaps()
+		if alpha_mips:
+			albedo_pages[p] = ImpostorMath.keep_coverage_in_mips(albedo_pages[p], frame, page_frames)
 		if compress >= 0:
 			albedo_pages[p].compress(compress as Image.CompressMode, Image.COMPRESS_SOURCE_SRGB)
 			normal_pages[p].compress(compress as Image.CompressMode, Image.COMPRESS_SOURCE_GENERIC)
@@ -197,6 +211,67 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 	atlas.albedo = albedo_array
 	atlas.normal = normal_array
 	return atlas
+
+
+## The strip records of one object: for every patch of four neighbouring views and every band, the columns
+## the silhouette covers from any direction in the patch. The silhouette is rendered the way the impostor
+## quad sees it (camera facing the object, up = world up) from the corners, edge middles and middle of every
+## patch, at half the picture size, and the patch takes the union.
+@warning_ignore("integer_division")
+static func _bake_silhouettes(viewports: Array[SubViewport], cameras: Array[Camera3D], surfaces: Array[Dictionary],
+		material_converter: Callable, center: Vector3, radius: float, grid: int, frame: int, sphere: bool) -> PackedByteArray:
+	for s in surfaces:
+		var material: ShaderMaterial = null
+		if material_converter.is_valid():
+			material = material_converter.call(s.material, 0)
+		if material == null:
+			material = capture_material(s.material, 0)
+		(s.node as MeshInstance3D).set_surface_override_material(s.surface, material)
+	var lattice := 2 * (grid - 1) + 1  # half-cell steps
+	var records: Array[PackedByteArray] = []
+	records.resize(lattice * lattice)
+	var side := maxi(frame / 2, 32)
+	var total := lattice * lattice
+	var batch := viewports.size()
+	var at := 0
+	while at < total:
+		var count := mini(batch, total - at)
+		for n in count:
+			var index := at + n
+			var cell := Vector2(index % lattice, index / lattice) * 0.5
+			var d := ImpostorMath.cell_dir(cell, grid, sphere)
+			viewports[n].size = Vector2i(side, side)
+			var camera := cameras[n]
+			camera.size = radius * 2.0
+			camera.near = 0.05
+			camera.far = radius * 4.0 + 1.0
+			camera.global_transform = Transform3D(ImpostorMath.capture_basis(d), center + d * (radius * 2.0))
+			viewports[n].render_target_update_mode = SubViewport.UPDATE_ONCE
+		for w in WAIT_FRAMES:
+			await RenderingServer.frame_post_draw
+		for n in count:
+			var picture := viewports[n].get_texture().get_image()
+			picture.convert(Image.FORMAT_RGBA8)
+			records[at + n] = ImpostorMath.strips_of_picture(picture)
+		at += count
+	var bands := ImpostorMath.STRIP_BANDS
+	var out := PackedByteArray()
+	out.resize((grid - 1) * (grid - 1) * bands * 2)
+	for pj in grid - 1:
+		for pi in grid - 1:
+			for m in bands:
+				var lo := 255
+				var hi := 0
+				for b in 3:
+					for a in 3:
+						var record := records[(pi * 2 + a) + (pj * 2 + b) * lattice]
+						if record[m * 2 + 1] >= record[m * 2]:
+							lo = mini(lo, record[m * 2])
+							hi = maxi(hi, record[m * 2 + 1])
+				var slot := ((pi + pj * (grid - 1)) * bands + m) * 2
+				out[slot] = lo
+				out[slot + 1] = hi
+	return out
 
 
 ## The capture material of a surface: [param mode] 0 draws the albedo, 1 the object-space normal.

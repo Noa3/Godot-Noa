@@ -20,6 +20,7 @@ extends Node3D
 #                         sun is then hidden and off the screen and the light falls through the window
 #   --side                a fence of slats along the right side of the view; use with --azimuth=90 for light falling
 #                         through it across the view, with the sun off the screen
+#   --passes=<n>          print the GPU time of every pass of the light shafts, averaged over n frames (needs a real GPU)
 #   --seq=<n>             save n frames named <out>_<i>.png, turning the camera by --turn degrees between frames
 #   --turn=<deg>          turn per frame of the sequence (default 0.25)
 #   --taa                 anti-aliasing with temporal accumulation (the shadow version then varies its noise per frame)
@@ -45,6 +46,7 @@ func _ready() -> void:
 	var side := false
 	var hut := false
 	var seq := 0
+	var passes := 0
 	var turn := 0.25
 	var taa := false
 	var sdist := 100.0
@@ -75,6 +77,8 @@ func _ready() -> void:
 			samples = int(a.substr(10))
 		elif a.begins_with("--fade="):
 			fade = float(a.substr(7))
+		elif a.begins_with("--passes="):
+			passes = int(a.substr(9))
 		elif a.begins_with("--seq="):
 			seq = int(a.substr(6))
 		elif a.begins_with("--turn="):
@@ -254,6 +258,24 @@ func _ready() -> void:
 		for i in timing:
 			await RenderingServer.frame_post_draw
 		print("FRAME_MS ", float(Time.get_ticks_usec() - t0) / 1000.0 / timing)
+	if passes > 0:
+		var device := RenderingServer.get_rendering_device()
+		var totals := {}
+		var counted := 0
+		for i in passes:
+			await RenderingServer.frame_post_draw
+			# The times of the frame before: every "God rays" stamp lasts until the next stamp of any name.
+			var count := device.get_captured_timestamps_count()
+			for k in count - 1:
+				var name := device.get_captured_timestamp_name(k)
+				if name.begins_with("God rays:") and name != "God rays: end":
+					var ms := float(device.get_captured_timestamp_gpu_time(k + 1) - device.get_captured_timestamp_gpu_time(k)) / 1000000.0
+					totals[name] = totals.get(name, 0.0) + ms
+			counted += 1
+		for name in totals:
+			print("GPU_MS ", name, " ", totals[name] / counted)
+		if totals.is_empty():
+			print("GPU_MS no timestamps (needs a GPU driver that supports them)")
 	if seq > 0:
 		for i in seq:
 			cam.rotation_degrees.y = yaw + turn * i

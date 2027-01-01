@@ -6,10 +6,10 @@
 
 #extension GL_EXT_samplerless_texture_functions : enable
 
-// Light shafts from the sun, in two passes.
+// Light shafts from the sun.
 //  MODE_SHAFTS: for every pixel of a half-size image, march toward the sun on the screen and add up how much sky
 //               near the sun is visible along the way. Whatever stands in front of the sky stops the light.
-//  MODE_APPLY:  add the shaft image (upsampled) to the colour image, tinted and faded by the distance to the pixel.
+//  The shaft image is added to the colour image by post_process_god_rays_blend.glsl (additive blending).
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -86,37 +86,6 @@ void main() {
 	}
 
 	imageStore(dest_shafts, pos, vec4(sum / max(total, 0.0001) * params.sun_view.w));
-}
-
-#elif defined(MODE_APPLY)
-
-layout(set = 0, binding = 0) uniform sampler2D source_color;
-layout(set = 0, binding = 1) uniform sampler2D source_shafts;
-layout(set = 0, binding = 2) uniform texture2D depth_texture;
-layout(rgba16f, set = 1, binding = 0) uniform restrict writeonly image2D dest_color;
-
-void main() {
-	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
-	if (any(greaterThanEqual(pos, params.size))) {
-		return;
-	}
-
-	vec2 uv = (vec2(pos) + 0.5) / vec2(params.size);
-	vec4 color = textureLod(source_color, uv, 0.0);
-	float shaft = textureLod(source_shafts, uv, 0.0).r;
-
-	float d = texelFetch(depth_texture, pos, 0).r;
-	float fade = 1.0;
-	if (params.shape.z > 0.0 && d > 0.000001) {
-		// Air in front of a close surface scatters less than the air in front of the horizon.
-		float z = params.depth.x * d + params.depth.y;
-		float w = params.depth.z * d + params.depth.w;
-		float distance_to_pixel = abs(z / w);
-		fade = 1.0 - exp(-distance_to_pixel / params.shape.z);
-	}
-
-	color.rgb += params.tint.rgb * (shaft * params.shape.y * fade * params.scale.y);
-	imageStore(dest_color, pos, color);
 }
 
 #endif

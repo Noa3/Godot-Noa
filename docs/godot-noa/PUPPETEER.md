@@ -455,6 +455,12 @@ open "e"). A frame that is not a voiced sound (silence, noise, a pure tone, a hi
 last vowel is kept for 0.06 s (the former detector kept it 0.12 s: set the `hold` option, `PuppeteerSpeaker.vowel_hold` or
 `puppet_cli vowels --hold 0.12` to get that steadier mouth back). It needs 3-4 times less time than the former detector.
 
+What was checked on real voices (0.28.7): five recordings of a single male speaker (the IPA cardinal vowels i, u, a, e, o of Wikimedia Commons,
+CC BY-SA 3.0, used only for the test and not part of the repository), the same run with the former detector: 3 of 5 clips right with both
+(a, i, u right; that speaker's [e] and [o] sound like "i" and "u" to both, so they say little about Japanese "e" and "o"). The new one finds more voiced
+frames of "a". **Voices of women and children are untested**: the synthetic tests showed "o" and "i" getting worse at a large vocal tract, and
+no real recording of such a voice was available. The kit `real_voices.gd` (clips named `<vowel>_<group>_<name>.wav`) runs the comparison on any set of clips.
+
 - `PuppeteerVowelDetector.new().analyze(samples, rate)` -> `{level, vowel ("a","i","u","e","o" or ""), confidence}`, for live use.
 - `PuppeteerVowelDetector.analyze_pcm(pcm, rate, {fps, gain, profile, hold, progress})` -> a vowel file (version 1) for a whole sound;
   `PuppeteerLipTrack.from_pcm_vowels(...)` makes the track from it.

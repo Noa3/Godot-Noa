@@ -110,6 +110,8 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.allow_ssr = false;
 			p.allow_contact_shadows = false;
 			p.allow_heightmap_self_shadow = false;
+			// Measured on the AMD iGPU: +1.7 ms with one big moving object; the per object light stays.
+			p.allow_probe_grids = false;
 			p.allow_sdfgi = false;
 			p.allow_glow = false;
 			p.allow_volumetric_fog = false;
@@ -268,6 +270,7 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 	rs->directional_shadow_set_max_distance_cap(shadow_distance_cap);
 	rs->contact_shadows_set_allowed(p_preset.allow_contact_shadows);
 	BaseMaterial3D::set_heightmap_self_shadow_allowed(p_preset.allow_heightmap_self_shadow);
+	_set_probe_grids_allowed(p_preset.allow_probe_grids);
 	rs->positional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.positional_shadow_filter));
 	rs->directional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.directional_shadow_filter));
 
@@ -292,6 +295,25 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 	rs->environment_set_sdfgi_frames_to_update_light(RSE::EnvironmentSDFGIFramesToUpdateLight(p_preset.sdfgi_frames_to_update_light));
 	rs->gi_set_use_half_resolution(p_preset.gi_half_resolution);
 	rs->environment_set_volumetric_fog_volume_size(p_preset.volumetric_fog_size, p_preset.volumetric_fog_depth);
+}
+
+void RenderQuality::_set_probe_grids_allowed(bool p_allowed) {
+	// The renderer reads the project setting every frame, so the level changes it at runtime and gives it back afterwards.
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	const String name = "rendering/lightmapping/lightmap_gi/per_pixel_probes";
+	if (!ps->has_setting(name)) {
+		return;
+	}
+	if (!p_allowed) {
+		if (!probe_grids_saved) {
+			probe_grids_saved = true;
+			saved_probe_grids = ps->get_setting(name);
+		}
+		ps->set_setting(name, false);
+	} else if (probe_grids_saved) {
+		probe_grids_saved = false;
+		ps->set_setting(name, saved_probe_grids);
+	}
 }
 
 void RenderQuality::_restore_bblight_settings() {

@@ -74,6 +74,8 @@ extends Node3D
 
 var _impostor_material: ShaderMaterial  # the strip mesh, or the only one
 var _plain_material: ShaderMaterial  # the plain quad mesh for small impostors (with tight_min_pixels)
+var _split_nodes: Array[Dictionary] = []  # per chunk: the strip node, the plain node and their distance data
+var _split_focal := -1.0  # focal length (pixels) the ranges of the split nodes were set for
 var _chunk_count := 0
 var _multimesh_count := 0
 var _instance_count := 0
@@ -83,6 +85,33 @@ func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera != null:
 		LodGlobals.set_camera(camera.global_position)
+		if not _split_nodes.is_empty():
+			_update_split_ranges(camera)
+
+
+## With tight_min_pixels a chunk has a strip node and a plain node, and every instance is drawn by the one its
+## size on the screen picks (in the vertex shader). Where all instances of a chunk are larger than the limit
+## the plain node draws nothing, where all are smaller the strip node draws nothing: hide the node that has
+## nothing to draw, so that only the band around the limit pays for both (and for the vertices of both).
+## The size on the screen is 2 * radius * focal / distance, as the shader computes it.
+func _update_split_ranges(camera: Camera3D) -> void:
+	var ortho := camera.projection != Camera3D.PROJECTION_PERSPECTIVE
+	var focal := 0.0 if ortho else absf(camera.get_camera_projection().y.y) * get_viewport().get_visible_rect().size.y * 0.5
+	if is_equal_approx(focal, _split_focal) or (focal > 0.0 and absf(focal - _split_focal) < _split_focal * 0.01):
+		return
+	_split_focal = focal
+	for entry in _split_nodes:
+		var strips: MultiMeshInstance3D = entry.strips
+		var plain: MultiMeshInstance3D = entry.plain
+		if ortho or focal <= 0.0:  # the shader takes every instance as large in an orthogonal view
+			plain.visible = false
+			strips.visibility_range_end = entry.end
+			continue
+		plain.visible = true
+		var end_strips: float = 2.0 * entry.r_max * focal / maxf(tight_min_pixels, 0.001) + entry.margin
+		strips.visibility_range_end = minf(end_strips, entry.end) if entry.end > 0.0 else end_strips
+		var begin_plain: float = maxf(2.0 * entry.r_min * focal / maxf(tight_min_pixels, 0.001) - entry.margin, 0.0)
+		plain.visibility_range_begin = maxf(begin_plain, entry.begin)
 
 
 func _enter_tree() -> void:
@@ -135,6 +164,7 @@ func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
 	_chunk_count = 0
 	_multimesh_count = 0
 	_instance_count = 0
+	_split_nodes.clear()
 	if atlas == null or atlas.variants.is_empty():
 		push_error("LodForest: an ImpostorAtlas with at least one variant is needed.")
 		return
@@ -195,7 +225,7 @@ static func chunk_key(point: Vector3, size: float) -> Vector2i:
 ## Statistics of a set of trees for the visibility ranges: scale of the distance band, tallest scale,
 ## lowest and highest origin, largest sphere radius and model height.
 func _stats(transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array) -> Dictionary:
-	var st := {"k_min": 100.0, "k_max": 0.0, "lowest": INF, "highest": -INF, "max_scale": 0.0, "radius": 0.0, "top": 0.0}
+	var st := {"k_min": 100.0, "k_max": 0.0, "lowest": INF, "highest": -INF, "max_scale": 0.0, "radius": 0.0, "min_radius": INF, "top": 0.0}
 	for i in indices:
 		var info := atlas.variants[variants[i]]
 		var height := float(info.get("height", 10.0))
@@ -207,6 +237,7 @@ func _stats(transforms: Array[Transform3D], indices: PackedInt32Array, variants:
 		st.lowest = minf(st.lowest, transforms[i].origin.y)
 		st.highest = maxf(st.highest, transforms[i].origin.y)
 		st.radius = maxf(st.radius, float(info.get("radius", 5.0)) * scale)
+		st.min_radius = minf(st.min_radius, float(info.get("radius", 5.0)) * scale)
 		st.top = maxf(st.top, height * scale)
 	return st
 
@@ -228,12 +259,16 @@ func _add_near(center: Vector3, transforms: Array[Transform3D], indices: PackedI
 
 ## The impostors of [param indices] (one variant in the per-model build, all models of a chunk in the shared one).
 func _add_far(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array, quad: Mesh, strip_mesh: Mesh) -> void:
-	_add_far_one(center, transforms, indices, variants, strip_mesh, _impostor_material)
+	var strip_node := _add_far_one(center, transforms, indices, variants, strip_mesh, _impostor_material)
 	if _plain_material != null:
-		_add_far_one(center, transforms, indices, variants, quad, _plain_material)
+		var plain_node := _add_far_one(center, transforms, indices, variants, quad, _plain_material)
+		var st := _stats(transforms, indices, variants)
+		_split_nodes.append({"strips": strip_node, "plain": plain_node, "r_max": st.radius, "r_min": st.min_radius,
+				"margin": chunk_size * 0.75 + st.radius, "begin": strip_node.visibility_range_begin, "end": strip_node.visibility_range_end})
+		_split_focal = -1.0  # the next _process sets the ranges
 
 
-func _add_far_one(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array, quad: Mesh, material: ShaderMaterial) -> void:
+func _add_far_one(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array, quad: Mesh, material: ShaderMaterial) -> MultiMeshInstance3D:
 	var st := _stats(transforms, indices, variants)
 	var margin: float = chunk_size * 0.75 + st.radius
 	var far := MultiMeshInstance3D.new()
@@ -249,6 +284,7 @@ func _add_far_one(center: Vector3, transforms: Array[Transform3D], indices: Pack
 			Vector3(extent * 2.0, st.highest - st.lowest + st.radius * 4.0 + st.top, extent * 2.0))
 	add_child(far)
 	_multimesh_count += 1
+	return far
 
 
 func _multimesh(mesh: Mesh, center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, with_variant: bool, variants: PackedInt32Array) -> MultiMesh:

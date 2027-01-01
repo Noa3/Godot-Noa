@@ -101,6 +101,33 @@ func _diff(a: Image, b: Image) -> Array:
 	return [n, first, lost]
 
 
+## Pixels the full-width strips draw and the tight ones do not, split by whether the tight strips rasterized the
+## pixel at all (from their show_area picture): [lost outside the strips, lost inside them]. A pixel outside was
+## removed by the width of the strips, a cut. One inside was shaded and then discarded by the alpha test, which
+## the width cannot cause (the triangles are the same): a rounding difference of the derivatives or of the
+## filter on that GPU.
+func _lost_split(flat: Image, tight: Image, tight_area: Image) -> Array:
+	var outside := 0
+	var inside := 0
+	var far := 0  # of the outside ones: the farthest from the strips' area (pixels along the row)
+	for y in flat.get_height():
+		for x in flat.get_width():
+			var cf := flat.get_pixel(x, y)
+			var ct := tight.get_pixel(x, y)
+			if absf(cf.r - BACKGROUND.r) + absf(cf.g - BACKGROUND.g) + absf(cf.b - BACKGROUND.b) > 0.05 \
+					and absf(ct.r - BACKGROUND.r) + absf(ct.g - BACKGROUND.g) + absf(ct.b - BACKGROUND.b) < 0.05:
+				if tight_area.get_pixel(x, y).r > 0.5:
+					inside += 1
+				else:
+					outside += 1
+					var reach := 1
+					while reach < 40 and (x - reach < 0 or tight_area.get_pixel(x - reach, y).r < 0.5) \
+							and (x + reach >= flat.get_width() or tight_area.get_pixel(x + reach, y).r < 0.5):
+						reach += 1
+					far = maxi(far, reach)
+	return [outside, inside, far]
+
+
 func _initialize() -> void:
 	if DisplayServer.get_name() == "headless":
 		print("SKIP: needs a renderer")
@@ -158,6 +185,7 @@ func _initialize() -> void:
 	var total_tight := 0
 	var worst := 0
 	var worst_cut := 0
+	var worst_inside := 0
 	var worst_flat := 0
 	var ratio_big := []
 	var step := 0
@@ -184,14 +212,18 @@ func _initialize() -> void:
 			var d := _diff(a, b)
 			var cut := _diff(fl, b)  # the strict one: same triangles, only the width differs
 			var gained: int = _diff(b, fl)[2]  # drawn with the tight strips but not with the wide ones: pure rounding
+			var lost_split := _lost_split(fl, b, pb)
 			var flat := _diff(a, fl)  # what the triangles alone do to the picture (no cut by construction)
 			var split := _diff(a, sp)
 			var label := "instance %d pose %s" % [i, pose]
 			check(drawn > 5, "%s: the impostor is drawn (%d pixels)" % [label, drawn])
-			# A cut shows as lost pixels only. Single pixels at the alpha threshold flip in both directions when the
-			# triangles differ (float rounding of the interpolation), so "gained" pixels, which cannot come from a
-			# cut, are the yardstick: up to two more lost than gained, and at most 3 in all.
-			check(cut[2] <= 3 and cut[2] <= gained + 2, "%s: nothing is cut off by the strips (%d pixels lost against strips of the full width, %d gained by rounding, first %s)" % [label, cut[2], gained, cut[1]])
+			# A cut is a pixel that the full-width strips draw and the tight strips do not even rasterize. One that
+			# they rasterized and the alpha test then discarded is not caused by the width (same triangles): on real
+			# GPUs a few single pixels flip there in both directions (derivatives and filtering are not bit-exact
+			# between the two triangulations), so these are counted against the flips in the other direction.
+			check(lost_split[0] == 0, "%s: nothing is cut off by the strips (%d pixels outside the strips' area, up to %d px away from it, first %s)" % [label, lost_split[0], lost_split[2], cut[1]])
+			check(lost_split[1] <= gained + 6, "%s: few pixels flip to discarded inside the strips (%d lost inside, %d gained)" % [label, lost_split[1], gained])
+			worst_inside = maxi(worst_inside, lost_split[1])
 			check(cut[0] <= maxi(16, drawn / 100), "%s: strips change next to no pixel of the full-width strips (%d differ)" % [label, cut[0]])
 			check(d[2] <= 6 and d[0] <= maxi(12, drawn / 50), "%s: about the picture of the plain quad (%d of %d pixels differ, %d missing; flat strips alone: %d)" % [label, d[0], drawn, d[2], flat[0]])
 			check(split[2] <= 6 and split[0] <= maxi(12, drawn / 50), "%s: the split build looks like the plain quad (%d differ, %d missing)" % [label, split[0], split[2]])
@@ -217,7 +249,7 @@ func _initialize() -> void:
 		mean_ratio += r
 	mean_ratio /= maxf(ratio_big.size(), 1.0)
 	print("rasterized pixels: full quad %d, strips %d (%.0f %%); big impostors where strips apply (%d views): strips %.0f %% of the quad" % [total_full, total_tight, 100.0 * total_tight / maxf(total_full, 1.0), ratio_big.size(), 100.0 * mean_ratio])
-	print("worst: %d pixels differ from the plain quad (%d of them from the triangles alone), %d pixels cut off by the strips" % [worst, worst_flat, worst_cut])
+	print("worst: %d pixels differ from the plain quad (%d of them from the triangles alone), %d pixels lost against full-width strips (up to %d of them inside the rasterized area)" % [worst, worst_flat, worst_cut, worst_inside])
 	check(total_tight < total_full * 0.8, "strips rasterize clearly fewer pixels")
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)

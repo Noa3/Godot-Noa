@@ -38,7 +38,7 @@ uniform vec4 band = vec4(130.0, 150.0, 5600.0, 6000.0);
 uniform float strip_bands = 0.0;
 uniform sampler2D strip_table : filter_nearest, repeat_disable;  // per variant row, per patch and band: column min, max of the silhouette (1/255 of the width)
 uniform float strip_margin = 2.0;  // margin of the strips in texels of the mip level the fragment shader reads
-uniform float strip_slack = 0.05;  // extra margin (share of the half width) for where a blended picture reaches beyond the silhouette
+uniform float strip_slack = 0.08;  // extra margin (share of the half width) for where a blended picture reaches beyond the silhouette
 uniform float frame_px = 128.0;  // pixels of one picture
 // Parallax fades out for impostors smaller than this on the screen (pixels, quad height): full strength from
 // this size up, none below half of it (0 = never). Saves the texture reads of the parallax steps.

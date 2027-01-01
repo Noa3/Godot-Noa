@@ -68,10 +68,12 @@ func _initialize() -> void:
 	# [name, tight, strips only from this size (px), parallax fade (px), full-width strips]
 	var modes := [
 		["full quad", false, 0.0, 0.0, false],
+		["full quad + parallax 24", false, 0.0, 24.0, false],
 		["full quad + parallax 40", false, 0.0, 40.0, false],
 		["strips full width", true, 0.0, 0.0, true],
 		["strips", true, 0.0, 0.0, false],
 		["strips >= 64 px", true, 64.0, 0.0, false],
+		["strips >= 64 px + par 24", true, 64.0, 24.0, false],
 		["strips >= 64 px + par 40", true, 64.0, 40.0, false],
 	]
 	for mode_config: Array in modes:

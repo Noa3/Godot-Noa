@@ -306,7 +306,7 @@ private:
 	struct AdaptiveProbeContext;
 	static void _adaptive_probes_add_cell(AdaptiveProbeContext &p_ctx, const GenProbesOctree *p_cell, uint32_t p_coarse_size);
 	static void _adaptive_probes_process_cell(AdaptiveProbeContext &p_ctx, const GenProbesOctree *p_cell);
-	static void _adaptive_probes_generate(const Vector<Lightmapper::MeshData> &p_meshes, const AABB &p_bounds, float p_coarse_cell_size, int p_subdiv, int p_levels, const Vector<Vector3> &p_user_probes, LocalVector<Vector3> &r_positions);
+	static void _adaptive_probes_generate(const Vector<Lightmapper::MeshData> &p_meshes, const AABB &p_bounds, float p_coarse_cell_size, int p_subdiv, int p_levels, const Vector<Vector3> &p_user_probes, int p_max_probes, int p_plain_cells, LocalVector<Vector3> &r_positions);
 	void _gen_new_positions_from_octree(const GenProbesOctree *p_cell, float p_cell_size, const Vector<Vector3> &probe_positions, LocalVector<Vector3> &new_probe_positions, HashMap<Vector3i, bool> &positions_used, const AABB &p_bounds);
 
 	BakeError _save_and_reimport_atlas_textures(const Ref<Lightmapper> p_lightmapper, const String &p_base_name, TypedArray<TextureLayered> &r_textures, bool p_is_shadowmask, bool p_supersampling, float p_supersampling_factor) const;

@@ -71,7 +71,7 @@
 			The level of subdivision to use when automatically generating [LightmapProbe]s for dynamic object lighting. Higher values result in more accurate indirect lighting on dynamic objects, at the cost of longer bake times and larger file sizes.
 			[b]Note:[/b] Automatically generated [LightmapProbe]s are not visible as nodes in the Scene tree dock, and cannot be modified this way after they are generated.
 			[b]Note:[/b] Regardless of [member generate_probes_subdiv], direct lighting on dynamic objects is always applied using [Light3D] nodes in real-time.
-			[b]Note:[/b] With the project setting [member ProjectSettings.rendering/lightmapping/lightmap_gi/adaptive_probe_placement] enabled, the subdivision sets the spacing along plain surfaces only; the probes are finer in corners and doorways, and probes inside solid geometry are left out.
+			[b]Note:[/b] With the project setting [member ProjectSettings.rendering/lightmapping/lightmap_gi/adaptive_probe_placement] enabled, the probes are twice as far apart along plain surfaces and in open space, finer in corners and doorways, and probes inside solid geometry are left out.
 		</member>
 		<member name="interior" type="bool" setter="set_interior" getter="is_interior" default="false">
 			If [code]true[/code], ignore environment lighting when baking lightmaps.

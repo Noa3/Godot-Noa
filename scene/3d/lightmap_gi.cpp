@@ -906,7 +906,14 @@ struct LightmapGI::AdaptiveProbeContext {
 	uint32_t coarse_size = 1; // In fine cells.
 	HashMap<Vector3i, float> candidates; // Fine grid position -> smallest cell size that asked for it.
 	LocalVector<Vector3> dirs; // Ray directions for the tests (the 26 neighbors of a cell, turned a little).
+	float corner_min_cell = 1.0; // Room corners are split down to this cell size, doorways further.
 	int tight_cells = 0;
+	struct Snapped {
+		Vector3 pos;
+		Vector3 normal;
+		float cell_size = 0.0;
+	};
+	HashMap<Vector3i, Snapped> snapped; // Probes put right in front of a surface, one per spot.
 
 	void add(const Vector3i &p_pos, float p_cell_size) {
 		HashMap<Vector3i, float>::Iterator E = candidates.find(p_pos);
@@ -934,19 +941,53 @@ void LightmapGI::_adaptive_probes_process_cell(AdaptiveProbeContext &p_ctx, cons
 		p_ctx.add(pos, cell_size);
 	}
 
+	// A probe in front of every surface that cuts through a plain-sized cell, found with six rays from the cell center: the corners of
+	// the grid are almost never on a floor or wall, and a floor that has no probe at the height of a person is lit by probes
+	// that are a cell away.
+	if (p_cell->size == p_ctx.coarse_size) {
+		const Vector3 cell_center = p_ctx.bounds.position + (Vector3(p_cell->offset) + Vector3(p_cell->size, p_cell->size, p_cell->size) * 0.5) * p_ctx.fine_cell_size;
+		for (int axis = 0; axis < 3; axis++) {
+			for (int side = 0; side < 2; side++) {
+				Vector3 dir;
+				dir[axis] = side == 0 ? -1.0f : 1.0f;
+				Vector3 point, flipped_normal;
+				int32_t face = -1;
+				if (!p_ctx.triangles->intersect_ray(cell_center, dir, point, flipped_normal, nullptr, &face) || face < 0) {
+					continue;
+				}
+				const Vector3 normal = p_ctx.triangles->get_triangles()[face].normal;
+				if (normal.dot(dir) > 0.0f || point.distance_to(cell_center) > cell_size * 0.5f * 1.01f) {
+					continue; // A back face, or a surface that is not in this cell.
+				}
+				const Vector3 probe = point + normal * (cell_size * 0.15f);
+				const Vector3 rel = (probe - p_ctx.bounds.position) / (p_ctx.fine_cell_size * 0.5f);
+				const Vector3i key(int(Math::round(rel.x)), int(Math::round(rel.y)), int(Math::round(rel.z)));
+				HashMap<Vector3i, AdaptiveProbeContext::Snapped>::Iterator E = p_ctx.snapped.find(key);
+				if (E) {
+					E->value.cell_size = MIN(E->value.cell_size, cell_size);
+				} else {
+					p_ctx.snapped.insert(key, { probe, normal, cell_size });
+				}
+			}
+		}
+	}
+
 	if (p_cell->size <= 1) {
 		return;
 	}
 
 	// Tight space, looked at from the cell center and the centers of its eight octants (a door can sit on the border between two
 	// cells, so the center alone would miss it). From each sample point the faces around it are found with rays in all 26
-	// directions; a sample point inside a solid (the inside of a floor slab) is skipped. The cell is tight when two faces that
-	// look at each other are closer together than the cell is wide (the two sides of a doorway or a narrow passage), or when
-	// two faces at a right angle are both closer than half a cell (a room corner, a wall meeting the floor). A flat wall or
-	// floor alone, or far away surfaces, do not split the cell.
+	// directions; a sample point inside a solid (the inside of a floor slab) is skipped. There are two kinds of tight:
+	// - narrow: two faces that look at each other are closer together than the cell is wide (the two sides of a doorway, a
+	//   narrow passage). The cell is split down to the finest level.
+	// - corner: two faces at a right angle are both closer than half a cell (a room corner, a wall meeting the floor). The cell
+	//   is split only down to the spacing of the chosen subdivision, because an edge of a room does not need finer probes.
+	// A flat wall or floor alone, or far away surfaces, do not split the cell.
 	const Vector3 origin = p_ctx.bounds.position + Vector3(p_cell->offset) * p_ctx.fine_cell_size;
-	bool tight = false;
-	for (int sample = 0; sample < 9 && !tight; sample++) {
+	bool narrow = false;
+	bool corner = false;
+	for (int sample = 0; sample < 9 && !narrow; sample++) {
 		Vector3 center = origin + Vector3(cell_size, cell_size, cell_size) * 0.5f;
 		if (sample > 0) {
 			center = origin + Vector3((sample - 1) & 1 ? 0.75f : 0.25f, (sample - 1) & 2 ? 0.75f : 0.25f, (sample - 1) & 4 ? 0.75f : 0.25f) * cell_size;
@@ -973,21 +1014,20 @@ void LightmapGI::_adaptive_probes_process_cell(AdaptiveProbeContext &p_ctx, cons
 		if (backfaces * 2 >= int(p_ctx.dirs.size())) {
 			continue;
 		}
-		for (int i = 0; i < hits && !tight; i++) {
+		for (int i = 0; i < hits && !narrow; i++) {
 			for (int j = i + 1; j < hits; j++) {
 				const float facing = hit_normals[i].dot(hit_normals[j]);
 				if (facing < -0.7f && hit_points[i].distance_to(hit_points[j]) < cell_size) {
-					tight = true;
+					narrow = true;
 					break;
 				}
 				if (Math::abs(facing) < 0.5f && hit_points[i].distance_to(center) < cell_size * 0.5f && hit_points[j].distance_to(center) < cell_size * 0.5f) {
-					tight = true;
-					break;
+					corner = true;
 				}
 			}
 		}
 	}
-	if (!tight) {
+	if (!narrow && !(corner && cell_size * 0.5f >= p_ctx.corner_min_cell * 0.999f)) {
 		return;
 	}
 	p_ctx.tight_cells++;
@@ -1010,14 +1050,19 @@ void LightmapGI::_adaptive_probes_add_cell(AdaptiveProbeContext &p_ctx, const Ge
 	}
 }
 
-void LightmapGI::_adaptive_probes_generate(const Vector<Lightmapper::MeshData> &p_meshes, const AABB &p_bounds, float p_coarse_cell_size, int p_subdiv, int p_levels, const Vector<Vector3> &p_user_probes, LocalVector<Vector3> &r_positions) {
-	// The octree covers subdiv << levels cells per axis; keep it at 128 or less so it stays small.
+void LightmapGI::_adaptive_probes_generate(const Vector<Lightmapper::MeshData> &p_meshes, const AABB &p_bounds, float p_coarse_cell_size, int p_subdiv, int p_levels, const Vector<Vector3> &p_user_probes, int p_max_probes, int p_plain_cells, LocalVector<Vector3> &r_positions) {
+	// Plain surfaces get a probe spacing of `plain_cells` (1 or 2) cells of the chosen subdivision; corners are split once
+	// below that, doorways and narrow places `levels` halvings below it. levels = 0 is the classic spacing without splits.
+	// The octree covers subdiv << (levels - plain_shift) cells per axis; keep it at 128 or less so it stays small.
+	const int plain_shift = p_plain_cells >= 2 ? 1 : 0;
 	int levels = p_levels;
-	while (levels > 0 && (p_subdiv << levels) > 128) {
+	while (levels > 0 && (p_subdiv << (levels - MIN(plain_shift, levels))) > 128) {
 		levels--;
 	}
-	const uint32_t fine_count = uint32_t(p_subdiv) << levels;
-	const float fine_cell_size = p_coarse_cell_size / float(1 << levels);
+	const int fine_shift = levels - MIN(plain_shift, levels);
+	const uint32_t fine_count = uint32_t(p_subdiv) << fine_shift;
+	const float fine_cell_size = p_coarse_cell_size / float(1 << fine_shift);
+	const float plain_cell_size = p_coarse_cell_size * float(1 << MIN(plain_shift, levels));
 
 	Vector<Vector3> faces;
 	for (int i = 0; i < p_meshes.size(); i++) {
@@ -1039,6 +1084,8 @@ void LightmapGI::_adaptive_probes_generate(const Vector<Lightmapper::MeshData> &
 	ctx.bounds = p_bounds;
 	ctx.fine_cell_size = fine_cell_size;
 	ctx.coarse_size = 1u << levels;
+	// Room corners are sampled at the classic spacing when the plain spacing is coarser than that, and not split otherwise.
+	ctx.corner_min_cell = plain_shift > 0 ? plain_cell_size * 0.5f : plain_cell_size;
 	// Directions for the inside test and the tight test: the 26 neighbors of a cell.
 	const Basis ray_basis(Vector3(1, 2, 3).normalized(), 0.35f);
 	LocalVector<Vector3> &dirs = ctx.dirs;
@@ -1062,19 +1109,76 @@ void LightmapGI::_adaptive_probes_generate(const Vector<Lightmapper::MeshData> &
 		}
 	}
 
-	// Walk the candidates in a fixed order so that two bakes of the same scene give the same probes.
-	LocalVector<Vector3i> keys;
-	for (const KeyValue<Vector3i, float> &E : ctx.candidates) {
-		keys.push_back(E.key);
+	// Open space: the plain spacing as a lattice over the whole bounds, so that the big rooms between the walls are not filled
+	// by tetrahedra that only touch walls. Lattice points inside geometry are dropped by the checks below.
+	if (triangles->is_valid()) {
+		const uint32_t step = ctx.coarse_size;
+		const int nx = int(Math::ceil(p_bounds.size.x / fine_cell_size / step));
+		const int ny = int(Math::ceil(p_bounds.size.y / fine_cell_size / step));
+		const int nz = int(Math::ceil(p_bounds.size.z / fine_cell_size / step));
+		if (int64_t(nx + 1) * (ny + 1) * (nz + 1) <= 20000) {
+			for (int x = 0; x <= nx; x++) {
+				for (int y = 0; y <= ny; y++) {
+					for (int z = 0; z <= nz; z++) {
+						ctx.add(Vector3i(x, y, z) * int32_t(step), fine_cell_size * step);
+					}
+				}
+			}
+		}
 	}
-	keys.sort_custom<AdaptiveProbeKeyLess>();
+
+	// Walk the candidates in a fixed order so that two bakes of the same scene give the same probes: the grid points first
+	// (sorted by their grid position), then the probes in front of surfaces (sorted by theirs).
+	struct Candidate {
+		Vector3 pos;
+		float cell_size;
+		bool snapped;
+		Vector3 normal;
+	};
+	LocalVector<Candidate> candidates_list;
+	{
+		LocalVector<Vector3i> keys;
+		for (const KeyValue<Vector3i, float> &E : ctx.candidates) {
+			keys.push_back(E.key);
+		}
+		keys.sort_custom<AdaptiveProbeKeyLess>();
+		for (const Vector3i &key : keys) {
+			candidates_list.push_back({ p_bounds.position + Vector3(key) * fine_cell_size, ctx.candidates[key], false, Vector3() });
+		}
+		LocalVector<Vector3i> snapped_keys;
+		for (const KeyValue<Vector3i, AdaptiveProbeContext::Snapped> &E : ctx.snapped) {
+			snapped_keys.push_back(E.key);
+		}
+		snapped_keys.sort_custom<AdaptiveProbeKeyLess>();
+		for (const Vector3i &key : snapped_keys) {
+			candidates_list.push_back({ ctx.snapped[key].pos, ctx.snapped[key].cell_size, true, ctx.snapped[key].normal });
+		}
+	}
 
 	int dropped_inside = 0;
 	int pushed = 0;
 	int near_user = 0;
-	for (const Vector3i &key : keys) {
-		const float cell_size = ctx.candidates[key];
-		Vector3 pos = p_bounds.position + Vector3(key) * fine_cell_size;
+	const uint32_t first_placed = r_positions.size();
+	LocalVector<float> kept_sizes;
+	for (const Candidate &candidate : candidates_list) {
+		const float cell_size = candidate.cell_size;
+		Vector3 pos = candidate.pos;
+
+		if (candidate.snapped) {
+			// A probe in front of a surface is not needed where a kept probe is already that close.
+			bool covered = false;
+			const float limit = cell_size * 0.2f;
+			for (uint32_t j = 0; j < r_positions.size(); j++) {
+				// Only a probe on the same side of the surface covers it (the lattice point under a floor does not).
+				if (r_positions[j].distance_squared_to(pos) < limit * limit && (r_positions[j] - (pos - candidate.normal * (cell_size * 0.15f))).dot(candidate.normal) > 0.0f) {
+					covered = true;
+					break;
+				}
+			}
+			if (covered) {
+				continue;
+			}
+		}
 
 		bool near_user_probe = false;
 		for (int j = 0; j < p_user_probes.size(); j++) {
@@ -1144,9 +1248,46 @@ void LightmapGI::_adaptive_probes_generate(const Vector<Lightmapper::MeshData> &
 			}
 		}
 		r_positions.push_back(pos);
+		kept_sizes.push_back(cell_size);
 	}
 
-	print_verbose(vformat("LightmapGI: adaptive probes: %d candidates (%d cells split further), %d inside geometry dropped, %d pushed off surfaces, %d near user probes skipped, %d kept.", (int)keys.size(), ctx.tight_cells, dropped_inside, pushed, near_user, (int)r_positions.size()));
+	int cut = 0;
+	const uint32_t placed = r_positions.size() - first_placed;
+	if (p_max_probes > 0 && int(placed) > p_max_probes) {
+		// Safety limit: keep the coarsest probes (they cover the level) and drop the finest ones first.
+		struct Order {
+			float size;
+			uint32_t index;
+			bool operator<(const Order &p_other) const { return size != p_other.size ? size > p_other.size : index < p_other.index; }
+		};
+		LocalVector<Order> order;
+		for (uint32_t i = 0; i < placed; i++) {
+			order.push_back({ kept_sizes[i], i });
+		}
+		order.sort();
+		LocalVector<bool> keep;
+		keep.resize(placed);
+		for (uint32_t i = 0; i < placed; i++) {
+			keep[i] = false;
+		}
+		for (int i = 0; i < p_max_probes; i++) {
+			keep[order[i].index] = true;
+		}
+		LocalVector<Vector3> kept;
+		for (uint32_t i = 0; i < first_placed; i++) {
+			kept.push_back(r_positions[i]); // Placed before this function, the bounds corners.
+		}
+		for (uint32_t i = 0; i < placed; i++) {
+			if (keep[i]) {
+				kept.push_back(r_positions[first_placed + i]);
+			}
+		}
+		cut = int(placed) - p_max_probes;
+		r_positions = kept;
+		WARN_PRINT(vformat("LightmapGI: adaptive probe placement reached the limit of %d probes (project setting rendering/lightmapping/lightmap_gi/adaptive_probe_max_count); %d of the finest probes were left out. Use a lower generate_probes_subdiv or fewer adaptive_probe_levels, or raise the limit.", p_max_probes, cut));
+	}
+
+	print_verbose(vformat("LightmapGI: adaptive probes: %d candidates (%d cells split further), %d inside geometry dropped, %d pushed off surfaces, %d near user probes skipped, %d kept.", (int)candidates_list.size(), ctx.tight_cells, dropped_inside, pushed, near_user, (int)r_positions.size()));
 }
 
 static uint32_t _hash_xform(const Transform3D &p_xf, uint32_t p_seed) {
@@ -1204,6 +1345,8 @@ uint32_t LightmapGI::_hash_bake_settings() const {
 	h = hash_murmur3_one_32(uint32_t(gen_probes), h);
 	if (gen_probes != GENERATE_PROBES_DISABLED && GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_placement")) {
 		h = hash_murmur3_one_32(uint32_t(int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_levels")) + 1), h);
+		h = hash_murmur3_one_32(uint32_t(int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_plain_spacing"))), h);
+		h = hash_murmur3_one_32(uint32_t(int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_max_count"))), h);
 	}
 	h = hash_murmur3_one_32(uint32_t(interior), h);
 	h = hash_murmur3_one_32(uint32_t(shadowmask_mode), h);
@@ -2058,7 +2201,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 			}
 			if (adaptive_probes) {
 				step(0.35, RTR("Placing probes"), true);
-				_adaptive_probes_generate(mesh_data, bounds, subdiv_cell_size, subdiv, CLAMP(int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_levels")), 0, 3), probes_found, new_probe_positions);
+				_adaptive_probes_generate(mesh_data, bounds, subdiv_cell_size, subdiv, CLAMP(int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_levels")), 0, 3), probes_found, int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_max_count")), int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_plain_spacing")), new_probe_positions);
 			} else {
 				//skip first level, since probes are always added at bounds endpoints anyway (code above this)
 				for (int i = 0; i < 8; i++) {

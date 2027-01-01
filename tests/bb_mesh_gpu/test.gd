@@ -57,6 +57,9 @@ func _init() -> void:
 	print("random cameras on a terrain mesh: ", total - mismatches, " of ", total, " identical")
 	ok = ok and mismatches == 0
 	print("PASS" if ok else "FAIL")
+	# Free the GPU objects explicitly while the local device is alive, instead of leaving it to the process exit
+	# (the order there is unspecified; suspected cause of a crash in the NVIDIA driver at shutdown).
+	gpu = null
 	quit(0 if ok else 1)
 
 

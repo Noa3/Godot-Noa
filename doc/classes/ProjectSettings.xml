@@ -3352,6 +3352,13 @@
 			If [code]true[/code], applies a bicubic filter during lightmap sampling. This makes lightmaps look much smoother, at a moderate performance cost.
 			[b]Note:[/b] The bicubic filter exaggerates the 'bleeding' effect that occurs when a lightmap's resolution is low enough.
 		</member>
+		<member name="rendering/lightmapping/lightmap_gi/adaptive_probe_levels" type="int" setter="" getter="" default="2">
+			How many times [member rendering/lightmapping/lightmap_gi/adaptive_probe_placement] may halve the cell size in tight places. With [code]2[/code], a [LightmapGI] with [member LightmapGI.generate_probes_subdiv] of 8 spaces its probes like subdivision 8 along plain walls and floors and like subdivision 32 in corners and doorways. The subdivision times two to the power of this value is limited to 128; a higher level is lowered until it fits.
+		</member>
+		<member name="rendering/lightmapping/lightmap_gi/adaptive_probe_placement" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [LightmapGI] places the probes that [member LightmapGI.generate_probes_subdiv] creates in a smarter way: the grid spacing of the chosen subdivision is kept for plain surfaces, cells are split further (see [member rendering/lightmapping/lightmap_gi/adaptive_probe_levels]) where the space is tight (two surfaces within half a cell width of its center, as in corners, doorways and narrow passages), probes inside solid geometry are dropped, and probes on or right next to a surface are moved out of it. Probes that you placed yourself with [LightmapProbe] are kept and a generated probe is skipped where one of them is closer than half a cell. It only changes the next bake; existing baked data is not touched.
+			Off by default, so that existing projects bake the same probes as before. New projects turn it on.
+		</member>
 		<member name="rendering/lightmapping/lightmap_gi/max_visible_lightmaps" type="int" setter="" getter="" default="8">
 			How many [LightmapGI] nodes can show their baked light at the same time in the Forward+ and Mobile renderers. Meshes of further [LightmapGI] nodes that are in view are drawn without baked light. A [LightmapGI] with many meshes counts once, so prefer one node per level and use more only where parts of a level are baked separately. Every lightmap takes two texture bindings in the scene shader; on devices that offer fewer than 128 textures per shader stage the limit stays at 8. The default is 8 for existing projects, as in Godot 4.8; new Forward+ and Mobile projects created with Godot-Noa start with 16.
 		</member>

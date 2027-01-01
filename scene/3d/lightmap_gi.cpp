@@ -37,6 +37,7 @@
 #include "core/io/resource_saver.h"
 #include "core/math/delaunay_3d.h"
 #include "core/math/geometry_3d.h"
+#include "core/math/triangle_mesh.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
@@ -879,6 +880,275 @@ void LightmapGI::_gen_new_positions_from_octree(const GenProbesOctree *p_cell, f
 	}
 }
 
+// Adaptive probe placement.
+//
+// The classic placement puts probes on the corners of every grid cell that a triangle touches, all at one spacing, so half of
+// them sit inside walls or exactly on their surface and flat floors get as many probes as a doorway. This one keeps the grid
+// spacing of the chosen subdivision for plain surfaces, splits a cell further (up to `levels` times) only where the space is
+// tight (two or more surfaces within half a cell width of the cell center: corners, doorways, narrow passages), and then checks every probe against
+// the triangles: probes inside solid geometry are dropped, probes on or very close to a surface are pushed out of it.
+struct AdaptiveProbeKeyLess {
+	bool operator()(const Vector3i &p_a, const Vector3i &p_b) const {
+		if (p_a.x != p_b.x) {
+			return p_a.x < p_b.x;
+		}
+		if (p_a.y != p_b.y) {
+			return p_a.y < p_b.y;
+		}
+		return p_a.z < p_b.z;
+	}
+};
+
+struct LightmapGI::AdaptiveProbeContext {
+	const TriangleMesh *triangles = nullptr;
+	AABB bounds;
+	float fine_cell_size = 1.0;
+	uint32_t coarse_size = 1; // In fine cells.
+	HashMap<Vector3i, float> candidates; // Fine grid position -> smallest cell size that asked for it.
+	LocalVector<Vector3> dirs; // Ray directions for the tests (the 26 neighbors of a cell, turned a little).
+	int tight_cells = 0;
+
+	void add(const Vector3i &p_pos, float p_cell_size) {
+		HashMap<Vector3i, float>::Iterator E = candidates.find(p_pos);
+		if (E) {
+			E->value = MIN(E->value, p_cell_size);
+		} else {
+			candidates.insert(p_pos, p_cell_size);
+		}
+	}
+};
+
+void LightmapGI::_adaptive_probes_process_cell(AdaptiveProbeContext &p_ctx, const GenProbesOctree *p_cell) {
+	const float cell_size = p_cell->size * p_ctx.fine_cell_size;
+	for (int i = 0; i < 8; i++) {
+		Vector3i pos = p_cell->offset;
+		if (i & 1) {
+			pos.x += p_cell->size;
+		}
+		if (i & 2) {
+			pos.y += p_cell->size;
+		}
+		if (i & 4) {
+			pos.z += p_cell->size;
+		}
+		p_ctx.add(pos, cell_size);
+	}
+
+	if (p_cell->size <= 1) {
+		return;
+	}
+
+	// Tight space, looked at from the cell center and the centers of its eight octants (a door can sit on the border between two
+	// cells, so the center alone would miss it). From each sample point the faces around it are found with rays in all 26
+	// directions; a sample point inside a solid (the inside of a floor slab) is skipped. The cell is tight when two faces that
+	// look at each other are closer together than the cell is wide (the two sides of a doorway or a narrow passage), or when
+	// two faces at a right angle are both closer than half a cell (a room corner, a wall meeting the floor). A flat wall or
+	// floor alone, or far away surfaces, do not split the cell.
+	const Vector3 origin = p_ctx.bounds.position + Vector3(p_cell->offset) * p_ctx.fine_cell_size;
+	bool tight = false;
+	for (int sample = 0; sample < 9 && !tight; sample++) {
+		Vector3 center = origin + Vector3(cell_size, cell_size, cell_size) * 0.5f;
+		if (sample > 0) {
+			center = origin + Vector3((sample - 1) & 1 ? 0.75f : 0.25f, (sample - 1) & 2 ? 0.75f : 0.25f, (sample - 1) & 4 ? 0.75f : 0.25f) * cell_size;
+		}
+		Vector3 hit_points[26];
+		Vector3 hit_normals[26];
+		int hits = 0;
+		int backfaces = 0;
+		for (const Vector3 &dir : p_ctx.dirs) {
+			Vector3 point, flipped_normal;
+			int32_t face = -1;
+			if (!p_ctx.triangles->intersect_ray(center, dir, point, flipped_normal, nullptr, &face) || face < 0) {
+				continue;
+			}
+			const Vector3 normal = p_ctx.triangles->get_triangles()[face].normal;
+			if (normal.dot(dir) > 0.0f) {
+				backfaces++;
+			} else if (point.distance_to(center) < cell_size) {
+				hit_points[hits] = point;
+				hit_normals[hits] = normal;
+				hits++;
+			}
+		}
+		if (backfaces * 2 >= int(p_ctx.dirs.size())) {
+			continue;
+		}
+		for (int i = 0; i < hits && !tight; i++) {
+			for (int j = i + 1; j < hits; j++) {
+				const float facing = hit_normals[i].dot(hit_normals[j]);
+				if (facing < -0.7f && hit_points[i].distance_to(hit_points[j]) < cell_size) {
+					tight = true;
+					break;
+				}
+				if (Math::abs(facing) < 0.5f && hit_points[i].distance_to(center) < cell_size * 0.5f && hit_points[j].distance_to(center) < cell_size * 0.5f) {
+					tight = true;
+					break;
+				}
+			}
+		}
+	}
+	if (!tight) {
+		return;
+	}
+	p_ctx.tight_cells++;
+	for (int i = 0; i < 8; i++) {
+		if (p_cell->children[i]) {
+			_adaptive_probes_process_cell(p_ctx, p_cell->children[i]);
+		}
+	}
+}
+
+void LightmapGI::_adaptive_probes_add_cell(AdaptiveProbeContext &p_ctx, const GenProbesOctree *p_cell, uint32_t p_coarse_size) {
+	if (p_cell->size <= p_coarse_size) {
+		_adaptive_probes_process_cell(p_ctx, p_cell);
+		return;
+	}
+	for (int i = 0; i < 8; i++) {
+		if (p_cell->children[i]) {
+			_adaptive_probes_add_cell(p_ctx, p_cell->children[i], p_coarse_size);
+		}
+	}
+}
+
+void LightmapGI::_adaptive_probes_generate(const Vector<Lightmapper::MeshData> &p_meshes, const AABB &p_bounds, float p_coarse_cell_size, int p_subdiv, int p_levels, const Vector<Vector3> &p_user_probes, LocalVector<Vector3> &r_positions) {
+	// The octree covers subdiv << levels cells per axis; keep it at 128 or less so it stays small.
+	int levels = p_levels;
+	while (levels > 0 && (p_subdiv << levels) > 128) {
+		levels--;
+	}
+	const uint32_t fine_count = uint32_t(p_subdiv) << levels;
+	const float fine_cell_size = p_coarse_cell_size / float(1 << levels);
+
+	Vector<Vector3> faces;
+	for (int i = 0; i < p_meshes.size(); i++) {
+		faces.append_array(p_meshes[i].points);
+	}
+	Ref<TriangleMesh> triangles;
+	triangles.instantiate();
+	triangles->create(faces);
+
+	GenProbesOctree octree;
+	octree.size = fine_count;
+	for (int i = 0; i + 2 < faces.size(); i += 3) {
+		const Vector3 points[3] = { faces[i + 0] - p_bounds.position, faces[i + 1] - p_bounds.position, faces[i + 2] - p_bounds.position };
+		_plot_triangle_into_octree(&octree, fine_cell_size, points);
+	}
+
+	AdaptiveProbeContext ctx;
+	ctx.triangles = triangles.ptr();
+	ctx.bounds = p_bounds;
+	ctx.fine_cell_size = fine_cell_size;
+	ctx.coarse_size = 1u << levels;
+	// Directions for the inside test and the tight test: the 26 neighbors of a cell.
+	const Basis ray_basis(Vector3(1, 2, 3).normalized(), 0.35f);
+	LocalVector<Vector3> &dirs = ctx.dirs;
+	for (int x = -1; x <= 1; x++) {
+		for (int y = -1; y <= 1; y++) {
+			for (int z = -1; z <= 1; z++) {
+				if (x != 0 || y != 0 || z != 0) {
+					// Turned by a fixed angle so that no ray runs exactly along a face or through the shared edge of the two
+					// triangles of a quad, which is where box geometry and a grid on round numbers meet.
+					dirs.push_back(ray_basis.xform(Vector3(x, y, z).normalized()));
+				}
+			}
+		}
+	}
+
+	if (triangles->is_valid()) {
+		for (int i = 0; i < 8; i++) {
+			if (octree.children[i]) {
+				_adaptive_probes_add_cell(ctx, octree.children[i], ctx.coarse_size);
+			}
+		}
+	}
+
+	// Walk the candidates in a fixed order so that two bakes of the same scene give the same probes.
+	LocalVector<Vector3i> keys;
+	for (const KeyValue<Vector3i, float> &E : ctx.candidates) {
+		keys.push_back(E.key);
+	}
+	keys.sort_custom<AdaptiveProbeKeyLess>();
+
+	int dropped_inside = 0;
+	int pushed = 0;
+	int near_user = 0;
+	for (const Vector3i &key : keys) {
+		const float cell_size = ctx.candidates[key];
+		Vector3 pos = p_bounds.position + Vector3(key) * fine_cell_size;
+
+		bool near_user_probe = false;
+		for (int j = 0; j < p_user_probes.size(); j++) {
+			if (p_user_probes[j].distance_to(pos) < cell_size * 0.5f) {
+				near_user_probe = true;
+				break;
+			}
+		}
+		if (near_user_probe) {
+			near_user++;
+			continue;
+		}
+
+		if (triangles->is_valid()) {
+			const float eps = cell_size * 0.01f;
+			const float margin = cell_size * 0.1f;
+			bool dropped = false;
+			bool was_pushed = false;
+			// Two rounds: a probe that was pushed out of a surface is looked at again, because the push can end next to another one.
+			for (int round = 0; round < 2; round++) {
+				int backfaces = 0;
+				float nearest = Math::INF;
+				float nearest_along = Math::INF;
+				Vector3 nearest_normal;
+				for (const Vector3 &dir : dirs) {
+					Vector3 point, flipped_normal;
+					int32_t face = -1;
+					// intersect_ray() turns the normal towards the ray, so the side of the face comes from the stored triangle.
+					if (!triangles->intersect_ray(pos - dir * eps, dir, point, flipped_normal, nullptr, &face) || face < 0) {
+						continue;
+					}
+					const Vector3 normal = triangles->get_triangles()[face].normal;
+					if (normal.dot(dir) > 0.0f) {
+						backfaces++;
+					} else {
+						const float d = (pos - point).dot(normal); // Distance to the plane of the face, not along the ray.
+						if ((point - pos).dot(dir) < nearest_along) {
+							nearest_along = (point - pos).dot(dir);
+							nearest = d;
+							nearest_normal = normal;
+						}
+					}
+				}
+				// 30 % of the directions or more end at a back face first: inside a solid, or behind a one-sided wall. Touching
+				// and overlapping boxes show the front face of the other box in some directions, so the limit is low; a closed
+				// mesh seen from outside shows no back face at all, and the inside of one shows them in all directions.
+				if (backfaces * 10 >= int(dirs.size()) * 3) {
+					dropped = true;
+					break;
+				}
+				if (nearest >= margin) {
+					break;
+				}
+				if (round == 1) {
+					dropped = true; // Still on a surface after being pushed: squeezed between two of them.
+					break;
+				}
+				pos += nearest_normal * (margin - MAX(nearest, 0.0f));
+				was_pushed = true;
+			}
+			if (dropped) {
+				dropped_inside++;
+				continue;
+			}
+			if (was_pushed) {
+				pushed++;
+			}
+		}
+		r_positions.push_back(pos);
+	}
+
+	print_verbose(vformat("LightmapGI: adaptive probes: %d candidates (%d cells split further), %d inside geometry dropped, %d pushed off surfaces, %d near user probes skipped, %d kept.", (int)keys.size(), ctx.tight_cells, dropped_inside, pushed, near_user, (int)r_positions.size()));
+}
+
 static uint32_t _hash_xform(const Transform3D &p_xf, uint32_t p_seed) {
 	uint32_t h = p_seed;
 	for (int i = 0; i < 3; i++) {
@@ -932,6 +1202,9 @@ uint32_t LightmapGI::_hash_bake_settings() const {
 	h = hash_murmur3_one_float(denoiser_strength, h);
 	h = hash_murmur3_one_32(uint32_t(denoiser_range), h);
 	h = hash_murmur3_one_32(uint32_t(gen_probes), h);
+	if (gen_probes != GENERATE_PROBES_DISABLED && GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_placement")) {
+		h = hash_murmur3_one_32(uint32_t(int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_levels")) + 1), h);
+	}
 	h = hash_murmur3_one_32(uint32_t(interior), h);
 	h = hash_murmur3_one_32(uint32_t(shadowmask_mode), h);
 	h = hash_murmur3_one_32(uint32_t(environment_mode), h);
@@ -1744,6 +2017,8 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 				bounds.size[axis_n2] = bound_limit[axis_n2] * subdiv_cell_size;
 			}
 
+			const bool adaptive_probes = GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_placement");
+
 			GenProbesOctree octree;
 			octree.size = subdiv;
 
@@ -1754,6 +2029,9 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 					step(0.3 + p * 0.1, vformat(RTR("Creating probes from mesh %d/%d"), i, mesh_data_size), false);
 				}
 
+				if (adaptive_probes) {
+					break; // Placed by _adaptive_probes_generate() below.
+				}
 				for (int j = 0; j < mesh_data[i].points.size(); j += 3) {
 					Vector3 points[3] = { mesh_data[i].points[j + 0] - bounds.position, mesh_data[i].points[j + 1] - bounds.position, mesh_data[i].points[j + 2] - bounds.position };
 					_plot_triangle_into_octree(&octree, subdiv_cell_size, points);
@@ -1778,10 +2056,15 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 				Vector3 real_pos = bounds.position + Vector3(pos) * subdiv_cell_size; //use same formula for numerical stability
 				new_probe_positions.push_back(real_pos);
 			}
-			//skip first level, since probes are always added at bounds endpoints anyway (code above this)
-			for (int i = 0; i < 8; i++) {
-				if (octree.children[i]) {
-					_gen_new_positions_from_octree(octree.children[i], subdiv_cell_size, probes_found, new_probe_positions, positions_used, bounds);
+			if (adaptive_probes) {
+				step(0.35, RTR("Placing probes"), true);
+				_adaptive_probes_generate(mesh_data, bounds, subdiv_cell_size, subdiv, CLAMP(int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/adaptive_probe_levels")), 0, 3), probes_found, new_probe_positions);
+			} else {
+				//skip first level, since probes are always added at bounds endpoints anyway (code above this)
+				for (int i = 0; i < 8; i++) {
+					if (octree.children[i]) {
+						_gen_new_positions_from_octree(octree.children[i], subdiv_cell_size, probes_found, new_probe_positions, positions_used, bounds);
+					}
 				}
 			}
 

@@ -2,11 +2,11 @@
 /*  register_types.cpp                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                            BLAZIUM ENGINE                              */
-/*                        https://blazium.app                             */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
-/* Copyright (c) 2024 Dragos Daian, Randolph William Aarseth II.          */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -35,23 +35,24 @@
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
 
-static JWT *jwt_singleton_global = nullptr;
+static JWT *jwt_singleton = nullptr;
 
 void initialize_jwttool_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
-
-	ClassDB::register_class<JWT>();
-	ClassDB::register_class<JWTBuilder>();
-	ClassDB::register_class<DecodedJWT>();
-	jwt_singleton_global = memnew(JWT);
-	Engine::get_singleton()->add_singleton(Engine::Singleton("JWT", JWT::get_singleton()));
+	GDREGISTER_CLASS(DecodedJWT);
+	GDREGISTER_CLASS(JWTBuilder);
+	GDREGISTER_CLASS(JWT);
+	jwt_singleton = memnew(JWT);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("JWT", jwt_singleton));
 }
 
 void uninitialize_jwttool_module(ModuleInitializationLevel p_level) {
-	if (p_level == MODULE_INITIALIZATION_LEVEL_CORE) {
-		Engine::get_singleton()->remove_singleton("JWT");
-		memdelete(jwt_singleton_global);
+	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
 	}
+	Engine::get_singleton()->remove_singleton("JWT");
+	memdelete(jwt_singleton);
+	jwt_singleton = nullptr;
 }

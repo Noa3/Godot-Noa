@@ -1,0 +1,13 @@
+; Godot-Noa test project for the Bake Reflection Probe button of the editor, see docs/godot-noa/PROBE_BAKED.md
+; Run: godot --editor --path tests/probe_baked_editor (the addon builds a scene, presses the button and prints EDITORBAKE lines, then quits).
+config_version=5
+
+[application]
+
+config/name="probe_baked_editor"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/bake_check/plugin.cfg")
+
+[rendering]

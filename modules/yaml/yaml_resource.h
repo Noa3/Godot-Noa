@@ -2,10 +2,11 @@
 /*  yaml_resource.h                                                       */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -37,12 +38,12 @@
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 
-// Parsed YAML data. Imported .yaml/.yml files load as this resource.
+// Parsed YAML as a resource. Imported .yaml/.yml files load as this.
 //
-// Two storage modes:
-// - Baked (binary): `data` and `documents` are stored; no YAML text is kept.
-// - Text: `source_text` and `parse_options` are stored; the text is parsed
-//   again when the resource is loaded, so `data` is identical for game code.
+// Two ways to store it:
+// - Baked: `data` and `documents` are stored and no YAML text is kept.
+// - Text: `source_text` and `parse_options` are stored and the text is parsed again when the
+//   resource loads, so `data` is the same for game code.
 class YAMLResource : public Resource {
 	GDCLASS(YAMLResource, Resource);
 
@@ -50,10 +51,9 @@ class YAMLResource : public Resource {
 	Array documents;
 	String source_text;
 	Dictionary parse_options;
-
 	String last_error;
 
-	void _parse_source();
+	Error _parse_source();
 
 protected:
 	static void _bind_methods();
@@ -62,13 +62,10 @@ protected:
 public:
 	void set_data(const Variant &p_data);
 	Variant get_data() const { return data; }
-
 	void set_documents(const Array &p_documents);
 	Array get_documents() const { return documents; }
-
 	void set_source_text(const String &p_text);
 	String get_source_text() const { return source_text; }
-
 	void set_parse_options(const Dictionary &p_options);
 	Dictionary get_parse_options() const { return parse_options; }
 
@@ -77,7 +74,7 @@ public:
 
 	Error parse_text(const String &p_text, const Dictionary &p_options = Dictionary());
 
-	// Used by the importer: store already-parsed values (and the text, in text mode).
+	// For the importer: keeps values that are already parsed (and the text, in text storage).
 	void set_imported(const Variant &p_data, const Array &p_documents, const String &p_source_text, const Dictionary &p_options);
 };
 

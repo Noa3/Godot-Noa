@@ -81,6 +81,18 @@ private:
 
 	struct MeshInstance;
 
+public:
+	// Godot-Noa, BBMesh GPU path: the draw commands of a surface are written by a compute shader (one
+	// DrawIndexedIndirectCommand per selected cluster, indices 0..max_draw_count) and drawn with an indirect
+	// count draw. [0] is used by the color and depth passes, [1] by the shadow passes (they must not be
+	// frustum or back face culled with the camera's view).
+	struct ClusterDraw {
+		RID commands[2];
+		RID counts[2];
+		uint32_t max_draw_count = 0;
+	};
+
+private:
 	struct Mesh {
 		struct Surface {
 			RSE::PrimitiveType primitive = RSE::PRIMITIVE_POINTS;
@@ -149,6 +161,8 @@ private:
 			RID material;
 
 			uint32_t rt_invalidation_counter = 0; // Bump on geometry changes for RT cache invalidation.
+
+			ClusterDraw cluster_draw;
 
 			uint32_t render_index = 0;
 			uint64_t render_pass = 0;
@@ -423,6 +437,8 @@ public:
 	virtual RID mesh_surface_get_index_buffer_rd_rid(RID p_mesh, int p_surface) const override;
 
 	virtual int mesh_get_surface_count(RID p_mesh) const override;
+	virtual uint32_t mesh_get_shadow_draw_cost(RID p_mesh) const override;
+	static constexpr uint32_t SHADOW_DRAW_COST_PER_SURFACE = 16; // In triangles.
 
 	virtual void mesh_set_custom_aabb(RID p_mesh, const AABB &p_aabb) override;
 	virtual AABB mesh_get_custom_aabb(RID p_mesh) const override;
@@ -614,6 +630,14 @@ public:
 			return s->lods[p_lod - 1].index_array;
 		}
 	}
+
+	// Godot-Noa: the surface is drawn from GPU-written commands (see Mesh::Surface::ClusterDraw), or null.
+	_FORCE_INLINE_ const ClusterDraw *mesh_surface_get_cluster_draw(void *p_surface) const {
+		Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);
+		return s->cluster_draw.max_draw_count > 0 ? &s->cluster_draw : nullptr;
+	}
+	// The buffers belong to the caller (it frees them after clearing the setting). Pass an empty RID and 0 to clear.
+	void mesh_surface_set_cluster_draw(RID p_mesh, int p_surface, RID p_commands, RID p_count, RID p_shadow_commands, RID p_shadow_count, uint32_t p_max_draw_count);
 
 	_FORCE_INLINE_ uint32_t mesh_surface_get_rt_invalidation_counter(void *p_surface) const {
 		Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);

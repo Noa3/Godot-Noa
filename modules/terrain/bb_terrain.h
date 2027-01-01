@@ -69,6 +69,8 @@ private:
 	float macro_variation = 0.3f;
 	float normal_strength = 1.0f;
 	int shadow_mode = 1; // 0 off, 1 on, 2 double sided, 3 shadows only.
+	bool use_surface_state = true;
+	ObjectID state_map_id;
 	bool collision_enabled = true;
 	uint32_t collision_layer = 1;
 	uint32_t collision_mask = 1;
@@ -95,6 +97,7 @@ private:
 #endif
 
 	static Ref<Shader> shader;
+	static Ref<Shader> shader_state;
 
 	Ref<ArrayMesh> _build_mesh(bool p_with_hole);
 	void _build_meshes();
@@ -102,6 +105,10 @@ private:
 	void _free_instances();
 	void _apply_instance_settings();
 	void _ensure_material();
+	Ref<Shader> _get_shader();
+	void _update_state_map();
+	void _node_added(Node *p_node);
+	void _node_removed(Node *p_node);
 	void _push_layer_parameters();
 	void _update_textures();
 	void _update_mesh_bounds();
@@ -146,6 +153,8 @@ public:
 	float get_slope_end() const { return slope_end; }
 	void set_macro_variation(float p_amount);
 	float get_macro_variation() const { return macro_variation; }
+	void set_use_surface_state(bool p_use);
+	bool is_using_surface_state() const { return use_surface_state; }
 	void set_normal_strength(float p_strength);
 	float get_normal_strength() const { return normal_strength; }
 	void set_shadow_mode(int p_mode);

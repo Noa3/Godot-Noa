@@ -383,10 +383,24 @@ bool OS_Unix::trim_memory() {
 #elif defined(__APPLE__)
 	malloc_zone_pressure_relief(nullptr, 0);
 	return true;
-#elif defined(__ANDROID__) && defined(M_PURGE_ALL)
-	return mallopt(M_PURGE_ALL, 0) != 0;
-#elif defined(__ANDROID__) && defined(M_PURGE)
-	return mallopt(M_PURGE, 0) != 0;
+#elif defined(__ANDROID__) && (defined(M_PURGE_ALL) || defined(M_PURGE))
+	// The NDK declares mallopt() only from API 26 and the engine's minimum is lower, so it is looked up at run time:
+	// devices that have it trim, the others report false.
+	typedef int (*MalloptFunc)(int, int);
+	static MalloptFunc mallopt_func = (MalloptFunc)dlsym(RTLD_DEFAULT, "mallopt");
+	if (mallopt_func == nullptr) {
+		return false;
+	}
+#if defined(M_PURGE_ALL)
+	if (mallopt_func(M_PURGE_ALL, 0) != 0) {
+		return true;
+	}
+#endif
+#if defined(M_PURGE)
+	return mallopt_func(M_PURGE, 0) != 0;
+#else
+	return false;
+#endif
 #else
 	return false;
 #endif

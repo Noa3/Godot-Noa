@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../culling_view.h"
 #include "../frame_capture.h"
 
 #include "editor/debugger/editor_debugger_plugin.h"
@@ -39,6 +40,7 @@ class Button;
 class CheckBox;
 class Label;
 class RichTextLabel;
+class SpinBox;
 class TextureRect;
 class Tree;
 class TreeItem;
@@ -77,6 +79,29 @@ class FrameDebuggerPanel : public VBoxContainer {
 	Vector2i latest_image_request = Vector2i(-1, -1);
 
 	void _request_image(int p_step, int p_draw_limit);
+
+	// The "Culling" page: why objects were not drawn (see docs/godot-noa/CULLING_VIEW.md).
+	CheckBox *culling_enabled_check = nullptr;
+	CheckBox *culling_boxes_check = nullptr;
+	CheckBox *culling_freeze_check = nullptr;
+	CheckBox *culling_depth_check = nullptr;
+	SpinBox *culling_depth_mip = nullptr;
+	Label *culling_summary = nullptr;
+	Label *culling_status = nullptr;
+	Label *culling_occlusion_label = nullptr;
+	Label *culling_external_label = nullptr;
+	Label *culling_depth_note = nullptr;
+	TextureRect *culling_depth_preview = nullptr;
+	CheckBox *culling_reason_checks[CullingView::REASON_MAX] = {};
+	Label *culling_reason_counts[CullingView::REASON_MAX] = {};
+	bool updating_culling_controls = false;
+
+	void _build_culling_page(Control *p_parent);
+	void _send_culling_config();
+	void _culling_controls_changed();
+	void _handle_culling_stats(const Dictionary &p_stats);
+	static String _reason_name(int p_reason);
+	static String _reason_tooltip(int p_reason);
 
 	void _capture_pressed();
 	void _resume_pressed();

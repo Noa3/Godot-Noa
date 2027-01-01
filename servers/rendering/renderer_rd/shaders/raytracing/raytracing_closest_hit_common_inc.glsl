@@ -797,6 +797,25 @@ vec3 lights_evaluate_direct_lighting_reuse(vec3 hit_pos, vec3 prev_hit_pos, floa
 }
 #endif // RT_LIGHT_REUSE_ENABLED
 
+// Radiance cache hook for the lit result of a surface: adds it to the cache (RT_RADIANCE_CACHE) and, for the debug view
+// RT_RADIANCE_CACHE_SHOW, replaces what the camera sees at its first hit by the cell average of the last frame (dark magenta
+// where nothing was written, dark cyan where the cell lost its slot). Without the cache it returns p_lit unchanged.
+vec3 rt_rc_finish(vec3 p_hit_pos, vec3 p_geometry_normal, vec3 p_lit, bool p_is_indirect) {
+#ifdef RT_RADIANCE_CACHE
+	const vec3 cache_pos = rt_rc_pos(p_hit_pos, p_geometry_normal);
+	rt_rc_insert(cache_pos, p_lit);
+#ifdef RT_RADIANCE_CACHE_SHOW
+	if (!p_is_indirect && get_total_bounces(payload.packed_bounces_flags) == 0u) {
+		uint cache_state;
+		vec4 cached = rt_rc_lookup_prev_state(cache_pos, cache_state);
+		// Empty cells: dark magenta when nothing was ever written for the cell, dark cyan when every probed slot belongs to others.
+		return cached.w > 0.0 ? cached.xyz : (cache_state == 2u ? vec3(0.0, 0.2, 0.2) : vec3(0.2, 0.0, 0.2));
+	}
+#endif
+#endif
+	return p_lit;
+}
+
 // p_is_indirect: the path made a diffuse bounce, scaling lights by indirect_energy and emission by emission_indirect.
 vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_indirect, inout uint rng_state) {
 	float emission_weight = p_is_indirect ? m.emission_indirect : 1.0;
@@ -806,11 +825,10 @@ vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_
 #ifdef RT_RADIANCE_CACHE_DEBUG
 	if (!p_is_indirect && get_total_bounces(payload.packed_bounces_flags) == 0u) {
 		// Each cell gets its own colour from its hash; a cell that the cache has stored something in is brighter.
-		ivec3 cell = rt_rc_cell(h.hit_pos);
+		ivec3 cell = rt_rc_cell(rt_rc_pos(h.hit_pos, h.geometry_normal));
 		uint cell_hash = rt_rc_hash(cell);
 		vec3 cell_color = vec3(float(cell_hash & 255u), float((cell_hash >> 8u) & 255u), float((cell_hash >> 16u) & 255u)) / 255.0;
-		uint used = rt_rc_cells[rt_rc_index(cell)].x != 0u ? 1u : 0u;
-		return cell_color * (0.5 + 0.5 * float(used));
+		return cell_color * (0.5 + 0.5 * rt_rc_lookup_prev(rt_rc_pos(h.hit_pos, h.geometry_normal)).w);
 	}
 #endif
 	vec3 lit = m.emissive * emission_weight;
@@ -832,13 +850,13 @@ vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_
 				(payload.packed_bounces_flags & PEEL_RAY_FLAG) == 0u && !p_is_indirect && light_count > 0u) {
 			lit += ao_direct * lights_evaluate_direct_lighting_reuse(hit_pos_offset, h.hit_pos, gl_HitTEXT, N, V, material,
 					rng_state, p_is_indirect, light_count, layers, shadow_mask);
-			return lit;
+			return rt_rc_finish(h.hit_pos, h.geometry_normal, lit, p_is_indirect);
 		}
 #endif
 		lit += ao_direct * lights_evaluate_direct_lighting(hit_pos_offset, N, V, material,
 				rng_state, p_is_indirect, light_count, layers, shadow_mask);
 	}
-	return lit;
+	return rt_rc_finish(h.hit_pos, h.geometry_normal, lit, p_is_indirect);
 }
 
 // Cosine weighted direction in the hemisphere around p_axis.

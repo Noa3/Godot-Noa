@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+
+config/name="BBMesh GPU draw test"
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+bb_mesh/gpu=true

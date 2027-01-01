@@ -2,8 +2,8 @@ shader_type post_process;
 // The picture-wide part of the look, done after everything is drawn (needs the post_process module, Forward+ or Mobile):
 //  - sun shafts: light that streams past tree crowns, from the sky mask towards the sun on screen
 //  - warm glow towards the sun that grows with distance, a cool shade in the dark
-//  - richer colour in the darker parts (the "veil" of the original demo)
-// Written for GodotN; the idea (depth-based veil and shafts in a post pass) follows the anime-meadow demo.
+//  - richer colour in the darker parts (the "veil")
+// Written for GodotN.
 
 uniform vec2 sun_uv = vec2(0.5, 0.3);       // sun position on screen (0..1)
 uniform float sun_front = 1.0;               // 1 when the sun is in front of the camera

@@ -51,6 +51,7 @@ public:
 		COST_MEDIUM, // A square root or a few more operations (length, normalize, distance).
 		COST_HEAVY, // A matrix per element (transform).
 		COST_BUFFER, // Writes 8 to 16 floats per element (MultiMesh buffers).
+		COST_REDUCE, // Sums and dot products: limited by memory, measured to never gain from threads.
 	};
 
 private:

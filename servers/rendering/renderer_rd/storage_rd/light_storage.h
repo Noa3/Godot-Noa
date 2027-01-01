@@ -30,9 +30,11 @@
 
 #pragma once
 
+#include "core/templates/local_vector.h"
 #include "core/templates/paged_array.h"
 #include "core/templates/rid_owner.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
+#include "servers/rendering/renderer_rd/effects/probe_light_meter.h"
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/storage_rd/forward_id_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h"
@@ -130,9 +132,29 @@ private:
 
 		Rect2 directional_rect;
 
+		// Copies of far directional splits that can be put back instead of drawing them again.
+		struct FarSplitCopy {
+			RID texture;
+			uint64_t content_id = 0;
+			Size2i size;
+		} far_split_copy[4];
+
 		HashSet<RID> shadow_atlases; //shadow atlases where this light is registered
 
 		ForwardID forward_id = -1;
+
+		// Depth of the static shadow casters, one per shadow pass (see the static shadow cache).
+		struct StaticShadowCopy {
+			RID texture;
+			uint64_t content_id = 0;
+			uint32_t extent = 0;
+			uint64_t bytes = 0;
+			uint64_t last_used_frame = 0;
+			uint64_t lod_signature = 0; // The levels of detail the copy was drawn with.
+			uint64_t built_frame = 0;
+		} static_shadow_copy[6];
+		uint32_t static_shadow_restores = 0;
+		uint32_t static_shadow_stores = 0;
 
 		LightInstance() {}
 	};
@@ -160,7 +182,7 @@ private:
 		float shadow_opacity;
 
 		float area_shadow_shape; // area lights: 1 = soft shadow kernel spans the rectangle
-		float pad;
+		float screen_shadow; // 1 when the light casts shadows but has no shadow map this frame (Light Budget screen space shadow).
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;
@@ -178,10 +200,21 @@ private:
 		float depth;
 		LightInstance *light_instance;
 		Light *light;
+		// Only used when more lights are visible than the cluster can hold, see _select_most_important_lights().
+		float importance = 0.0f;
 		bool operator<(const LightInstanceDepthSort &p_sort) const {
 			return depth < p_sort.depth;
 		}
 	};
+
+	// Lights that did not fit into the cluster (more visible lights than max_clustered_elements).
+	LocalVector<LightInstanceDepthSort> omni_light_overflow;
+	LocalVector<LightInstanceDepthSort> spot_light_overflow;
+	LocalVector<LightInstanceDepthSort> area_light_overflow;
+	uint32_t light_overflow_dropped = 0;
+
+	float _light_importance(const Light *p_light, float p_distance) const;
+	void _select_most_important_lights(LightInstanceDepthSort *p_array, uint32_t &r_count, LocalVector<LightInstanceDepthSort> &r_overflow);
 
 	uint32_t max_lights;
 	uint32_t omni_light_count = 0;
@@ -255,6 +288,15 @@ private:
 		float mesh_lod_threshold = 0.01;
 		float baked_exposure = 1.0;
 
+		// Godot-Noa: baked capture (RSE::REFLECTION_PROBE_UPDATE_BAKED), one image per level of the atlas layer.
+		struct BakedVariant {
+			int atlas_size = 0;
+			Vector<Ref<Image>> mips;
+			float light_reference = 0.0;
+			float exposure_normalization = 1.0;
+		};
+		Vector<BakedVariant> baked_variants; // One per reflection atlas size the probe was baked for.
+
 		Dependency dependency;
 	};
 	mutable RID_Owner<ReflectionProbe, true> reflection_probe_owner;
@@ -284,10 +326,18 @@ private:
 
 		Ref<RenderSceneBuffersRD> render_buffers; // Further render buffers used.
 
+		// Godot-Noa: reference ambient light per layer, measured while the probes are captured (see ProbeLightMeter).
+		RID light_meter_buffer;
+		uint32_t light_meter_layers = 0;
+
 		ClusterBuilderRD *cluster_builder = nullptr; // only used if cluster builder is supported by the renderer.
 	};
 
 	mutable RID_Owner<ReflectionAtlas> reflection_atlas_owner;
+
+	// Godot-Noa: reference light of reflection probes, see rendering/reflections/reflection_probe/match_local_light.
+	ProbeLightMeter *probe_light_meter = nullptr;
+	bool probe_light_match = false;
 
 	void _reflection_atlas_clear(ReflectionAtlas *p_reflection_atlas);
 
@@ -304,6 +354,12 @@ private:
 
 		uint64_t last_pass = 0;
 		uint32_t cull_mask = 0;
+
+		// Godot-Noa: baked reflection probes. force_capture ignores the baked data, capture_done says that the capture was filtered completely.
+		bool force_capture = false;
+		bool capture_done = false;
+		uint32_t room_bits = 0; // The rooms whose objects the probe may light (0 = all).
+		int restore_atlas_size = 0; // The atlas is set back to this size when the capture was made with another one (0 = no).
 
 		RendererRD::ForwardID forward_id = -1;
 
@@ -332,8 +388,8 @@ private:
 		uint32_t box_project;
 		uint32_t ambient_mode;
 		float exposure_normalization;
-		uint32_t pad0;
-		uint32_t pad1;
+		float light_reference; // Godot-Noa: ambient light around the probe when it was captured, patched in on the GPU (0 = unknown).
+		uint32_t room_bits; // Godot-Noa: the rooms whose objects the probe may light (0 = all)
 		uint32_t pad2;
 		float local_matrix[16]; // up to here for spot and omni, rest is for directional
 	};
@@ -371,6 +427,11 @@ private:
 		PackedInt32Array bsp_tree;
 		float specular_intensity = 0.0f;
 
+		// Godot-Noa: the probes resampled on a regular grid, so that moving objects can be lit per pixel.
+		RID probe_grid_texture;
+		Vector3i probe_grid_size;
+		bool probe_grid_failed = false;
+
 		struct BSP {
 			static const int32_t EMPTY_LEAF = INT32_MIN;
 			float plane[4];
@@ -386,6 +447,7 @@ private:
 	float lightmap_probe_capture_update_speed = 4;
 
 	mutable RID_Owner<Lightmap, true> lightmap_owner;
+	static bool _lightmap_tap_sh(const Lightmap *p_lightmap, const Vector3 &p_point, Color *r_sh);
 
 	Vector<RID> shadowmask_textures;
 
@@ -455,8 +517,26 @@ private:
 		int light_count = 0;
 		int size = 0;
 		bool use_16_bits = true;
+		bool can_copy = false; // Atlas can be copied from and to (far split reuse).
 		int current_light = 0;
 	} directional_shadow;
+
+	struct FarSplitStore {
+		RID light;
+		int pass;
+		uint64_t content_id;
+		Rect2i rect;
+	};
+	LocalVector<FarSplitStore> far_split_stores;
+
+	/* STATIC SHADOW CACHE */
+
+	bool static_shadow_cache_enabled = false;
+	uint64_t static_shadow_cache_budget = 0;
+	uint64_t static_shadow_cache_lod_max_age = 0; // Frames a copy may keep outdated levels of detail (0: never).
+	uint64_t static_shadow_cache_bytes = 0;
+	bool static_shadow_cache_failed = false; // Copying depth did not work on this device.
+	LocalVector<RID> static_shadow_cache_lights; // Lights that hold at least one copy.
 
 	/* SHADOW CUBEMAPS */
 
@@ -935,6 +1015,11 @@ public:
 	virtual void reflection_probe_set_mesh_lod_threshold(RID p_probe, float p_ratio) override;
 
 	void reflection_probe_set_baked_exposure(RID p_probe, float p_exposure);
+	virtual void reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) override;
+	virtual bool reflection_probe_instance_load_baked(RID p_instance, RID p_reflection_atlas) override;
+	virtual void reflection_probe_instance_request_capture(RID p_instance, int p_restore_atlas_size) override;
+	virtual void reflection_probe_instance_set_room_bits(RID p_instance, uint32_t p_bits) override;
+	virtual Dictionary reflection_probe_instance_get_capture(RID p_instance) override;
 
 	virtual AABB reflection_probe_get_aabb(RID p_probe) const override;
 	virtual RSE::ReflectionProbeUpdateMode reflection_probe_get_update_mode(RID p_probe) const override;
@@ -1085,6 +1170,11 @@ public:
 	virtual AABB lightmap_get_aabb(RID p_lightmap) const override;
 	virtual bool lightmap_is_interior(RID p_lightmap) const override;
 	virtual void lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point, Color *r_sh) override;
+
+	// Godot-Noa: per pixel light of moving objects. Returns a 3D texture (RGBA16F, 7 slabs of the grid on top of each other, each
+	// holding four of the 27 SH numbers) and its cell counts, or an empty RID if the lightmap has no probes or the setting is off.
+	RID lightmap_get_probe_grid(RID p_lightmap, Vector3i &r_size);
+	static bool probe_grids_enabled();
 	virtual void lightmap_set_probe_capture_update_speed(float p_speed) override;
 
 	Dependency *lightmap_get_dependency(RID p_lightmap) const;
@@ -1221,6 +1311,23 @@ public:
 	static RD::DataFormat get_shadow_atlas_depth_format(bool p_16_bits);
 	static uint32_t get_shadow_atlas_depth_usage_bits();
 
+	/* STATIC SHADOW CACHE */
+
+	virtual bool shadow_static_cache_available() const override { return static_shadow_cache_enabled && !static_shadow_cache_failed; }
+	virtual uint32_t shadow_static_cache_extent(RID p_shadow_atlas, RID p_light_instance) override;
+	virtual bool shadow_static_cache_matches(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent) const override;
+	virtual bool shadow_static_cache_can_store(RID p_light_instance, int p_pass, uint32_t p_extent) const override;
+	virtual void shadow_static_cache_release(RID p_light_instance) override;
+	virtual void shadow_static_cache_take_stats(RID p_light_instance, uint32_t &r_restores, uint32_t &r_stores) override;
+	// True if the stored copy may be used for casters with these levels of detail: they are the same ones, or
+	// the copy is younger than the lod_max_age setting.
+	bool shadow_static_cache_lod_ok(RID p_light_instance, int p_pass, uint64_t p_lod_signature, uint64_t p_frame) const;
+	virtual void shadow_static_cache_sweep(uint64_t p_frame) override;
+	// Puts the stored copy back. Returns false if there is none that matches.
+	bool shadow_static_cache_restore(RID p_light_instance, int p_pass, uint64_t p_content_id, uint64_t p_lod_signature, uint32_t p_extent, RID p_dst_texture, const Vector2i &p_dst_pos, uint32_t p_dst_layer, uint64_t p_frame);
+	// Copies what was drawn so far into the light's stored copy.
+	bool shadow_static_cache_store(RID p_light_instance, int p_pass, uint64_t p_content_id, uint64_t p_lod_signature, uint32_t p_extent, RID p_src_texture, const Vector2i &p_src_pos, uint32_t p_src_layer, uint64_t p_frame);
+
 	/* DIRECTIONAL SHADOW */
 
 	virtual void directional_shadow_atlas_set_size(int p_size, bool p_16_bits = true) override;
@@ -1229,6 +1336,14 @@ public:
 
 	Rect2i get_directional_shadow_rect();
 	void update_directional_shadow_atlas();
+
+	// Far split reuse. restore() puts a stored copy back into the atlas and returns false if there is no
+	// matching copy. queue_store() remembers that the split must be copied out once it has been drawn,
+	// flush_stores() does the copies and has to be called after the shadow passes were recorded.
+	bool directional_shadow_copy_restore(RID p_light, int p_pass, uint64_t p_content_id, const Rect2i &p_rect);
+	void directional_shadow_copy_queue_store(RID p_light, int p_pass, uint64_t p_content_id, const Rect2i &p_rect);
+	void directional_shadow_copy_flush_stores();
+	void directional_shadow_copy_release(RID p_light, int p_pass);
 
 	_FORCE_INLINE_ RID directional_shadow_get_texture() {
 		return directional_shadow.depth;

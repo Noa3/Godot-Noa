@@ -575,8 +575,13 @@ Mutex BaseMaterial3D::shader_map_mutex;
 BaseMaterial3D::ShaderNames *BaseMaterial3D::shader_names = nullptr;
 Mutex BaseMaterial3D::material_mutex;
 SelfList<BaseMaterial3D>::List BaseMaterial3D::dirty_materials;
+SelfList<BaseMaterial3D>::List BaseMaterial3D::self_shadow_materials;
+bool BaseMaterial3D::heightmap_self_shadow_allowed = true;
+bool BaseMaterial3D::heightmap_self_shadow_api_allowed = true;
 
 void BaseMaterial3D::init_shaders() {
+	heightmap_self_shadow_allowed = GLOBAL_GET("rendering/textures/height_map/self_shadow_allowed");
+	heightmap_self_shadow_api_allowed = true;
 	shader_names = memnew(ShaderNames);
 
 	shader_names->albedo = "albedo";
@@ -609,6 +614,8 @@ void BaseMaterial3D::init_shaders() {
 	shader_names->heightmap_min_layers = "heightmap_min_layers";
 	shader_names->heightmap_max_layers = "heightmap_max_layers";
 	shader_names->heightmap_flip = "heightmap_flip";
+	shader_names->heightmap_self_shadow_steps = "heightmap_self_shadow_steps";
+	shader_names->heightmap_self_shadow_strength = "heightmap_self_shadow_strength";
 
 	shader_names->grow = "grow";
 
@@ -669,9 +676,73 @@ void BaseMaterial3D::finish_shaders() {
 	materials_for_2d.clear();
 
 	dirty_materials.clear();
+	self_shadow_materials.clear();
 
 	memdelete(shader_names);
 	shader_names = nullptr;
+}
+
+// Godot-Noa: The height map loop moves base_uv per pixel, so the implicit derivatives of every texture read
+// after it (and the reads inside the loop, whose iteration count differs between the pixels of a quad) jump
+// wherever the offset jumps: ragged edges and mip seams at steps of the height map. With the setting, every
+// read of a height mapped material takes the derivatives of the UV before the offset (textureGrad), see
+// rendering/textures/height_map/explicit_derivatives. Materials without a height map are left as they are.
+static String _height_map_explicit_derivatives(const String &p_code) {
+	const String uv_decl = "\tvec2 base_uv = UV;\n";
+	int decl_at = p_code.find(uv_decl);
+	if (decl_at < 0 || p_code.find("// Height: Enabled") < 0) {
+		return p_code;
+	}
+	decl_at += uv_decl.length();
+	String out = p_code.substr(0, decl_at);
+	out += "\tvec2 base_uv_dx = dFdx(base_uv);\n\tvec2 base_uv_dy = dFdy(base_uv);\n";
+
+	const String rest = p_code.substr(decl_at);
+	const int len = rest.length();
+	int i = 0;
+	while (i < len) {
+		int at = rest.find("texture(", i);
+		if (at < 0) {
+			break;
+		}
+		if (at > 0 && (is_ascii_alphanumeric_char(rest[at - 1]) || rest[at - 1] == '_')) {
+			// Part of another name, such as triplanar_texture().
+			out += rest.substr(i, at + 8 - i);
+			i = at + 8;
+			continue;
+		}
+		// Find the closing parenthesis and the first top level comma.
+		int depth = 1;
+		int comma = -1;
+		int j = at + 8;
+		for (; j < len && depth > 0; j++) {
+			const char32_t c = rest[j];
+			if (c == '(') {
+				depth++;
+			} else if (c == ')') {
+				depth--;
+			} else if (c == ',' && depth == 1 && comma < 0) {
+				comma = j;
+			}
+		}
+		if (depth != 0 || comma < 0) {
+			out += rest.substr(i, at + 8 - i);
+			i = at + 8;
+			continue;
+		}
+		const String sampler = rest.substr(at + 8, comma - (at + 8)).strip_edges();
+		const String uv = rest.substr(comma + 1, (j - 1) - (comma + 1)).strip_edges();
+		if (sampler.begins_with("texture_") && (uv == "base_uv" || uv == "ofs" || uv == "prev_ofs")) {
+			out += rest.substr(i, at - i);
+			out += "textureGrad(" + sampler + ", " + uv + ", base_uv_dx, base_uv_dy)";
+			i = j;
+		} else {
+			out += rest.substr(i, at + 8 - i);
+			i = at + 8;
+		}
+	}
+	out += rest.substr(i);
+	return out.replace("fwidth(base_uv)", "(abs(base_uv_dx) + abs(base_uv_dy))");
 }
 
 void BaseMaterial3D::_update_shader() {
@@ -1208,6 +1279,12 @@ uniform int heightmap_max_layers : hint_range(1, 64);
 uniform vec2 heightmap_flip;
 )",
 				texfilter_height_str);
+		if (mk.heightmap_self_shadow) {
+			code += R"(
+uniform int heightmap_self_shadow_steps : hint_range(1, 32);
+uniform float heightmap_self_shadow_strength : hint_range(0, 1);
+)";
+		}
 	}
 	// Godot-Noa: Blend the three projections of a triplanar normal map in world (or object) space, see rendering/textures/triplanar/whiteout_normal_blend.
 	// Not with a detail layer: the detail normal map is combined with the base one in the tangent frame of the mesh.
@@ -1597,6 +1674,12 @@ void fragment() {)";
 		// Height: Enabled
 		vec3 view_dir = normalize(normalize(-VERTEX + EYE_OFFSET) * mat3(TANGENT * heightmap_flip.x, -BINORMAL * heightmap_flip.y, NORMAL));
 )";
+		if (mk.heightmap_self_shadow) {
+			code += R"(
+		vec2 hm_dx = dFdx(base_uv);
+		vec2 hm_dy = dFdy(base_uv);
+)";
+		}
 
 		if (deep_parallax) {
 			// Multiply the heightmap scale by 0.01 to improve heightmap scale usability.
@@ -1651,6 +1734,54 @@ void fragment() {)";
 			// This reduces the impression of depth, but avoids visible warping in the distance.
 			// Multiply the heightmap scale by 0.01 to improve heightmap scale usability.
 			code += "		vec2 ofs = base_uv - view_dir.xy * depth * heightmap_scale * 0.01;\n";
+		}
+
+		if (mk.heightmap_self_shadow) {
+			// Godot-Noa: March from the hit point towards the first directional light through the height map (soft, depth based),
+			// and darken only that light with SUN_SHADOW. SUN_DIRECTION is zero when there is no directional light.
+			// The ray starts from the depth of the surface at the final coordinates (not from the interpolated hit of the search),
+			// so that it starts exactly on the surface that is drawn.
+			code += R"(
+		// Height Self Shadow: Enabled
+		float self_shadow_visibility = 1.0;
+		if (dot(SUN_DIRECTION, SUN_DIRECTION) > 0.5) {
+			vec3 sun_ts = normalize(SUN_DIRECTION * mat3(TANGENT * heightmap_flip.x, -BINORMAL * heightmap_flip.y, NORMAL));
+			// Early out: a surface that faces away from the sun gets no direct light, so there is nothing to darken.
+			if (sun_ts.z > 0.02) {
+				vec2 sun_step_uv = sun_ts.xy / max(sun_ts.z, 0.2) * heightmap_scale * 0.01;
+				// Early out: at the top of the height map (start depth 0) nothing can shade the point.
+)";
+			if (flags[FLAG_INVERT_HEIGHTMAP]) {
+				code += "				float hit_depth = textureGrad(texture_heightmap, ofs, hm_dx, hm_dy).r;\n";
+			} else {
+				code += "				float hit_depth = 1.0 - textureGrad(texture_heightmap, ofs, hm_dx, hm_dy).r;\n";
+			}
+			code += R"(
+				float start_depth = max(hit_depth - 0.01, 0.0);
+				// Length of the whole march in pixels. Shadows that are smaller than a pixel are not worth a march: they fade out
+				// between 0.5 and 2 pixels, and the march never uses more steps than pixels it covers.
+				float march_px = length(sun_step_uv) * start_depth / max(max(length(hm_dx), length(hm_dy)), 0.00000001);
+				if (march_px > 0.5) {
+					int self_shadow_steps = min(heightmap_self_shadow_steps, int(ceil(march_px)));
+					float march_visibility = 1.0;
+					for (int i = 1; i <= self_shadow_steps; i++) {
+						float rise = start_depth * float(i) / float(self_shadow_steps);
+						float ray_depth = start_depth - rise;
+)";
+			if (flags[FLAG_INVERT_HEIGHTMAP]) {
+				code += "						float surface_depth = textureGrad(texture_heightmap, ofs + sun_step_uv * rise, hm_dx, hm_dy).r;\n";
+			} else {
+				code += "						float surface_depth = 1.0 - textureGrad(texture_heightmap, ofs + sun_step_uv * rise, hm_dx, hm_dy).r;\n";
+			}
+			code += R"(
+						march_visibility = min(march_visibility, 1.0 - clamp((ray_depth - surface_depth) / max(0.25 * rise, 0.0001), 0.0, 1.0));
+					}
+					self_shadow_visibility = mix(1.0, march_visibility, smoothstep(0.5, 2.0, march_px));
+				}
+			}
+		}
+		SUN_SHADOW = mix(1.0, self_shadow_visibility, heightmap_self_shadow_strength);
+)";
 		}
 
 		code += "		base_uv = ofs;\n";
@@ -2205,6 +2336,9 @@ void fragment() {)";
 	// We must create the shader outside the shader_map_mutex to avoid potential deadlocks with
 	// other tasks in the WorkerThreadPool simultaneously creating materials, which
 	// may also hold the shared shader_map_mutex lock.
+	if (GLOBAL_GET_CACHED(bool, "rendering/textures/height_map/explicit_derivatives")) {
+		code = _height_map_explicit_derivatives(code);
+	}
 	RID new_shader = RS::get_singleton()->shader_create_from_code(code);
 
 	MutexLock lock(shader_map_mutex);
@@ -2249,6 +2383,8 @@ void BaseMaterial3D::_check_material_rid() {
 }
 
 void BaseMaterial3D::flush_changes() {
+	_update_heightmap_self_shadow_allowed();
+
 	SelfList<BaseMaterial3D>::List copy;
 	{
 		MutexLock lock(material_mutex);
@@ -2803,6 +2939,10 @@ void BaseMaterial3D::_validate_property(PropertyInfo &p_property) const {
 		p_property.usage = PROPERTY_USAGE_NONE;
 	}
 
+	if ((p_property.name == "heightmap_self_shadow_steps" || p_property.name == "heightmap_self_shadow_strength") && !heightmap_self_shadow) {
+		p_property.usage = PROPERTY_USAGE_NONE;
+	}
+
 	if (Engine::get_singleton()->is_editor_hint()) {
 		if (p_property.name == "depth_test" && flags[FLAG_DISABLE_DEPTH_TEST]) {
 			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
@@ -2997,6 +3137,71 @@ void BaseMaterial3D::set_particles_anim_loop(bool p_loop) {
 
 bool BaseMaterial3D::get_particles_anim_loop() const {
 	return particles_anim_loop;
+}
+
+void BaseMaterial3D::set_heightmap_self_shadow(bool p_enable) {
+	if (heightmap_self_shadow == p_enable) {
+		return;
+	}
+	heightmap_self_shadow = p_enable;
+	{
+		MutexLock lock(material_mutex);
+		if (p_enable && !self_shadow_element.in_list()) {
+			self_shadow_materials.add(&self_shadow_element);
+		} else if (!p_enable && self_shadow_element.in_list()) {
+			self_shadow_materials.remove(&self_shadow_element);
+		}
+	}
+	notify_property_list_changed();
+	_queue_shader_change();
+}
+
+// Godot-Noa: The global switch for height map self shadow. Two things can turn it off for all materials: the project setting
+// rendering/textures/height_map/self_shadow_allowed (also at runtime) and set_heightmap_self_shadow_allowed(), which the quality
+// level of RenderQuality uses. With it off, no material compiles the march (the key bit is false, so they share the shader of
+// the materials that never asked for it) and the cost is the one of "off". A change rebuilds the shaders of the materials that use
+// the effect, at the next flush (start of the next frame).
+void BaseMaterial3D::set_heightmap_self_shadow_allowed(bool p_allowed) {
+	heightmap_self_shadow_api_allowed = p_allowed;
+	_update_heightmap_self_shadow_allowed();
+}
+
+void BaseMaterial3D::_update_heightmap_self_shadow_allowed() {
+	const bool allowed = heightmap_self_shadow_api_allowed && GLOBAL_GET_CACHED(bool, "rendering/textures/height_map/self_shadow_allowed");
+	MutexLock lock(material_mutex);
+	if (heightmap_self_shadow_allowed == allowed) {
+		return;
+	}
+	heightmap_self_shadow_allowed = allowed;
+	for (SelfList<BaseMaterial3D> *E = self_shadow_materials.first(); E; E = E->next()) {
+		E->self()->_queue_shader_change();
+	}
+}
+
+bool BaseMaterial3D::is_heightmap_self_shadow_allowed() {
+	return heightmap_self_shadow_allowed;
+}
+
+bool BaseMaterial3D::is_heightmap_self_shadow_enabled() const {
+	return heightmap_self_shadow;
+}
+
+void BaseMaterial3D::set_heightmap_self_shadow_steps(int p_steps) {
+	heightmap_self_shadow_steps = CLAMP(p_steps, 1, 32);
+	_material_set_param(shader_names->heightmap_self_shadow_steps, heightmap_self_shadow_steps);
+}
+
+int BaseMaterial3D::get_heightmap_self_shadow_steps() const {
+	return heightmap_self_shadow_steps;
+}
+
+void BaseMaterial3D::set_heightmap_self_shadow_strength(float p_strength) {
+	heightmap_self_shadow_strength = CLAMP(p_strength, 0.0f, 1.0f);
+	_material_set_param(shader_names->heightmap_self_shadow_strength, heightmap_self_shadow_strength);
+}
+
+float BaseMaterial3D::get_heightmap_self_shadow_strength() const {
+	return heightmap_self_shadow_strength;
 }
 
 void BaseMaterial3D::set_heightmap_deep_parallax(bool p_enable) {
@@ -3637,6 +3842,18 @@ void BaseMaterial3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_particles_anim_loop", "loop"), &BaseMaterial3D::set_particles_anim_loop);
 	ClassDB::bind_method(D_METHOD("get_particles_anim_loop"), &BaseMaterial3D::get_particles_anim_loop);
 
+	ClassDB::bind_method(D_METHOD("set_heightmap_self_shadow", "enable"), &BaseMaterial3D::set_heightmap_self_shadow);
+	ClassDB::bind_method(D_METHOD("is_heightmap_self_shadow_enabled"), &BaseMaterial3D::is_heightmap_self_shadow_enabled);
+
+	ClassDB::bind_static_method("BaseMaterial3D", D_METHOD("set_heightmap_self_shadow_allowed", "allowed"), &BaseMaterial3D::set_heightmap_self_shadow_allowed);
+	ClassDB::bind_static_method("BaseMaterial3D", D_METHOD("is_heightmap_self_shadow_allowed"), &BaseMaterial3D::is_heightmap_self_shadow_allowed);
+
+	ClassDB::bind_method(D_METHOD("set_heightmap_self_shadow_steps", "steps"), &BaseMaterial3D::set_heightmap_self_shadow_steps);
+	ClassDB::bind_method(D_METHOD("get_heightmap_self_shadow_steps"), &BaseMaterial3D::get_heightmap_self_shadow_steps);
+
+	ClassDB::bind_method(D_METHOD("set_heightmap_self_shadow_strength", "strength"), &BaseMaterial3D::set_heightmap_self_shadow_strength);
+	ClassDB::bind_method(D_METHOD("get_heightmap_self_shadow_strength"), &BaseMaterial3D::get_heightmap_self_shadow_strength);
+
 	ClassDB::bind_method(D_METHOD("set_heightmap_deep_parallax", "enable"), &BaseMaterial3D::set_heightmap_deep_parallax);
 	ClassDB::bind_method(D_METHOD("is_heightmap_deep_parallax_enabled"), &BaseMaterial3D::is_heightmap_deep_parallax_enabled);
 
@@ -3824,6 +4041,9 @@ void BaseMaterial3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "heightmap_flip_binormal"), "set_heightmap_deep_parallax_flip_binormal", "get_heightmap_deep_parallax_flip_binormal");
 	ADD_PROPERTYI(PropertyInfo(Variant::OBJECT, "heightmap_texture", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_texture", "get_texture", TEXTURE_HEIGHTMAP);
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "heightmap_flip_texture"), "set_flag", "get_flag", FLAG_INVERT_HEIGHTMAP);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "heightmap_self_shadow"), "set_heightmap_self_shadow", "is_heightmap_self_shadow_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "heightmap_self_shadow_steps", PROPERTY_HINT_RANGE, "1,32,1"), "set_heightmap_self_shadow_steps", "get_heightmap_self_shadow_steps");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "heightmap_self_shadow_strength", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_heightmap_self_shadow_strength", "get_heightmap_self_shadow_strength");
 
 	ADD_GROUP("Subsurf Scatter", "subsurf_scatter_");
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "subsurf_scatter_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_feature", "get_feature", FEATURE_SUBSURFACE_SCATTERING);
@@ -4080,7 +4300,7 @@ void BaseMaterial3D::_bind_methods() {
 }
 
 BaseMaterial3D::BaseMaterial3D(bool p_orm) :
-		element(this) {
+		element(this), self_shadow_element(this) {
 	orm = p_orm;
 	// Initialize to the same values as the shader
 	set_albedo(Color(1.0, 1.0, 1.0, 1.0));
@@ -4138,6 +4358,8 @@ BaseMaterial3D::BaseMaterial3D(bool p_orm) :
 	set_msdf_pixel_range(4.0);
 	set_msdf_outline_size(0.0);
 
+	set_heightmap_self_shadow_steps(8);
+	set_heightmap_self_shadow_strength(1.0);
 	set_heightmap_deep_parallax_min_layers(8);
 	set_heightmap_deep_parallax_max_layers(32);
 	set_heightmap_deep_parallax_flip_tangent(false); //also sets binormal
@@ -4154,6 +4376,13 @@ BaseMaterial3D::BaseMaterial3D(bool p_orm) :
 }
 
 BaseMaterial3D::~BaseMaterial3D() {
+	{
+		MutexLock lock(material_mutex);
+		if (self_shadow_element.in_list()) {
+			self_shadow_materials.remove(&self_shadow_element);
+		}
+	}
+
 	ERR_FAIL_NULL(RS::get_singleton());
 
 	{

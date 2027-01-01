@@ -31,6 +31,10 @@ Rule for new effects: what only post-processes an image and needs no renderer in
 
 Planned: more particle graph nodes (turbulence and noise fields, collision, trails, force nodes, templates for fire, smoke, sparks); downloadable profile templates ("Cinema", "Retro", "Dream"); `RenderQuality` switching expensive effects off at low levels.
 
+## God rays (`PostProcessGodRays`)
+
+Light shafts from the sun as an image effect, see [GOD_RAYS.md](GOD_RAYS.md).
+
 ## Local exposure (`PostProcessLocalExposure`)
 
 For images with a very large brightness range (dark room next to a sunny street): bright areas are darkened and dark ones brightened, depending on how bright their surroundings are compared with the average of the whole image. This is local tonemapping, only without changing the renderer, so it lives in the module.

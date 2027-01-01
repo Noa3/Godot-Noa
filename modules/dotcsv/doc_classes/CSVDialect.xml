@@ -42,7 +42,7 @@
 			<param index="0" name="sample" type="String" />
 			<param index="1" name="options" type="Dictionary" default="{}" />
 			<description>
-				Infers a dialect from [param sample].
+				Infers a dialect from [param sample]. [param options] may hold [code]delimiters[/code], an array of one-character strings to choose from instead of comma, semicolon, tab and pipe.
 			</description>
 		</method>
 		<method name="to_dictionary" qualifiers="const">

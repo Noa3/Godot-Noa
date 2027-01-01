@@ -16,10 +16,11 @@ The measured numbers are in the linked documents; numbers that do not exist yet 
 | Memory | Trim after scene change (740 → 159 MB after freeing 200k nodes), shared VRAM/RAM budget | `godot_noa/memory/*` | [MEMORY_BUDGET.md](MEMORY_BUDGET.md) |
 | Load time | Async shader build, shader warm-up, texture streaming | options | [RUNTIME_PERF.md](RUNTIME_PERF.md) |
 | Heat | Thermal Kit package lowers the scale cap of dynamic resolution | package | |
+| Materials | Height map self shadow (`BaseMaterial3D.heightmap_self_shadow`) is switched off for all materials at Low: the march is not compiled, cost = off | `rendering/textures/height_map/self_shadow_allowed` (on), `BaseMaterial3D.set_heightmap_self_shadow_allowed()` | [PARALLAX.md](PARALLAX.md) |
 
 ## Automatic level
 
-`RenderQuality.get_recommended_level()` returns a level from what the engine knows about the device. It changes nothing by itself. The project setting `rendering/quality/auto_level` (off by default) applies it once at start; a script that calls `RenderQuality.set_level()` before the first frame (for example from a saved player choice) wins. `RenderQuality.get_hardware_summary()` returns the inputs and the reason as a dictionary for a log or a settings screen.
+`RenderQuality.get_recommended_level()` returns a level from what the engine knows about the device. It changes nothing by itself. The project setting `rendering/quality/auto_level` (off by default) applies it once at start; a script that calls `RenderQuality.set_level()` before the first frame (for example from a saved player choice) wins. `RenderQuality.get_hardware_summary()` returns the inputs and the reason as a dictionary for a log or a settings screen. On builds with a rendering device it also lists what the driver offers: `host_visible_video_memory` (Resizable BAR / Smart Access Memory on a desktop card, or the shared memory of an integrated GPU), `resizable_bar` (only a discrete card with such memory; an integrated GPU reports `false`), `shader_float16`, `attachment_vrs`, `ray_query`, `ray_tracing_pipeline`, `ray_reorder`, `subgroup_size` and `device_api`. These keys do not change the recommended level.
 
 | Device | Level |
 |---|---|
@@ -78,3 +79,9 @@ Only the shadow distance saves more than 0.3 ms in all four cases (0.5 to 0.9 ms
 
 - Measurements on integrated graphics and phones (see above).
 - Cores that wait on strong machines: automatic parallel animation, overlapping the main thread group with sub-thread groups, CPU particles in blocks, the Mobile renderer's render lists on workers. Each would be a switch, off by default, and needs a 32-thread measurement first ([MULTICORE.md](MULTICORE.md)).
+
+## 16-bit math in the Mobile renderer
+
+The Mobile renderer already compiles its lighting shaders with 16-bit floats on every device that supports them (AMD, Intel, Apple, Adreno, Mali; NVIDIA runs 16-bit at the 32-bit rate, so it gains nothing there). Forward+ does not. `rendering/shading/forward_mobile/use_fp16` (default on, today's behaviour) switches the Mobile shaders back to 32-bit. It is a diagnosis and fallback setting: it measures what 16-bit math is worth on a device, and it works around a driver that renders wrong with 16-bit math.
+
+Measured on the AMD iGPU of the author's PC (RADV, Mobile, Low level, 1080p at 0.67 scale, 1500 objects, three alternating rounds), GPU time with 16-bit on / off: 6.05 / 5.98 ms standing still, 5.53 / 5.47 ms turning. That is no gain (about 1 % slower, inside the noise of a busy PC). So 16-bit math does not explain why Mobile Low costs about half of Forward+ Low on that GPU, and a 16-bit Forward+ variant is not worth building for desktop GPUs. Phones, where it should matter more, could not be measured.

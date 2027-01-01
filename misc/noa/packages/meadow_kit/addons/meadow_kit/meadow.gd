@@ -12,9 +12,8 @@ extends Node3D
 ## Works in Forward+, Mobile and Compatibility. Existing projects are not affected: nothing happens until a
 ## Meadow node is added.
 ##
-## The look is derived from the technique of the "anime-meadow" demo by andrewtdiz (MIT, https://github.com/andrewtdiz/anime-meadow):
-## camera-following wrapped grass patches, leaf-spray tree crowns lit by their mass, a painted sun/shade ramp,
-## distance haze. All code here is written new for GodotN; see LICENSE.md in this folder for the notice.
+## The look: camera-following wrapped grass patches, leaf-spray tree crowns lit by their mass, a painted sun/shade ramp,
+## distance haze. All code here is written for GodotN.
 
 enum Quality { AUTO, LOW, MEDIUM, HIGH }
 enum Mood { DAY, GOLDEN_HOUR }

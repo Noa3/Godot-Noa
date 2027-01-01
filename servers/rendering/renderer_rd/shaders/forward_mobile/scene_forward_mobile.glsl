@@ -1175,6 +1175,14 @@ void main() {
 	float ao_highp = 1.0;
 	float ao_light_affect_highp = 0.0;
 
+#ifdef SUN_SHADOW_USED
+	float sun_shadow = 1.0;
+#endif
+#ifdef SUN_DIRECTION_USED
+	// The first directional light, in view space, pointing to the light.
+	vec3 sun_direction = sc_directional_lights(scene_data.directional_light_count) > 0u ? directional_lights.data[0].direction : vec3(0.0);
+#endif
+
 	float alpha_highp = 1.0;
 
 #if defined(TANGENT_USED) || defined(NORMAL_MAP_USED) || defined(LIGHT_ANISOTROPY_USED) || defined(BENT_NORMAL_MAP_USED)
@@ -2223,7 +2231,7 @@ void main() {
 
 					bool blend_split = sc_directional_light_blend_split(i);
 					float blend_split_weight = blend_split ? 1.0f : 0.0f;
-					shadow = half(sample_directional_pcf_shadow(directional_shadow_atlas, scene_data.directional_shadow_pixel_size * directional_lights.data[i].soft_shadow_scale * (blur_factor + (1.0 - blur_factor) * blend_split_weight), pssm_coord, scene_data.taa_frame_count));
+					shadow = half(sample_directional_pcf_shadow(directional_shadow_atlas, scene_data.directional_shadow_pixel_size * directional_lights.data[i].soft_shadow_scale * (blur_factor + (1.0 - blur_factor) * blend_split_weight), pssm_coord, scene_data.taa_frame_count, vec2(0.0)));
 
 					if (blend_split) {
 						half pssm_blend;
@@ -2257,7 +2265,7 @@ void main() {
 
 						pssm_coord /= pssm_coord.w;
 
-						half shadow2 = half(sample_directional_pcf_shadow(directional_shadow_atlas, scene_data.directional_shadow_pixel_size * directional_lights.data[i].soft_shadow_scale * (blur_factor2 + (1.0 - blur_factor2) * blend_split_weight), pssm_coord, scene_data.taa_frame_count));
+						half shadow2 = half(sample_directional_pcf_shadow(directional_shadow_atlas, scene_data.directional_shadow_pixel_size * directional_lights.data[i].soft_shadow_scale * (blur_factor2 + (1.0 - blur_factor2) * blend_split_weight), pssm_coord, scene_data.taa_frame_count, vec2(0.0)));
 						shadow = mix(shadow, shadow2, pssm_blend);
 					}
 
@@ -2315,6 +2323,12 @@ void main() {
 			shadow = mix(half(1.0), shadows[i], half(directional_lights.data[i].shadow_opacity));
 #endif
 			blur_shadow(shadow);
+
+#ifdef SUN_SHADOW_USED
+			if (i == 0u) {
+				shadow *= half(clamp(sun_shadow, 0.0, 1.0));
+			}
+#endif
 
 			vec3 tint = vec3(1.0);
 #ifdef DEBUG_DRAW_PSSM_SPLITS

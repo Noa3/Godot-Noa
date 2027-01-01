@@ -62,3 +62,31 @@ A visibility buffer (triangle id in a G-buffer, materials resolved in a later pa
 - Whether `drawIndirectCount` (Vulkan 1.2) is widely enough available to rely on; fallback is a fixed command count with zero-sized draws.
 - The size of the command buffer (cap per frame, setting) and what happens when it overflows (drop the finest clusters of the farthest instances).
 - Exact placement of the previous-frame depth pyramid so it works with the path tracer's and the upscalers' (DLSS/FSR) render scale.
+
+## Stage 2a status (frustum and normal cone culling, draw through the renderer)
+- `BBMeshInstance` with `rendering/bb_mesh/gpu` on (Forward+ only, **off by default** until measured on real GPUs) keeps
+  one surface with the indices of all clusters. `BBMeshGPU::select_view()` writes `DrawIndexedIndirectCommand`s every
+  frame; `RenderForwardClustered::_render_list_template` draws them with `draw_list_draw_indirect_count` (hook:
+  `MeshStorage::mesh_surface_set_cluster_draw`). The instance index comes from the push constant, so firstInstance is 0.
+- Two command sets per instance: color and depth passes use the culled set, shadow passes a set without view culling
+  (a caster outside the frustum or facing away from the camera still throws a shadow into view).
+- Culling in the compute shader: LOD error rule (as before), frustum (object-space planes; needs a uniform scale),
+  normal cones (`BBMeshData::get_cones()`, meshoptimizer-style axis and cutoff from the triangle normals, front faces
+  clockwise). Cones only when the material culls back faces (`cone_culling` Automatic/On/Off); mirrored transforms and
+  non-uniform scale disable view culling for that instance.
+- Tests: `tests/bb_mesh_gpu` (selection = CPU), `tests/bb_mesh_gpu_draw` (picture and shadow identical to the CPU path,
+  cone/frustum counts), `tests/bb_mesh_benchmark/run_gpu_compare.sh` (four configurations on a real GPU).
+- Next: two-pass Hi-Z occlusion (stage 2b).
+
+## Draw count: runs of neighbouring clusters (measured, PC)
+
+The RTX 5090 benchmark (Hi-Z branch, 1080p, heavy scene) showed the GPU path spending more GPU time than the CPU path
+for the same triangles (3000 instances: 3.1 ms against 1.8 ms), spread over the depth pre-pass, shadow and opaque passes,
+i.e. in the draws themselves. A cluster holds about 100 triangles, so one instance needed hundreds of indirect draws per
+pass. Our reading (not measured on the GPU yet): the per-draw cost of the command processor dominates, not the triangles.
+
+The select shader therefore merges selected clusters whose index ranges follow each other into one draw (runs never
+cross a multiple of 32 cluster ids, so every thread decides alone whether it starts a run; the shadow set and the view
+set are merged separately). Triangles are unchanged (tests: GPU index count equals the CPU selection, pictures
+identical). Draws on lavapipe, cluster counts 1757 to 2992, per camera distance: sphere 60 to 9, terrain 840 to 175,
+capsule 74 to 21. `BBMeshInstance.get_gpu_cluster_count()` now returns the draws, and the benchmark prints them.

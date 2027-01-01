@@ -71,28 +71,18 @@ PackedStringArray CanvasGroup::get_configuration_warnings() const {
 	PackedStringArray warnings = Node2D::get_configuration_warnings();
 
 	if (is_inside_tree()) {
-		bool warned_about_ancestor_clipping = false;
-		bool warned_about_canvasgroup_ancestor = false;
+		// Every CanvasGroup and every item that clips its children is a group of the renderer, which supports a limited depth of them.
+		int depth = 1;
 		Node *n = get_parent();
 		while (n) {
 			CanvasItem *as_canvas_item = Object::cast_to<CanvasItem>(n);
-			if (!warned_about_ancestor_clipping && as_canvas_item && as_canvas_item->get_clip_children_mode() != CLIP_CHILDREN_DISABLED) {
-				warnings.push_back(vformat(RTR("Ancestor \"%s\" clips its children, so this CanvasGroup will not function properly."), as_canvas_item->get_name()));
-				warned_about_ancestor_clipping = true;
-			}
-
-			CanvasGroup *as_canvas_group = Object::cast_to<CanvasGroup>(n);
-			if (!warned_about_canvasgroup_ancestor && as_canvas_group) {
-				warnings.push_back(vformat(RTR("Ancestor \"%s\" is a CanvasGroup, so this CanvasGroup will not function properly."), as_canvas_group->get_name()));
-				warned_about_canvasgroup_ancestor = true;
-			}
-
-			// Only break out early once both warnings have been triggered, so
-			// that the user is aware of both possible reasons for clipping not working.
-			if (warned_about_ancestor_clipping && warned_about_canvasgroup_ancestor) {
-				break;
+			if (Object::cast_to<CanvasGroup>(n) || (as_canvas_item && as_canvas_item->get_clip_children_mode() != CLIP_CHILDREN_DISABLED)) {
+				depth++;
 			}
 			n = n->get_parent();
+		}
+		if (depth > RSE::CANVAS_GROUP_MAX_DEPTH) {
+			warnings.push_back(vformat(RTR("This CanvasGroup is inside %d other CanvasGroups or items that clip their children. At most %d levels are supported; this one is drawn as part of the group around it."), depth - 1, RSE::CANVAS_GROUP_MAX_DEPTH));
 		}
 	}
 

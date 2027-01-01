@@ -63,7 +63,7 @@ with its value range (`UPSCALER DUMP` lines, see `docs/godot-noa/UPSCALER_PACKAG
 extensions against the enabled ones. `--validation` runs it with the Vulkan validation layers, `--dev-runtime` installs NVIDIA's
 development libraries (more logging, a debug overlay on Ctrl+Alt+F12).
 
-### Ray Reconstruction: what was tried (status 2026-12-29, stopped, picked up later)
+### Ray Reconstruction: what was tried (status 2026-12-31: search closed)
 
 Setup: RTX 5090, driver 620.85, NGX SDK 310.9.16 (Linux, Vulkan), path-traced test scene at 1280x720 -> 1920x1080. Result in every
 case below: NGX creates the feature without an error, `evaluate` returns success, and the output is **zeros** (the engine's output
@@ -94,6 +94,36 @@ NGX sample (NVIDIA's RR sample is Windows only), Streamline (Windows only), the 
 models folder (NGX only logs that it cannot create it, and says the same when Super Resolution works), NGX's updater.
 NVIDIA's forum says the CUDA route of Ray Reconstruction was not enabled in public Linux drivers at some point; the Vulkan path
 reports it as supported. If somebody picks this up: start with the unchecked list above, and with NVIDIA's own sample on this machine.
+
+### The last retry (written before the run, 2026-12-30)
+
+What is new compared with the 17 variants of the earlier search:
+
+* **A real mismatch was found in the engine.** The path tracing shaders declare the guide normals as `rgba16f`
+  (`raytracing_common_inc.glsl`, `layout(binding = 11, rgba16f) uniform image2D dlss_rr_normal_roughness`), but the texture was created
+  as `R8G8B8A8_SNORM`. A storage image whose view format differs from the format in the shader is not allowed by Vulkan and makes the
+  writes undefined on some drivers. The earlier comparison called SNORM8 "the same as NVIDIA's engine buffer", but the shader format
+  was never compared with the texture. The project setting `rendering/pathtracing/debug/dlss_rr_normals_f16` (off by default, because the
+  vendor-neutral denoiser reads the same texture) creates it as `R16G16B16A16_SFLOAT`, what the shader says and what the guide
+  recommends. The retry turns it on.
+* **A moving camera.** All earlier runs had a static scene (velocity exactly 0).
+* Still not tried, and not part of this run: linear depth instead of hardware depth, NVIDIA's own sample, the RTX 3080 (excluded from
+  tests).
+
+`dlss_package_check.sh <editor> --accept-nvidia-license --dev-runtime --retry` starts three processes: 16-bit normals with a static
+camera, 16-bit normals with a moving camera, and (only to tell which change mattered) the old 8-bit normals with a moving camera.
+The answer is the last line: `RESULT PASS` if one of the two 16-bit runs wrote a picture (the engine judges the output buffer, not the
+screen), else `RESULT FAIL`, and then the search is closed: Ray Reconstruction stays off and experimental.
+
+**Result of the retry (2026-12-31, RTX 5090, driver 620.85): `RESULT FAIL`.** All three runs (16-bit normals static, 16-bit normals with a
+moving camera, 8-bit normals with a moving camera as control) gave a black output (mean brightness 0.0012: only NVIDIA's dev overlay
+text). The feature was created (1280x720 to 1920x1080, quality 2, default preset, flags 0xb), the first evaluate returned 0x1, and every
+input looked right: colour mean 0.32 to 0.38 with maximum 3.5 to 3.9, depth, diffuse and specular albedo and normals in range, normals
+buffer format 96 (RGBA16F) in the 16-bit runs and 37 (SNORM8) in the control, no non-finite values, velocity zero when static and small
+when moving. So neither the normals format nor the lack of camera motion explains the black output. **The search is closed:** Ray
+Reconstruction stays off and experimental, with no default changed. Untried and not planned: linear depth instead of hardware depth,
+NVIDIA's own sample program, other GPUs (the RTX 3080 is excluded from tests). The setting `dlss_rr_normals_f16` stays as a debug switch
+(it removes a real format mismatch between shader and texture, but did not change the result).
 
 ### The debugging switches of the package
 

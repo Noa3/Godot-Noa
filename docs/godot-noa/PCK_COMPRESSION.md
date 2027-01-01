@@ -10,6 +10,7 @@ Measure beforehand what it would save with the tool described at the end.
 | `Compress Files` (off) | Compress files inside the pack. Only files that get at least 10% smaller are stored compressed, the others stay as they are (and load as fast as before). |
 | `Compress Files Level` | `Fast` (Zstd 3), `Balanced` (9), `Strong` (19, default), `Maximum` (22). Strong costs time only when exporting; unpacking is about as fast at every level. |
 | `Compress Files Cache` (on) | Keeps compressed files in the editor's cache folder (`godot_noa_pack_compression`, never in the project, at most 4 GiB). A second export takes unchanged files from there instead of compressing again. |
+| `Compress Files Small Blocks` (off) | Small text-like files share compressed blocks (method 5), see below. |
 | `Compress Files Exclude` | Patterns of files that stay uncompressed. Default: video (`*.ogv, *.webm, *.mp4, *.mkv, *.mov`) and the files of audio that is streamed from disk (`*.audiodata`, see [AUDIO_STREAMING.md](AUDIO_STREAMING.md)); MP3 and Ogg gain next to nothing, and a streamed file is read in small pieces. |
 
 **New presets in template projects.** The 2D project templates set the project setting
@@ -57,6 +58,24 @@ What to know:
   build says "unknown method 4". Measured on the 13 material sets (Zstd 19), % of raw: BC1 58.9 -> 54.6, BC4 65.9 -> 61.1,
   BC5 77.1 -> 71.5, ETC2 61.7 -> 58.1 (BC7 71.1 -> 66.4 in a build with BC7). Unpacking on one core: 680-840 MB/s
   (BC7 about 250 MB/s). Study and tests: https://github.com/Noa3/Noa-Compression (`docs/STUDY.md`).
+- **Small files in shared blocks (method 5, optional, off by default).** Export option
+  `godot_noa/compress_files_small_blocks` (needs Compress Files). A script, a scene or a config file of a few hundred bytes
+  compresses badly alone, because every file starts with an empty dictionary. With this option files of 16 bytes to 64 KiB
+  of text-like kinds (`gd cs tscn tres json cfg import remap godot gdshader shader md txt csv xml yml yaml ini uxml uss svg
+  html js css translation po gdextension uid`) that follow each other in the pack are compressed together in blocks of up
+  to 256 KiB (Zstd, same level). The file itself keeps its directory entry, its path and its size; its stored record is a
+  36 byte reference (header, distance to the block, block sizes, start inside the block). The block is written right before
+  its first file as a record of its own, **compressed first and then encrypted** like every file, and it is not listed in
+  the directory. A group is only used when block plus references are at least 8% smaller than the files compressed alone, and
+  files with different encryption settings never share a block.
+  Reading one file unpacks its block (up to 256 KiB, about 0.2 ms) and copies the file out; the last 8 blocks (up to 1 MiB each)
+  are kept, so scenes and scripts that load together unpack their block once. Measured on 2540 real text files (10 MB), % of
+  the original, Zstd 19: each file alone 29.2, blocks of 16 KiB 26.5, 64 KiB 23.8, **256 KiB 21.4**, 1 MiB 19.9, 4 MiB 18.9,
+  everything in one block 18.3. Sorting the files by kind first gains 0.2 points (the folders already group them), a
+  dictionary per kind (64 KB each) gains about 2 points at 64 KiB blocks but costs more than that to store, so neither is
+  used. A change in one small file rewrites its block (at most 256 KiB); a patch pack groups only the files it holds. Not
+  used with a load order file, sparse packs, delta patches or ZIP. An older build refuses such a file with "unknown method 5".
+  Study: https://github.com/Noa3/Noa-Compression (`docs/MAX_MODE.md`).
 - Packs written before the chunks existed (method 1) and packs with 256 KiB chunks (method 2) still load. An older build
   of the fork refuses a file with method 3 with "it was compressed with method 3, which this build does not know".
 - Compression happens when the pack is written, after all export plugins (so after a sprite atlas, for example),

@@ -144,6 +144,8 @@ public:
 				uint32_t material_feedback : 1;
 				uint32_t material_debug_mode : 5; // See material_debug_mode_from_environment().
 				uint32_t volumetric_fog_sampling : 2; // RSE::EnvironmentVolumetricFogSampling.
+				uint32_t light_budget_samples : 3; // Light Budget: stochastic samples per pixel, 0 = off.
+				uint32_t light_budget_screen_shadows : 1; // Light Budget: screen space shadows for lights without a shadow map.
 			};
 		};
 
@@ -444,6 +446,8 @@ public:
 		virtual bool requires_custom_rt_hit_group() const override;
 
 		virtual bool is_animated() const override;
+		virtual bool has_custom_vertex() const override { return uses_vertex; }
+		virtual bool shadow_reads_textures() const override { return !uses_shared_shadow_material(); }
 		virtual bool casts_shadows() const override;
 		virtual RenderingServerTypes::ShaderNativeSourceCode get_native_source_code() const override;
 		virtual Pair<ShaderRD *, RID> get_native_shader_and_version() const override;

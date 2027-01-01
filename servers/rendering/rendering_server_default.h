@@ -548,6 +548,7 @@ public:
 	FUNC2(reflection_probe_set_reflection_mask, RID, uint32_t)
 	FUNC2(reflection_probe_set_resolution, RID, int)
 	FUNC2(reflection_probe_set_mesh_lod_threshold, RID, float)
+	FUNC2(reflection_probe_set_baked_data, RID, const Array &)
 
 	/* LIGHTMAP */
 
@@ -577,6 +578,7 @@ public:
 
 	FUNC2(directional_shadow_atlas_set_size, int, bool)
 	FUNC1(directional_shadow_set_max_distance_cap, float)
+	FUNC1(contact_shadows_set_allowed, bool)
 
 	/* DECAL API */
 
@@ -837,6 +839,7 @@ public:
 	FUNC2(viewport_set_mesh_lod_threshold, RID, float)
 
 	FUNC3R(int, viewport_get_render_info, RID, RSE::ViewportRenderInfoType, RSE::ViewportRenderInfo)
+	FUNC1R(Dictionary, viewport_get_occlusion_culling_info, RID)
 	FUNC2(viewport_set_debug_draw, RID, RSE::ViewportDebugDraw)
 
 	FUNC2(viewport_set_measure_render_time, RID, bool)
@@ -991,6 +994,9 @@ public:
 
 	FUNC1(instance_teleport, RID)
 
+	FUNC2(instance_reflection_probe_request_capture, RID, int)
+	FUNC1R(Dictionary, instance_reflection_probe_get_capture, RID)
+
 	FUNC2(instance_set_custom_aabb, RID, AABB)
 
 	FUNC3(instance_set_rt_procedural, RID, bool, AABB)
@@ -1003,6 +1009,7 @@ public:
 
 	FUNC2(instance_set_ignore_culling, RID, bool)
 	FUNC3(instance_set_cull_hidden, RID, bool, bool)
+	FUNC2(instance_set_room_bits, RID, uint32_t)
 
 	// don't use these in a game!
 	FUNC2RC(Vector<ObjectID>, instances_cull_aabb, const AABB &, RID)

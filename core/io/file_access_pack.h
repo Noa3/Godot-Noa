@@ -64,6 +64,16 @@
 // before Zstandard (0 = none; 1..7 = a block texture layout, see modules/texture_transform). A build without the module
 // refuses such a file with a clear message. Chunks of a transformed texture hold whole blocks.
 #define PACK_COMPRESSED_METHOD_ZSTD_CHUNKS_TRANSFORMED 4
+// Small files that share one Zstandard block (see docs/godot-noa/PCK_COMPRESSION.md). The file's own record holds, after
+// the header, a 20 byte reference: the distance (int64) from the start of this record to the start of the block record,
+// the unpacked and packed size of the block (uint32 each) and where the file starts inside the unpacked block (uint32).
+// The block record (not in the directory, written and encrypted like a file of its own) is: magic "GNB1", unpacked size,
+// packed size (uint32 each), then one Zstandard frame. Reading a file unpacks its block (at most 4 MiB, the exporter
+// writes up to 256 KiB); the last few blocks are kept, so scenes that load together do not unpack the same block again.
+#define PACK_COMPRESSED_METHOD_SHARED_BLOCK 5
+#define PACK_BLOCK_MAGIC 0x31424E47 // "GNB1" in ASCII.
+#define PACK_BLOCK_REF_SIZE 20
+#define PACK_BLOCK_MAX_UNPACKED (4 * 1024 * 1024)
 #define PACK_CHUNK_KIND_SHIFT 28
 #define PACK_CHUNK_LENGTH_MASK 0x0FFFFFFF
 #define PACK_COMPRESSED_HEADER_SIZE 16
@@ -232,6 +242,7 @@ class FileAccessPack : public FileAccess {
 	Vector<uint8_t> chunk_kind; // Transform of every chunk (method 4), empty for the other methods.
 	mutable Vector<uint8_t> chunk_cache; // The last chunk that was unpacked for a partial read.
 	mutable int64_t cached_chunk = -1;
+	Vector<uint8_t> block_key; // Decryption key of the pack (empty if the file is not encrypted); a shared block is opened the same way.
 public:
 	// Set by modules/texture_transform when the build carries it (nullptr otherwise): the size of one block of a kind
 	// (0 if the build does not know it), and the unpacking of a whole chunk. decode may run on any thread.
@@ -243,6 +254,7 @@ public:
 
 private:
 	String _open_compressed(); // Empty if it worked, otherwise what went wrong.
+	String _open_shared_block(uint64_t p_packed_size); // Method 5: fills unpacked from the block of this file.
 	bool _read_chunked(uint8_t *p_dst, uint64_t p_start, uint64_t p_length) const;
 	virtual Error open_internal(const String &p_path, int p_mode_flags) override;
 	virtual uint64_t _get_modified_time(const String &p_file) override { return 0; }

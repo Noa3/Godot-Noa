@@ -133,14 +133,18 @@ Copyright: 2020, Manuel Prandini
  2007-2014, Juan Linietsky, Ariel Manzur
 License: Expat
 
-Files: modules/clickertools/*
+Files: modules/assettags/*
+ modules/autowork/*
  modules/dragonbones/*
- modules/json_module/*
+ modules/goap/editor/*
+ modules/httpserver/*
+ modules/justamcp/*
  modules/navimesh_export/*
- modules/rcon/*
- modules/socketio/*
+ modules/remote_control/*
+ modules/semanticsearch/*
  modules/tiled_importer/*
  modules/trenchbroom/*
+ modules/yaml/editor/*
 Comment: Blazium Engine modules, taken from the Blazium blazium_4.8 branch
 Copyright: 2024-present, Blazium Engine contributors
  2014-present, Godot Engine contributors
@@ -265,11 +269,6 @@ Comment: Basis Universal
 Copyright: 2019-2025, Binomial LLC.
 License: Apache-2.0
 
-Files: thirdparty/bignumpp/*
-Comment: BigNum++
-Copyright: 2025, Diego Garcia
-License: Expat
-
 Files: thirdparty/brotli/*
 Comment: Brotli
 Copyright: 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -286,6 +285,7 @@ Copyright: 2010-2025, Angus Johnson
 License: BSL-1.0
 
 Files: thirdparty/cvtt/*
+ thirdparty/noa_compression/bc7_tables.h
 Comment: Convection Texture Tools Stand-Alone Kernels
 Copyright: 2018, Eric Lasota
  2018, Microsoft Corp.
@@ -666,6 +666,11 @@ Files: thirdparty/spirv-reflect/*
 Comment: SPIRV-Reflect
 Copyright: 2017-2022, Google Inc.
 License: Apache-2.0
+
+Files: thirdparty/streamline/*
+Comment: NVIDIA Streamline SDK headers
+Copyright: 2014-2025, NVIDIA CORPORATION
+License: Expat
 
 Files: thirdparty/swappy-frame-pacing/*
 Comment: Swappy

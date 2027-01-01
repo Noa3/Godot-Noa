@@ -34,6 +34,7 @@
 #include "core/config/project_settings.h"
 #include "core/math/projection.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/os/cpu_features.h"
 
 #if defined(_MSC_VER) && !defined(__SSE2__) && (defined(_M_IX86) || (defined(_M_X64) && !defined(_M_ARM64EC)))
 #define __SSE2__ // Define __SSE2__ to correctly set up FTZ/DAZ below; MSVC does not do it for us but we always have it available
@@ -429,6 +430,7 @@ void RaycastOcclusionCull::Scenario::update() {
 			WorkerThreadPool::get_singleton()->wait_for_task_completion(commit_task);
 			commit_task = WorkerThreadPool::INVALID_TASK_ID;
 			current_scene_idx = 1 - current_scene_idx;
+			geometry_count = pending_geometry_count;
 		} else {
 			return;
 		}
@@ -472,13 +474,17 @@ void RaycastOcclusionCull::Scenario::update() {
 	next_scene = rtcNewScene(raycast_singleton->ebr_device);
 	rtcSetSceneBuildQuality(next_scene, RTCBuildQuality(raycast_singleton->build_quality));
 
+	pending_geometry_count = 0;
+
 	for (const KeyValue<RID, OccluderInstance> &E : instances) {
 		const OccluderInstance *occ_inst = &E.value;
 		const Occluder *occ = raycast_singleton->occluder_owner.get_or_null(occ_inst->occluder);
 
-		if (!occ || !occ_inst->enabled) {
+		if (!occ || !occ_inst->enabled || occ->indices.is_empty()) {
 			continue;
 		}
+
+		pending_geometry_count++;
 
 		RTCGeometry geom = rtcNewGeometry(raycast_singleton->ebr_device, RTC_GEOMETRY_TYPE_TRIANGLE);
 		// We already added the padding for embree, now we subtract from the buffer size before handing it over.
@@ -623,6 +629,14 @@ void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D &p_cam_
 	Scenario &scenario = scenarios[buffer.scenario_rid];
 	scenario.update();
 
+	if (scenario.geometry_count == 0) {
+		// No occluders: nothing can be occluded. Skip the camera rays, the raycast and the mips.
+		// The scene update above still runs, so new occluders are noticed.
+		buffer.set_occluders_present(false);
+		return;
+	}
+	buffer.set_occluders_present(true);
+
 	Rect2 vp_rect = _get_viewport_rect(p_cam_projection);
 	Vector2 bottom_left = vp_rect.position;
 	bottom_left += _get_jitter(vp_rect, buffer.get_occlusion_buffer_size());
@@ -666,6 +680,10 @@ void RaycastOcclusionCull::_init_embree() {
 	// Ideally we'd run Embree on WTP but it does not have a separate threading API, so this is a workaround to reduce oversubscription.
 	int threads = MAX(1, WorkerThreadPool::get_singleton()->get_thread_count() / 2);
 	String settings = vformat("threads=%d", threads);
+	// `--cpu-level baseline` (or GODOT_CPU_LEVEL=baseline) keeps Embree on its SSE2 kernels, the same ones on every machine.
+	if (CPUFeatures::get_level() == CPUFeatures::LEVEL_BASELINE) {
+		settings += ",isa=sse2";
+	}
 	ebr_device = rtcNewDevice(settings.utf8().ptr());
 }
 

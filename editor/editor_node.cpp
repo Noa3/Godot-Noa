@@ -94,10 +94,10 @@
 #include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_background_tasks_panel.h"
 #include "editor/gui/editor_bottom_panel.h"
+#include "editor/gui/editor_crash_report_hint.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
-#include "editor/gui/editor_crash_report_hint.h"
 #include "editor/gui/editor_stall_log.h"
 #include "editor/gui/editor_status_line.h"
 #include "editor/gui/editor_support_menu.h"
@@ -9004,15 +9004,35 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
 	settings["rendering/lights_and_shadows/directional_shadow/automatic_splits"] = true;
 	settings["rendering/lights_and_shadows/directional_shadow/narrow_split_blend"] = true;
+	// PHOTO_LOOK_BEGIN (tools/godot-noa/photo_room/make_project.py reads the settings between the markers)
+	// Far shadows and BBLight's visibility test draw only where an Environment turns SDFGI on, so they cost nothing elsewhere.
+	// The GI ladder from High means the quality levels Low and Medium (and the automatic level on a weak device) draw no SDFGI.
+	// It does nothing while the project's level is Custom. See docs/godot-noa/PHOTO_LOOK.md.
+	settings["rendering/lights_and_shadows/sdf_far_shadows/enabled"] = true;
+	settings["rendering/global_illumination/bblight/enabled"] = true;
+	settings["rendering/quality/gi_ladder_from_level"] = 3;
+	// Contact shadows (Forward+ only; they force a depth pre-pass). The quality levels switch them off at Low and Medium.
+	settings["rendering/lights_and_shadows/contact_shadow/enabled"] = true;
+	// PHOTO_LOOK_END
+	settings["rendering/lights_and_shadows/directional_shadow/receiver_plane_bias"] = true;
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
 	settings["rendering/lights_and_shadows/multiscatter_specular/enabled"] = true;
 	settings["rendering/lights_and_shadows/area_light/shadow_penumbra_from_size"] = true;
 	settings["rendering/reflections/specular_occlusion/relative_to_environment"] = true;
+	settings["rendering/reflections/reflection_probe/match_local_light"] = true;
+	settings["rendering/reflections/reflection_probe/realtime_budget_ms"] = 2.0;
+	settings["rendering/reflections/reflection_probe/realtime_max_per_frame"] = 2;
+	settings["rendering/reflections/reflection_probe/pause_in_path_tracing"] = true;
+	settings["rendering/reflections/reflection_probe/room_isolation"] = true;
+	settings["rendering/lightmapping/lightmap_gi/per_pixel_probes"] = true;
+	settings["rendering/lightmapping/lightmap_gi/adaptive_probe_placement"] = true;
 	settings["rendering/reflections/specular_dfg/height_correlated"] = true;
 	settings["rendering/shading/burley_diffuse/energy_conserving"] = true;
+	settings["rendering/lights_and_shadows/area_light/accurate_texture"] = true;
 	settings["rendering/camera/auto_exposure/measure_whole_picture"] = true;
 	settings["rendering/textures/detail_normal/whiteout_blend"] = true;
 	settings["rendering/textures/triplanar/whiteout_normal_blend"] = true;
+	settings["rendering/textures/height_map/explicit_derivatives"] = true;
 	settings["rendering/environment/subsurface_scattering/round_kernel"] = true;
 	settings["rendering/environment/subsurface_scattering/depth_aware"] = true;
 	settings["rendering/environment/subsurface_scattering/wrap_light"] = true;
@@ -10319,7 +10339,7 @@ EditorNode::EditorNode() {
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_texture_scale_plugin);
 
-	// Godot-Noa: option to store grey textures that materials read as linear data as one channel in the export.
+	// Godot-Noa: option to store gray textures that materials read as linear data as one channel in the export.
 	Ref<GodotNoaGreyTexturesPlugin> godot_noa_grey_textures_plugin;
 	godot_noa_grey_textures_plugin.instantiate();
 

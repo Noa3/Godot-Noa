@@ -31,6 +31,7 @@
 #pragma once
 
 #include "scene/3d/visual_instance_3d.h"
+#include "scene/resources/3d/reflection_probe_data.h"
 
 class ReflectionProbe : public VisualInstance3D {
 	GDCLASS(ReflectionProbe, VisualInstance3D);
@@ -39,6 +40,7 @@ public:
 	enum UpdateMode {
 		UPDATE_ONCE,
 		UPDATE_ALWAYS,
+		UPDATE_BAKED, // Godot-Noa: shows a capture that was baked in the editor (baked_data).
 	};
 
 	enum AmbientMode {
@@ -65,7 +67,19 @@ private:
 	uint32_t reflection_mask = (1 << 20) - 1;
 	UpdateMode update_mode = UPDATE_ONCE;
 
+	// Godot-Noa: baked capture.
+	Ref<ReflectionProbeData> baked_data;
+	bool baking = false;
+	int bake_frames = 0;
+	Vector<int> bake_sizes; // Reflection atlas sizes to bake for (0 = the current one).
+	int bake_index = 0;
+	Ref<ReflectionProbeData> bake_data;
+	ReflectionProbeData::Compression bake_compression = ReflectionProbeData::COMPRESSION_BPTC;
+	void _collect_scene_hash(Node *p_node, const AABB &p_probe_box, uint32_t &r_hash) const;
+	void _baked_data_changed();
+
 protected:
+	void _notification(int p_what);
 	static void _bind_methods();
 	void _validate_property(PropertyInfo &p_property) const;
 #ifndef DISABLE_DEPRECATED
@@ -123,6 +137,18 @@ public:
 	UpdateMode get_update_mode() const;
 
 	virtual AABB get_aabb() const override;
+	PackedStringArray get_configuration_warnings() const override;
+
+	void set_baked_data(const Ref<ReflectionProbeData> &p_data);
+	Ref<ReflectionProbeData> get_baked_data() const;
+	// Captures the probe once, filters it for every roughness and stores the result in a ReflectionProbeData. Takes a few frames; bake_finished
+	// is emitted with the data, or with null if it failed. The data is also set as baked_data. The probe must be in the scene tree and not in Always mode.
+	Error bake(ReflectionProbeData::Compression p_compression = ReflectionProbeData::COMPRESSION_BPTC);
+	bool is_baking() const;
+	// Hash of what a bake depends on: the probe settings and transform (settings), and the objects and lights of the scene that the probe sees (scene).
+	int64_t get_bake_settings_hash() const;
+	int64_t get_bake_scene_hash() const;
+	bool is_baked_data_outdated() const;
 
 	ReflectionProbe();
 	~ReflectionProbe();

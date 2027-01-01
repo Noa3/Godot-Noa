@@ -1262,6 +1262,13 @@
 				Sets the [param size] of the directional light shadows in 3D. See also [member ProjectSettings.rendering/lights_and_shadows/directional_shadow/size]. This parameter is global and cannot be set on a per-viewport basis.
 			</description>
 		</method>
+		<method name="contact_shadows_set_allowed">
+			<return type="void" />
+			<param index="0" name="allowed" type="bool" />
+			<description>
+				Allows or forbids screen-space contact shadows for all lights ([code]true[/code] by default). Contact shadows only run when this is [code]true[/code] and [member ProjectSettings.rendering/lights_and_shadows/contact_shadow/enabled] is on. This parameter is global. The [RenderQuality] singleton sets it: the Low and Medium levels forbid them, because contact shadows force a depth pre-pass.
+			</description>
+		</method>
 		<method name="directional_shadow_set_max_distance_cap">
 			<return type="void" />
 			<param index="0" name="distance" type="float" />
@@ -2042,6 +2049,21 @@
 				Sets the visibility range values for the given geometry instance. Equivalent to [member GeometryInstance3D.visibility_range_begin] and related properties.
 			</description>
 		</method>
+		<method name="instance_reflection_probe_get_capture">
+			<return type="Dictionary" />
+			<param index="0" name="instance" type="RID" />
+			<description>
+				Returns the result of [method instance_reflection_probe_request_capture], or an empty dictionary while the capture is still running. The dictionary has the keys [code]atlas_size[/code], [code]mipmaps[/code], [code]texture_size[/code], [code]format[/code] ([code]0[/code] for 16 bit float, [code]1[/code] for 10 bit packed), [code]data[/code] (the raw levels of the atlas layer, one after the other), [code]light_reference[/code] and [code]exposure[/code]. Reading it consumes the result. Used by [method ReflectionProbe.bake]; it stalls the renderer once.
+			</description>
+		</method>
+		<method name="instance_reflection_probe_request_capture">
+			<return type="void" />
+			<param index="0" name="instance" type="RID" />
+			<param index="1" name="atlas_size" type="int" default="0" />
+			<description>
+				Asks a reflection probe instance to capture and filter once, even if baked data is set. With an [param atlas_size] other than [code]0[/code] the reflection atlas is resized for the capture (which makes every probe capture again) and set back when the result is read. Read the result with [method instance_reflection_probe_get_capture].
+			</description>
+		</method>
 		<method name="instance_set_base">
 			<return type="void" />
 			<param index="0" name="instance" type="RID" />
@@ -2068,6 +2090,15 @@
 				If [code]true[/code], the instance is left out when the camera is culled, like an instance that is not visible. This state is separate from [method instance_set_visible], so something that culls by its own rules (such as [RoomCulling3D]) never changes the visibility that a node or a script has set.
 				If [param keep_shadows] is [code]true[/code], a hidden instance still casts shadows (sun and omni and spot lights), so it is only left out of the picture and not of the lighting. If [code]false[/code], it is left out of the shadows as well, which is faster but can make shadows missing. Only has an effect while [param hidden] is [code]true[/code].
 				The instance is still used for global illumination, path tracing and when reflection probes are captured, so lighting and reflections do not change when it is hidden.
+			</description>
+		</method>
+		<method name="instance_set_room_bits">
+			<return type="void" />
+			<param index="0" name="instance" type="RID" />
+			<param index="1" name="bits" type="int" />
+			<description>
+				Ties a reflection probe to rooms. Used by [RoomCulling3D] when [member ProjectSettings.rendering/reflections/reflection_probe/room_isolation] is on; do not use it in a game. [param bits] are the 12 room bits (bits 0 to 11). A geometry instance gets the bit of the room it is in. A reflection probe instance gets the bits of the rooms it may light, and lights only geometry with one of these bits; [code]0[/code] means that it lights everything, as usual. Geometry without a bit (outside all rooms) is lit by a probe only while the probe has no bits.
+				The bits are kept apart from the layer masks (which keep all 32 bits for lights, cameras, decals and reflection masks). Forward+ compares them in the shader, Mobile and Compatibility when they pair objects with probes. A geometry instance can have several bits, for example an object in a doorway.
 			</description>
 		</method>
 		<method name="instance_set_custom_aabb">
@@ -3632,6 +3663,14 @@
 				If [code]true[/code], reflections will ignore sky contribution. Equivalent to [member ReflectionProbe.interior].
 			</description>
 		</method>
+		<method name="reflection_probe_set_baked_data">
+			<return type="void" />
+			<param index="0" name="probe" type="RID" />
+			<param index="1" name="variants" type="Array" />
+			<description>
+				Sets the baked captures that a probe in [constant REFLECTION_PROBE_UPDATE_BAKED] mode shows. [param variants] holds one [Dictionary] per reflection atlas size the data was baked for, with the keys [code]atlas_size[/code] (int), [code]mips[/code] (an [Array] with one [Image] per level of the atlas layer, already filtered for every roughness, [code]RGBH[/code] or a compressed HDR format such as [constant Image.FORMAT_BPTC_RGBFU]), [code]light_reference[/code] (the ambient light around the probe measured at capture time, see [member ProjectSettings.rendering/reflections/reflection_probe/match_local_light]) and [code]exposure[/code] (the exposure normalization of the capture). The probe shows the variant that matches the atlas size in use ([member ProjectSettings.rendering/reflections/reflection_atlas/reflection_size]); without a match it captures itself. An empty array removes the data. See [ReflectionProbeData].
+			</description>
+		</method>
 		<method name="reflection_probe_set_blend_distance">
 			<return type="void" />
 			<param index="0" name="probe" type="RID" />
@@ -4335,6 +4374,20 @@
 				Returns the GPU time taken to render the last frame in milliseconds. To get a complete readout of GPU time spent to render the scene, sum the render times of all viewports that are drawn every frame. Unlike [method Engine.get_frames_per_second], this method accurately reflects GPU utilization even if framerate is capped via V-Sync or [member Engine.max_fps]. See also [method viewport_get_measured_render_time_cpu].
 				[b]Note:[/b] Requires measurements to be enabled on the specified [param viewport] using [method viewport_set_measure_render_time]. Otherwise, this method returns [code]0.0[/code].
 				[b]Note:[/b] When GPU utilization is low enough during a certain period of time, GPUs will decrease their power state (which in turn decreases core and memory clock speeds). This can cause the reported GPU time to increase if GPU utilization is kept low enough by a framerate cap (compared to what it would be at the GPU's highest power state). Keep this in mind when benchmarking using [method viewport_get_measured_render_time_gpu]. This behavior can be overridden in the graphics driver settings at the cost of higher power usage.
+			</description>
+		</method>
+		<method name="viewport_get_occlusion_culling_info">
+			<return type="Dictionary" />
+			<param index="0" name="viewport" type="RID" />
+			<description>
+				Returns what the occlusion culling guard knows about the given [param viewport]. The guard measures what occlusion culling costs and what it saves, and switches it off for a while when it does not pay for itself. See [member ProjectSettings.rendering/occlusion_culling/guard/enabled].
+				The dictionary has these keys:
+				- [code]state[/code]: [code]"disabled"[/code] (occlusion culling is not used in this viewport), [code]"off"[/code] (the guard is turned off), [code]"active"[/code], [code]"paused"[/code] (the guard switched occlusion culling off for now) or [code]"no_occluders"[/code] (the scene has no [OccluderInstance3D], so nothing is computed).
+				- [code]pause_reason[/code]: [code]"none"[/code], [code]"too_expensive"[/code] or [code]"not_worth"[/code]. Why the last pause happened.
+				- [code]pause_count[/code]: How many times the guard paused occlusion culling in this viewport.
+				- [code]update_cost_us[/code]: Estimated cost per frame in microseconds, averaged over the last measured window.
+				- [code]estimated_saving_us[/code]: Estimated time saved per frame in microseconds, from the number of occluded objects.
+				- [code]tested_objects[/code] and [code]occluded_objects[/code]: Average number of objects per frame that were tested, and how many of them were occluded.
 			</description>
 		</method>
 		<method name="viewport_get_render_info">
@@ -5418,6 +5471,9 @@
 		</constant>
 		<constant name="REFLECTION_PROBE_UPDATE_ALWAYS" value="1" enum="ReflectionProbeUpdateMode">
 			Reflection probe will update each frame. This mode is necessary to capture moving objects.
+		</constant>
+		<constant name="REFLECTION_PROBE_UPDATE_BAKED" value="2" enum="ReflectionProbeUpdateMode">
+			Reflection probe shows a capture that was baked in advance (see [method reflection_probe_set_baked_data]). Without baked data, or when the data does not fit the reflection atlas, the probe captures once like [constant REFLECTION_PROBE_UPDATE_ONCE].
 		</constant>
 		<constant name="REFLECTION_PROBE_AMBIENT_DISABLED" value="0" enum="ReflectionProbeAmbientMode">
 			Do not apply any ambient lighting inside the reflection probe's box defined by its size.

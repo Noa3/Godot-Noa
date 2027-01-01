@@ -72,6 +72,10 @@ public:
 		bool directional_shadow_16_bits = true;
 		// Longest distance the sun's shadows are drawn to, in meters; 0 = the lights decide (no cap).
 		float directional_shadow_max_distance = 0.0;
+		// Screen-space contact shadows may run (they also need the project setting). They force a depth pre-pass.
+		bool allow_contact_shadows = true;
+		// BaseMaterial3D height map self shadow may run (it also needs the material's own switch and the project setting).
+		bool allow_heightmap_self_shadow = true;
 		int directional_shadow_filter = 2; // RSE::ShadowQuality
 		int positional_shadow_filter = 2; // RSE::ShadowQuality
 		int ssao_quality = 2; // RSE::EnvironmentSSAOQuality
@@ -196,6 +200,7 @@ public:
 	// nothing changes unless the project setting rendering/quality/auto_level is on or a script uses the value.
 	Level get_recommended_level() const;
 	Dictionary get_hardware_summary() const;
+	Dictionary get_memory_budget() const;
 
 	// With auto_level on: lower the level when the frames stay below the target frame rate because of the GPU.
 	void set_auto_step_down(bool p_enabled);

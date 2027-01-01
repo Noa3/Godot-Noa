@@ -21,7 +21,7 @@ struct LightData { //this structure needs to be as packed as possible
 	float specular_amount;
 	float shadow_opacity;
 	float area_shadow_shape; // area lights: 1 = soft shadow kernel spans the rectangle
-	float pad;
+	float screen_shadow; // 1 when the light casts shadows but has no shadow map this frame.
 
 	vec4 atlas_rect; // rect in the shadow atlas
 	mat4 shadow_matrix;
@@ -52,8 +52,8 @@ struct ReflectionData {
 	bool box_project;
 	uint ambient_mode;
 	float exposure_normalization;
-	float pad0;
-	float pad1;
+	float light_reference; // Godot-Noa: ambient light around the probe when it was captured (0 = unknown)
+	uint room_bits; // Godot-Noa: the rooms whose objects the probe may light (0 = all)
 	float pad2;
 	//0-8 is intensity,8-9 is ambient, mode
 	mat4 local_matrix; // up to here for spot and omni, rest is for directional

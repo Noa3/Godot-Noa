@@ -3352,8 +3352,28 @@
 			If [code]true[/code], applies a bicubic filter during lightmap sampling. This makes lightmaps look much smoother, at a moderate performance cost.
 			[b]Note:[/b] The bicubic filter exaggerates the 'bleeding' effect that occurs when a lightmap's resolution is low enough.
 		</member>
+		<member name="rendering/lightmapping/lightmap_gi/adaptive_probe_levels" type="int" setter="" getter="" default="2">
+			How many times [member rendering/lightmapping/lightmap_gi/adaptive_probe_placement] may halve the cell size. Plain surfaces get a probe spacing of two cells of [member LightmapGI.generate_probes_subdiv]; with [code]1[/code] doorways and narrow places are sampled at one cell, with [code]2[/code] (the default) at half a cell, with [code]3[/code] at a quarter. Corners of rooms are sampled at one cell. [code]0[/code] turns the splitting off and uses one cell everywhere. The octree that finds the cells has at most 128 cells per axis; a level that would need more is lowered.
+		</member>
+		<member name="rendering/lightmapping/lightmap_gi/adaptive_probe_plain_spacing" type="int" setter="" getter="" default="2">
+			The probe spacing of [member rendering/lightmapping/lightmap_gi/adaptive_probe_placement] in open space and along plain surfaces, in cells of [member LightmapGI.generate_probes_subdiv]. [code]2[/code] (the default) is twice as coarse as the classic placement, which keeps the total near the classic count although corners and doorways are sampled finer; [code]1[/code] uses the classic spacing there and makes clearly more probes.
+		</member>
+		<member name="rendering/lightmapping/lightmap_gi/adaptive_probe_max_count" type="int" setter="" getter="" default="10000">
+			The most probes that [member rendering/lightmapping/lightmap_gi/adaptive_probe_placement] creates for one [LightmapGI]. When more are found, the finest ones are left out first (the coarse probes that cover the level stay) and a warning says so. The probes you placed yourself with [LightmapProbe] and the eight probes in the corners of the bounds do not count.
+		</member>
+		<member name="rendering/lightmapping/lightmap_gi/adaptive_probe_placement" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [LightmapGI] places the probes that [member LightmapGI.generate_probes_subdiv] creates in a smarter way: plain walls, floors and open space get a spacing of two cells of the chosen subdivision, cells are split further (see [member rendering/lightmapping/lightmap_gi/adaptive_probe_levels]) where the space is tight (two faces that look at each other closer than a cell, as in doorways and narrow passages; faces at a right angle within half a cell, as in room corners), probes inside solid geometry are dropped, and probes on or right next to a surface are moved out of it. A probe is also put a little in front of every surface, so that the light right at a wall or floor is sampled where it is needed. The total stays near the classic count at the same subdivision (measured: 0.8 to 1.5 times). Probes that you placed yourself with [LightmapProbe] are kept and a generated probe is skipped where one of them is closer than half a cell. It only changes the next bake; existing baked data is not touched.
+			Off by default, so that existing projects bake the same probes as before. New projects turn it on.
+		</member>
 		<member name="rendering/lightmapping/lightmap_gi/max_visible_lightmaps" type="int" setter="" getter="" default="8">
 			How many [LightmapGI] nodes can show their baked light at the same time in the Forward+ and Mobile renderers. Meshes of further [LightmapGI] nodes that are in view are drawn without baked light. A [LightmapGI] with many meshes counts once, so prefer one node per level and use more only where parts of a level are baked separately. Every lightmap takes two texture bindings in the scene shader; on devices that offer fewer than 128 textures per shader stage the limit stays at 8. The default is 8 for existing projects, as in Godot 4.8; new Forward+ and Mobile projects created with Godot-Noa start with 16.
+		</member>
+		<member name="rendering/lightmapping/lightmap_gi/per_pixel_probes" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], objects that get their light from the [LightmapProbe]s of a [LightmapGI] ([member GeometryInstance3D.gi_mode] set to dynamic) read the probes for every pixel, instead of taking one value at the center of the object for all of it. A long or big object next to a light/shade border is then lit differently at its two ends, and a moving object changes light smoothly while it crosses the border. The probes of the nearest [LightmapGI] nodes (up to 4) are resampled on a 3D grid the first time they are needed (see [member rendering/lightmapping/lightmap_gi/probe_grid_cell_size]); at the border of the grid the light fades back to the value of the object.
+			Only in the Forward+ renderer (Mobile and Compatibility keep one value per object). Off by default, so that existing projects look as before. New projects turn it on.
+		</member>
+		<member name="rendering/lightmapping/lightmap_gi/probe_grid_cell_size" type="float" setter="" getter="" default="1.0">
+			The size in meters of a cell of the grid that [member rendering/lightmapping/lightmap_gi/per_pixel_probes] builds from the probes of a [LightmapGI]. Smaller cells follow the probes closer and cost more memory: a cell takes 56 bytes, and a grid is made coarser when it would need more than 262,144 cells (14.7 MB). Changing it applies to the lightmaps that are loaded afterwards.
 		</member>
 		<member name="rendering/lightmapping/primitive_meshes/texel_size" type="float" setter="" getter="" default="0.2">
 			The texel_size that is used to calculate the [member Mesh.lightmap_size_hint] on [PrimitiveMesh] resources if [member PrimitiveMesh.add_uv2] is enabled.
@@ -3361,6 +3381,11 @@
 		<member name="rendering/lightmapping/probe_capture/update_speed" type="float" setter="" getter="" default="15">
 			The framerate-independent update speed when representing dynamic object lighting from [LightmapProbe]s. Higher values make dynamic object lighting update faster. Higher values can prevent fast-moving objects from having "outdated" indirect lighting displayed on them, at the cost of possible flickering when an object moves from a bright area to a shaded area.
 			[b]Note:[/b] This property is only read when the project starts. To adjust the BVH build quality at runtime, use [method RenderingServer.lightmap_set_probe_capture_update_speed].
+		</member>
+		<member name="rendering/lights_and_shadows/area_light/accurate_texture" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the picture of an [AreaLight3D] ([member AreaLight3D.area_texture]) lights the scene more accurately in Forward+ and Mobile. The smaller versions of the picture that the light reads are made with a box filter, so that both renderers give the same result (without it Forward+ blurs them much more than Mobile), and the light reads the picture at 4 x 4 points spread over its visible part, each weighted by how much it contributes (cosine over distance squared), instead of at one point. A picture with strong contrast (for example half red, half blue) then splits its colour on a wall and in a reflection about as a numerical integral does. Costs 16 picture lookups per pixel and area light with a picture, instead of one.
+			Off by default, so that existing projects look the same as before. New projects turn it on. Compatibility does not light with the picture and is not affected.
+			[b]Note:[/b] Changing this setting requires a restart.
 		</member>
 		<member name="rendering/lights_and_shadows/area_light/shadow_penumbra_from_size" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the soft shadows of an [AreaLight3D] get the shape and size of its rectangle: the penumbra widens with the distance between occluder and receiver in proportion to [member AreaLight3D.area_size], wider along the longer side. If [code]false[/code], the penumbra only follows [member Light3D.light_size] (zero by default, so the shadow stays sharp however large the area is).
@@ -3371,6 +3396,7 @@
 			[b]Note:[/b] Only objects visible on screen can cast screen-space contact shadows. Objects outside the viewport, occluded by other geometry, or using the [member GeometryInstance3D.cast_shadow] property set to [constant GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY] will not contribute.
 			[b]Note:[/b] Screen-space contact shadows are only supported in the Forward+ renderer, not Mobile or Compatibility.
 			[b]Note:[/b] Screen-space contact shadows only affect [DirectionalLight3D] nodes that have shadows enabled. The [DirectionalLight3D] node must also have [member Light3D.shadow_contact_shadows_allow] set to [code]true[/code].
+			[b]Note:[/b] The [RenderQuality] levels Low and Medium do not run contact shadows even when this is on, see [method RenderingServer.contact_shadows_set_allowed].
 		</member>
 		<member name="rendering/lights_and_shadows/contact_shadow/shadow_length" type="int" setter="" getter="" default="1">
 			Controls the maximum distance contact shadows can be cast from their caster. Higher settings sample further along the shadow ray, at a moderate performance cost. Note that the effective maximum distance depends on the distance between the camera and object, as well as the 3D rendering resolution (determined by the viewport resolution multiplied by [member rendering/scaling_3d/scale]).
@@ -3381,6 +3407,18 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the directional shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the far splits of [DirectionalLight3D] shadows are not drawn every frame. A copy of the finished split is kept and put back while the camera stays close to where the copy was made and none of the shadow casters in the split changed. Only works with the Forward+ and Mobile renderers. Costs one extra shadow map per reused split. Splits that contain skinned meshes, blend shapes, animated materials, visibility ranges or instance shader parameters are always drawn. The picture stays the same as without this setting; while the camera moves between two replacements, a few pixels at the very edge of a split can differ slightly.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/first_split" type="int" setter="" getter="" default="2">
+			The first split that may be reused. [code]0[/code] is the closest split, so the default [code]2[/code] reuses the third and fourth split of a 4-split light. Only has an effect for [member rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled].
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/max_age_frames" type="int" setter="" getter="" default="16">
+			A reused split is drawn again at the latest after this many frames, even if nothing seems to have changed. This also limits how long changes that cannot be detected (for example a global shader parameter that bends vertices) stay wrong.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/max_camera_shift" type="float" setter="" getter="" default="0.04">
+			How far the camera may move (as a fraction of the width of the split) before the copy of a split is replaced by a new one. Small values replace it more often, large values leave uncovered strips at the edge of the split.
+		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/automatic_splits" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [DirectionalLight3D] nodes whose [member DirectionalLight3D.directional_shadow_split_mode] is [constant DirectionalLight3D.SPLIT_MODE_PROJECT_DEFAULT] compute their shadow split distances (see [constant DirectionalLight3D.SPLIT_MODE_AUTOMATIC]). If [code]false[/code], they use the distances set by hand (see [constant DirectionalLight3D.SPLIT_MODE_MANUAL]).
 			Off by default, so that existing projects look the same as before. New projects turn it on.
@@ -3389,6 +3427,11 @@
 			If [code]true[/code], soft directional light shadows blend into the next shadow split only over the last 10% of a split, as the hard shadows and the Mobile and Compatibility renderers do. If [code]false[/code], the soft shadows of the Forward+ renderer blend over the whole split when [member DirectionalLight3D.directional_shadow_blend_splits] is enabled, so a split only has its sharp shadows at its very start. The narrow blend is also cheaper, because the next split is only sampled where it is blended in.
 			Off by default, so that existing projects look the same as before. New projects turn it on.
 			[b]Note:[/b] Only affects the Forward+ renderer. Changing this setting requires a restart.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/receiver_plane_bias" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the soft-shadow filter of [DirectionalLight3D] shadows compares every filter tap with the depth the receiving surface has at that tap, instead of the depth at the pixel's own position. A tilted surface then no longer shadows itself at the taps that lie below its plane, so much smaller shadow biases are enough: less acne on slopes and less gap between an object and its shadow.
+			The slope comes from the surface normal and the shadow cascade's matrix, so the cost is one extra multiply-add per filter tap and a few multiplications per pixel. Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Only affects the Forward+ renderer.
 		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/size" type="int" setter="" getter="" default="4096">
 			The directional shadow's size in pixels. Higher values will result in sharper shadows, at the cost of performance. The value is rounded up to the nearest power of 2.
@@ -3403,6 +3446,18 @@
 		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Forward+ renderer limits the light cost per pixel when many [OmniLight3D] and [SpotLight3D] overlap. A pixel then shades its 8 most important lights exactly and takes a few random samples of the others, so the cost no longer grows with the number of lights. The random samples make the lighting slightly noisy, which Temporal Anti-Aliasing (TAA) or an upscaler smooths out. [DirectionalLight3D] and [AreaLight3D] are not affected. Can be changed at run time with [method ProjectSettings.set_setting]. Only has an effect in Forward+ and when the engine was built with [code]light_budget=yes[/code] (the default). See [code]docs/godot-noa/LIGHT_BUDGET.md[/code].
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/screen_space_shadows" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/lights_and_shadows/light_budget/enabled] is on, an [OmniLight3D] or [SpotLight3D] that has shadows enabled but got no slot in the positional shadow atlas (because the atlas is full) is shadowed by tracing a short ray through the depth buffer of the previous frame. Only objects that were visible on screen cast these shadows, and only up to about 12 meters from the surface. Without it such lights cast no shadow. Needs one camera (no XR).
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/prioritize_lights" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], and there are more [OmniLight3D], [SpotLight3D] or [AreaLight3D] visible than [member rendering/limits/cluster_builder/max_clustered_elements] allows, the most important lights (by energy, color, range and distance to the camera) are kept instead of the ones that happen to come first. The same ordering decides which shadow casting lights get a slot in the positional shadow atlas when it is too small for all of them. This avoids lights popping in and out, but it changes which lights are drawn and which cast shadows compared to Godot, so it is off by default. It changes nothing while the limits are not exceeded. Works in Forward+ and Mobile (the cluster part is Forward+ and Mobile, the atlas part is every renderer that uses the positional shadow atlas). See [code]docs/godot-noa/LIGHT_BUDGET.md[/code].
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/samples" type="int" setter="" getter="" default="4">
+			Number of random light samples per pixel when [member rendering/lights_and_shadows/light_budget/enabled] is [code]true[/code]. More samples are less noisy and cost more.
 		</member>
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
@@ -3441,6 +3496,27 @@
 		</member>
 		<member name="rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], a [OmniLight3D] or [SpotLight3D] shadow that has to be redrawn every frame (because something moves inside the light's range) keeps the depth of the shadow casters that did not change for a while and only draws the moving ones on top. The result is the same as drawing everything. Costs video memory, see [member rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb]. Only used by the Forward+ and Mobile renderers. Changing this needs a restart.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/lod_max_age" type="int" setter="" getter="" default="0">
+			The kept shadow depth is made again whenever one of the static casters changes its level of detail, which keeps the image exactly the same as without the cache. A camera that moves through a scene with many meshes with levels of detail makes that happen often, and then the cache saves little. If this is above [code]0[/code], a copy may keep the levels of detail it was made with for this many frames, even if the camera moved on. Shadows then show slightly older levels of detail of the static casters, the same as a shadow that is not redrawn does without the cache. [code]0[/code] keeps the result exact.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb" type="int" setter="" getter="" default="64">
+			The most video memory in megabytes the kept shadow depth of all lights may use together. When it is used up, lights without a kept copy draw as usual.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb.mobile" type="int" setter="" getter="" default="16">
+			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb] on mobile devices.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters" type="int" setter="" getter="" default="8">
+			The static shadow cache is only used for a light shadow when at least this many shadow casters did not change and they are at least as many as the moving ones.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_cost" type="int" setter="" getter="" default="100000">
+			Putting the kept shadow depth back costs the graphics card a copy of the whole shadow map, which on a weak card can cost more than drawing a few hundred simple objects. A light only uses the cache if drawing its static casters into the shadow map would cost more than that: the triangles of the casters (plus a small amount per surface) must reach this number for a shadow map of 512 x 512 pixels, and proportionally more for larger ones. Raise it if frames get slower with the cache on a weak GPU, set it to [code]0[/code] to use the cache for every light that has enough static casters (see [member rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters]).
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames" type="int" setter="" getter="" default="30">
+			How many frames a shadow caster must stay unchanged (position, mesh, material, visibility) before it counts as static for the static shadow cache.
 		</member>
 		<member name="rendering/lights_and_shadows/sdf_far_shadows/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], directional lights with shadows keep casting soft shadows beyond [member DirectionalLight3D.directional_shadow_max_distance]. The shadows are traced through the signed distance field that SDFGI builds, so they come from the large, static geometry that SDFGI sees (terrain, buildings, rocks) and are much softer and coarser than shadow maps. They fade in where the shadow maps fade out.
@@ -3525,6 +3601,20 @@
 			The [url=https://en.wikipedia.org/wiki/Bounding_volume_hierarchy]Bounding Volume Hierarchy[/url] quality to use when updating the acceleration structures on occluder changes. See also [member rendering/occlusion_culling/occlusion_rays_per_thread].
 			[b]Note:[/b] This property is only read when the project starts. To adjust the BVH build quality at runtime, use [method RenderingServer.viewport_set_occlusion_culling_build_quality].
 		</member>
+		<member name="rendering/occlusion_culling/guard/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the engine watches what occlusion culling costs and what it saves in every viewport that uses it. When it costs more than it saves (for example in an open scene where little is hidden), or when it takes more than [member rendering/occlusion_culling/guard/max_cost_ms] per frame, occlusion culling is switched off for a while. After [member rendering/occlusion_culling/guard/retry_seconds] it is tried again, with longer and longer pauses while it stays unhelpful.
+			Pausing only means that fewer objects are skipped. It never hides an object that would be visible without the guard. A scene without [OccluderInstance3D] nodes costs nothing for occlusion culling, with or without the guard.
+			Use [method RenderingServer.viewport_get_occlusion_culling_info] to see what the guard measured.
+		</member>
+		<member name="rendering/occlusion_culling/guard/max_cost_ms" type="float" setter="" getter="" default="3.0">
+			If occlusion culling takes more than this many milliseconds per frame on the CPU, the guard pauses it, however many objects it hides.
+		</member>
+		<member name="rendering/occlusion_culling/guard/retry_seconds" type="float" setter="" getter="" default="5.0">
+			How long the guard waits before it tries occlusion culling again after pausing it. The wait doubles each time the trial run is not worth it again, up to 12 times this value.
+		</member>
+		<member name="rendering/occlusion_culling/guard/saved_cost_per_object_us" type="float" setter="" getter="" default="8.0">
+			The time in microseconds that the guard counts as saved for each object that occlusion culling hides. This is a rough value for draw call and GPU work. If your scene has expensive objects (heavy shaders, many triangles), a higher value keeps occlusion culling running longer. Occlusion culling is paused when the estimated saving is smaller than its cost.
+		</member>
 		<member name="rendering/occlusion_culling/jitter_projection" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the projection used for rendering the occlusion buffer will be jittered. This can help prevent objects being incorrectly culled when visible through small gaps.
 		</member>
@@ -3569,6 +3659,30 @@
 		</member>
 		<member name="rendering/reflections/reflection_atlas/reflection_size.mobile" type="int" setter="" getter="" default="128">
 			Lower-end override for [member rendering/reflections/reflection_atlas/reflection_size] on mobile devices, due to performance concerns or driver support.
+		</member>
+		<member name="rendering/reflections/reflection_probe/match_local_light" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a [ReflectionProbe] remembers how much ambient light (sky, lightmaps, occlusion) reached the surfaces around it when it was captured, and dims its reflection on surfaces that receive much less light than that, such as a dark corner of a lit room. Mirror-like surfaces keep more of the reflection than rough ones. Without it a probe shows the same brightness everywhere in its box.
+			Only in the Forward+ renderer. The measurement sees what the capture sees: light from SDFGI or [VoxelGI] is not part of a probe capture, so the match is skipped automatically on surfaces that SDFGI, BBLight or [VoxelGI] light (the old behaviour applies there), and it can be switched on or off at runtime without artifacts. Probes that were captured before the setting existed in the scene (for example with [constant ReflectionProbe.UPDATE_ONCE] and no update since loading) are measured when they update.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
+		<member name="rendering/reflections/reflection_probe/pause_in_path_tracing" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [ReflectionProbe]s with [constant ReflectionProbe.UPDATE_ALWAYS] are not updated while ray tracing or path tracing draws the view, because those modes do not read the rasterized probes. A probe that has no picture yet is still rendered once.
+			Off by default, so that existing projects behave as before. New projects turn it on.
+		</member>
+		<member name="rendering/reflections/reflection_probe/realtime_budget_ms" type="float" setter="" getter="" default="0.0">
+			The time in milliseconds that the engine may spend per frame on setting up realtime [ReflectionProbe]s ([constant ReflectionProbe.UPDATE_ALWAYS]). When the time is used up, the remaining probes wait for the next frame. Probes near the camera and probes that waited long come first, and at least one probe is updated per frame. [code]0[/code] turns the budget off: all realtime probes are updated in every frame, as in Godot.
+			[b]This is CPU time, not GPU time.[/b] It is the time on the render thread for setting up the six faces and the filter of a probe. It follows the number of draw calls seen from the probe, which helps in scenes that are limited by the CPU, but it does not see what the graphics card spends. [member rendering/reflections/reflection_probe/realtime_max_per_frame] is the limit that protects the GPU.
+			Off by default, so that existing projects look the same as before. New projects use 2 ms.
+		</member>
+		<member name="rendering/reflections/reflection_probe/realtime_max_per_frame" type="int" setter="" getter="" default="0">
+			The most realtime [ReflectionProbe]s ([constant ReflectionProbe.UPDATE_ALWAYS]) that are updated in one frame. Works together with [member rendering/reflections/reflection_probe/realtime_budget_ms]: the lower limit wins, and at least one probe is updated per frame. [code]0[/code] means no limit.
+			Off by default, so that existing projects look the same as before. New projects use 2.
+		</member>
+		<member name="rendering/reflections/reflection_probe/room_isolation" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a [ReflectionProbe] below a [Room3D] lights only the objects of that room, so a probe never shows through a wall in the room next to it, even when its box reaches into that room. Needs a [RoomCulling3D] in the scene. Probes below no room still light everything, and objects outside all rooms are lit only by such probes. Give each room a probe of its own: a room without one shows only the sky and the ambient light in its reflections.
+			The rooms get 12 room bits so that a probe box never reaches into a room with the same bit; if a probe reaches into more than 11 other rooms, some of them share a bit and a warning says so. The assignment is made when the room tables are built ([method RoomCulling3D.rebuild], rooms and portals changing, probes entering or leaving a room); move a probe and call [method RoomCulling3D.rebuild].
+			Off by default, so that existing projects look as before. New projects turn it on. It applies to Forward+, Mobile and Compatibility.
 		</member>
 		<member name="rendering/reflections/sky_reflections/fast_filter_high_quality" type="bool" setter="" getter="" default="false">
 			Use a higher quality variant of the fast filtering algorithm. Significantly slower than using default quality, but results in smoother reflections. Should only be used when the scene is especially detailed.
@@ -3694,6 +3808,9 @@
 		<member name="rendering/rendering_device/pipeline_cache/enable" type="bool" setter="" getter="" default="true">
 			Enable the pipeline cache that is saved to disk if the graphics API supports it.
 			[b]Note:[/b] This property is unable to control the pipeline caching the GPU driver itself does. Only turn this off along with deleting the contents of the driver's cache if you wish to simulate the experience a user will get when starting the game for the first time.
+		</member>
+		<member name="rendering/rendering_device/pipeline_cache/log_variant_stats" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa only.[/b] If [code]true[/code], the engine counts the render pipelines it creates and prints a [code]PIPELINE_VARIANTS[/code] line for every 10 new ones: the total, how many would be left if pipelines that differ only in cull mode and front face were one, and how many if those that differ only in depth test, depth write, depth compare and primitive type were one too. The numbers tell how many pipelines a driver feature such as [code]VK_EXT_extended_dynamic_state[/code] could save. Meant for measuring in a real scene; changes nothing else.
 		</member>
 		<member name="rendering/rendering_device/pipeline_cache/save_chunk_size_mb" type="float" setter="" getter="" default="3.0">
 			Determines at which interval pipeline cache is saved to disk. The lower the value, the more often it is saved.
@@ -3822,6 +3939,10 @@
 			Off by default, so that existing projects look the same as before. New projects turn it on.
 			[b]Note:[/b] Changing this setting requires a restart.
 		</member>
+		<member name="rendering/shading/forward_mobile/use_fp16" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code], the Mobile renderer uses 16-bit floating point math in its lighting shaders on devices that support it (the behavior of upstream Godot). Set it to [code]false[/code] to run the 32-bit shaders on such a device, for example to measure the difference or to work around a driver that renders wrong with 16-bit math. On the AMD iGPU of the author's PC the difference was within the noise (about 1 %); phones were not measured. Changing it needs a restart. It has no effect on devices without 16-bit support or on the other renderers.
+			[b]Note:[/b] This setting is only effective when using the Mobile rendering method, not Forward+ and Compatibility.
+		</member>
 		<member name="rendering/shading/overrides/force_lambert_over_burley" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], uses faster but lower-quality Lambert material lighting model instead of Burley.
 		</member>
@@ -3899,6 +4020,14 @@
 		</member>
 		<member name="rendering/textures/streaming/memory_budget_enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], limits the maximum VRAM allocated for streamed textures to the value specified in [member rendering/textures/streaming/memory_budget_mb]. If exceeded, the system reduces the resolution of textures to stay within budget.
+		</member>
+		<member name="rendering/textures/height_map/explicit_derivatives" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a [BaseMaterial3D] with [member BaseMaterial3D.heightmap_enabled] reads all its textures with the derivatives of the UV coordinates from before the height map offset. If [code]false[/code], the derivatives of the offset coordinates are used, which jump at steps of the height map and give ragged edges and one pixel wide mip seams there, and the reads in the search loop use derivatives that are not defined when pixels of a quad leave the loop at different steps.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart. Does not change materials with their own [ShaderMaterial] shader, and costs nothing for materials without a height map.
+		</member>
+		<member name="rendering/textures/height_map/self_shadow_allowed" type="bool" setter="" getter="" default="true">
+			The global switch for [member BaseMaterial3D.heightmap_self_shadow]. If [code]false[/code], no [BaseMaterial3D] marches a ray towards the sun through its height map, and the cost is the same as with the effect off on every material (the shader no longer contains the march). Can be changed at runtime: the materials that use the effect rebuild their shader at the start of the next frame, which may cause a short shader compile pause. The quality level of [RenderQuality] also switches it off at [constant RenderQuality.LEVEL_LOW]; the effect is on only when this setting and the level both allow it.
 		</member>
 		<member name="rendering/textures/streaming/memory_budget_mb" type="int" setter="" getter="" default="512">
 			The maximum VRAM (in megabytes) allocated for streamed textures. If exceeded, the system reduces the resolution of less important textures to stay within budget.
@@ -3986,7 +4115,10 @@
 			[b]Godot-Noa only.[/b] The most tasks a [WorkerThreadPool] group task gets when it is started with the automatic number of tasks ([code]tasks_needed = -1[/code]). [code]0[/code] means the number of physical CPU cores (without SMT siblings; on platforms that cannot tell, all logical cores), at most [member threading/worker_pool/max_threads]. A group that passes its own task count is not limited.
 		</member>
 		<member name="threading/worker_pool/max_threads" type="int" setter="" getter="" default="-1">
-			Maximum number of threads to be used by [WorkerThreadPool]. On Web, a value of [code]-1[/code] means [code]1[/code]. On other platforms, it means all [i]logical[/i] CPU cores available (see [method OS.get_processor_count]).
+			Maximum number of threads to be used by [WorkerThreadPool]. On Web, a value of [code]-1[/code] means [code]1[/code]. On other platforms, it means the number of [i]physical[/i] CPU cores (without SMT siblings; where the platform cannot tell, all logical cores), but at least 4 if the CPU has that many logical cores (see [method OS.get_processor_count]). Cores that only share a physical core through SMT / HyperThreading do not add speed for the work the pool runs, and make waking threads and handing over locks dearer. [b]Godot-Noa:[/b] earlier versions used all logical cores; set a value here to get that back.
+		</member>
+		<member name="threading/worker_pool/sync_group_inline_us" type="int" setter="" getter="" default="20">
+			[b]Godot-Noa only.[/b] Engine systems that run the same group of elements every frame and wait for it at once (the GodotPhysics 2D and 3D solvers) remember how long an element took. A group whose whole work is estimated below this many microseconds runs on the calling thread alone and wakes no other thread, because waking workers costs more than such a group brings, most on CPUs with many cores. A group that is estimated at twice this value or more runs on the pool again. [code]0[/code] always uses the pool. The result is the same either way; only the thread of the elements differs.
 		</member>
 		<member name="xr/openxr/application_name" type="String" setter="" getter="" default="&quot;&quot;">
 			The application name registered with OpenXR. If empty, [member application/config/name] will be used.

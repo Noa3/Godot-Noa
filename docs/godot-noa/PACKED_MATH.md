@@ -12,7 +12,7 @@ Groups (all return a new array and leave the arguments unchanged):
 
 - Float arrays: `add`, `sub`, `mul`, `div`, `min`, `max`, `add_scalar`, `mul_scalar`, `mul_add`, `lerp`, `clamp`, `abs`, `sqrt`; reductions `sum`, `dot`, `min_value`, `max_value`.
 - Vector3 and Vector2 arrays (`vec3_*`, `vec2_*`): `add`, `sub`, `scale`, `scale_each`, `lerp`, `normalize`, `transform`, `length`, `length_squared`, `dot`, `distance`, `distance_to`, `distance_squared_to`; `vec3_cross`.
-- Threads: large arrays are split over the worker threads automatically, from a size that depends on the cost of the operation (cheap ones such as `add` and `sum` late, `vec3_transform` earlier, MultiMesh buffers very late; one table `AUTO_THREAD_THRESHOLD` in `packed_math.cpp`). `parallel_threshold` = 0 (default) is this automatic mode, `-1` never uses other threads, a value above 0 forces that size for every operation (tests, measurements).
+- Threads: large arrays are split over the worker threads automatically, from 500 000 elements (MultiMesh buffers from 1 000 000; `sum` and `dot` never, they gained nothing in the measurement; one table `AUTO_THREAD_THRESHOLD` in `packed_math.cpp`). PC measurement, 32-thread processor, time with threads divided by time on one thread: `add` 0.95 at 100 000 elements and 0.73 at 1 million, `vec3_distance_to` 1.59 and 0.74, `vec3_transform` 3.03 and 0.71, `sum` 1.00 and 1.01. So threads lose at 100 000 and win about 27 % at 1 million, because these operations are limited by memory. The knee between the two was not measured; 500 000 is a safe value. `parallel_threshold` = 0 (default) is this automatic mode, `-1` never uses other threads, a value above 0 forces that size for every operation (tests, measurements).
 
 ## Same result on every machine
 
@@ -41,3 +41,7 @@ C++ code of the editor calls `WorkerThreadPool` directly; `PackedMath` is the sc
 ## Measuring
 
 `tools/godot-noa/bench/packed-math` (use an optimised build; a debug build also makes the native code slow). Container run, 4 cores, unoptimised build: `add` 40x faster than the loop, `sum` 28x, `vec3_distance_to` 5x on one thread and 18x with all four threads at 1 million items.
+
+## When PackedMath is not enough
+
+If your formula is not one of these operations, write it as a `@native` function and, for large or heavy arrays, run it with `Parallel.collect`. `PARALLEL.md` ("Which tool for which loop") has the rule of thumb and an example.

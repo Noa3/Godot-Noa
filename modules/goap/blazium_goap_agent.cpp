@@ -2,10 +2,11 @@
 /*  blazium_goap_agent.cpp                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -29,458 +30,370 @@
 
 #include "blazium_goap_agent.h"
 
-#include "blazium_goap_action.h"
-#include "blazium_goap_goal.h"
-
 #include "core/config/engine.h"
 #ifdef DEBUG_ENABLED
 #include "core/debugger/engine_debugger.h"
 #endif
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "core/string/string_name.h"
 
-void BlaziumGoapAgent::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("init", "actor"), &BlaziumGoapAgent::init);
+BlaziumGoapGoal *BlaziumGoapAgent::_goal_from_id(ObjectID p_id) const {
+	return p_id.is_valid() ? Object::cast_to<BlaziumGoapGoal>(ObjectDB::get_instance(p_id)) : nullptr;
+}
 
-	ClassDB::bind_method(D_METHOD("get_current_goal"), &BlaziumGoapAgent::get_current_goal);
-	ClassDB::bind_method(D_METHOD("get_current_action"), &BlaziumGoapAgent::get_current_action);
-	ClassDB::bind_method(D_METHOD("get_current_plan"), &BlaziumGoapAgent::get_current_plan);
-	ClassDB::bind_method(D_METHOD("get_world_state"), &BlaziumGoapAgent::get_world_state);
-
-	ClassDB::bind_method(D_METHOD("set_goals_path", "path"), &BlaziumGoapAgent::set_goals_path);
-	ClassDB::bind_method(D_METHOD("get_goals_path"), &BlaziumGoapAgent::get_goals_path);
-
-	ClassDB::bind_method(D_METHOD("set_actions_path", "path"), &BlaziumGoapAgent::set_actions_path);
-	ClassDB::bind_method(D_METHOD("get_actions_path"), &BlaziumGoapAgent::get_actions_path);
-
-	ClassDB::bind_method(D_METHOD("set_debug_enabled", "enabled"), &BlaziumGoapAgent::set_debug_enabled);
-	ClassDB::bind_method(D_METHOD("is_debug_enabled"), &BlaziumGoapAgent::is_debug_enabled);
-
-	ClassDB::bind_method(D_METHOD("set_debug_prefix", "prefix"), &BlaziumGoapAgent::set_debug_prefix);
-	ClassDB::bind_method(D_METHOD("get_debug_prefix"), &BlaziumGoapAgent::get_debug_prefix);
-
-	ClassDB::bind_method(D_METHOD("debug_select"), &BlaziumGoapAgent::debug_select);
-
-	ClassDB::bind_method(D_METHOD("_on_debug_goal_changed", "goal"), &BlaziumGoapAgent::_on_debug_goal_changed);
-	ClassDB::bind_method(D_METHOD("_on_debug_plan_changed", "plan"), &BlaziumGoapAgent::_on_debug_plan_changed);
-	ClassDB::bind_method(D_METHOD("_on_debug_action_changed", "action"), &BlaziumGoapAgent::_on_debug_action_changed);
-	ClassDB::bind_method(D_METHOD("_on_debug_world_state_updated"), &BlaziumGoapAgent::_on_debug_world_state_updated);
-
-	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "goals_node"), "set_goals_path", "get_goals_path");
-	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "actions_node"), "set_actions_path", "get_actions_path");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "debug_enabled"), "set_debug_enabled", "is_debug_enabled");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "debug_prefix"), "set_debug_prefix", "get_debug_prefix");
-
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "current_goal", PROPERTY_HINT_RESOURCE_TYPE, "BlaziumGoapGoal"), "", "get_current_goal");
-	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "current_plan"), "", "get_current_plan");
-
-	ADD_SIGNAL(MethodInfo("goal_changed", PropertyInfo(Variant::OBJECT, "goal", PROPERTY_HINT_RESOURCE_TYPE, "BlaziumGoapGoal")));
-	ADD_SIGNAL(MethodInfo("plan_changed", PropertyInfo(Variant::ARRAY, "plan")));
-	ADD_SIGNAL(MethodInfo("action_changed", PropertyInfo(Variant::OBJECT, "action", PROPERTY_HINT_RESOURCE_TYPE, "BlaziumGoapAction")));
+BlaziumGoapAction *BlaziumGoapAgent::_action_from_id(ObjectID p_id) const {
+	return p_id.is_valid() ? Object::cast_to<BlaziumGoapAction>(ObjectDB::get_instance(p_id)) : nullptr;
 }
 
 void BlaziumGoapAgent::init(Node *p_actor) {
+	ERR_FAIL_NULL(p_actor);
+	if (initialized && world_state.is_valid()) {
+		world_state->disconnect(SNAME("state_updated"), callable_mp(this, &BlaziumGoapAgent::_on_state_updated));
+	}
 	actor = p_actor;
-	world_state.instantiate();
-	if (is_inside_tree()) {
-		debug_id = String(get_path());
+	if (world_state.is_null()) {
+		world_state.instantiate();
+	}
+	if (planner.is_null()) {
+		planner.instantiate();
+	}
+	world_state->connect(SNAME("state_updated"), callable_mp(this, &BlaziumGoapAgent::_on_state_updated));
+
+	goals.clear();
+	action_ids.clear();
+	TypedArray<BlaziumGoapAction> found_actions;
+
+	Node *goal_parent = goals_path.is_empty() ? nullptr : get_node_or_null(goals_path);
+	if (goal_parent) {
+		for (int i = 0; i < goal_parent->get_child_count(); i++) {
+			BlaziumGoapGoal *goal = Object::cast_to<BlaziumGoapGoal>(goal_parent->get_child(i));
+			if (goal) {
+				goal->init(actor, world_state);
+				goal->set_agent(this);
+				goals.push_back(goal->get_instance_id());
+			}
+		}
 	} else {
-		debug_id = String::num_int64(get_instance_id());
+		WARN_PRINT("BlaziumGoapAgent: goals_node does not point to a node.");
 	}
-
-	TypedArray<BlaziumGoapAction> actions;
-
-	Node *goals_n = get_node_or_null(goals_path);
-	if (goals_n) {
-		for (int i = 0; i < goals_n->get_child_count(); i++) {
-			BlaziumGoapGoal *g = Object::cast_to<BlaziumGoapGoal>(goals_n->get_child(i));
-			if (g) {
-				goals.push_back(g);
-				g->set_agent(this);
+	Node *action_parent = actions_path.is_empty() ? nullptr : get_node_or_null(actions_path);
+	if (action_parent) {
+		for (int i = 0; i < action_parent->get_child_count(); i++) {
+			BlaziumGoapAction *action = Object::cast_to<BlaziumGoapAction>(action_parent->get_child(i));
+			if (action) {
+				action->init(actor, world_state);
+				action->set_agent(this);
+				action_ids.push_back(action->get_instance_id());
+				found_actions.push_back(action);
 			}
 		}
+	} else {
+		WARN_PRINT("BlaziumGoapAgent: actions_node does not point to a node.");
 	}
+	planner->set_actions(found_actions);
 
-	Node *actions_n = get_node_or_null(actions_path);
-	if (actions_n) {
-		for (int i = 0; i < actions_n->get_child_count(); i++) {
-			BlaziumGoapAction *a = Object::cast_to<BlaziumGoapAction>(actions_n->get_child(i));
-			if (a) {
-				actions.push_back(a);
-				a->set_agent(this);
-			}
+	plan.clear();
+	step = 0;
+	current_goal_id = ObjectID();
+	current_action_id = ObjectID();
+	action_entered = false;
+	needs_plan = true;
+	retry_timer = 0.0;
+	initialized = true;
+	set_process(true);
+
+	if (_debug_active()) {
+		_debug_send_registry();
+		_debug_send_state();
+	}
+}
+
+BlaziumGoapGoal *BlaziumGoapAgent::_pick_goal() {
+	BlaziumGoapGoal *best = nullptr;
+	int best_priority = 0;
+	for (const ObjectID &id : goals) {
+		BlaziumGoapGoal *goal = _goal_from_id(id);
+		if (goal == nullptr || !goal->is_enabled()) {
+			continue;
+		}
+		goal->prepare();
+		if (!goal->is_valid()) {
+			continue;
+		}
+		if (BlaziumGoapWorldState::all_satisfied(world_state->get_state_dictionary(), goal->get_desired_state())) {
+			continue; // already true
+		}
+		const int priority = goal->get_priority();
+		if (best == nullptr || priority > best_priority) {
+			best = goal;
+			best_priority = priority;
 		}
 	}
+	return best;
+}
 
-	action_planner.instantiate();
-	action_planner->set_actions(actions);
+void BlaziumGoapAgent::_leave_action() {
+	BlaziumGoapAction *action = get_current_action();
+	if (action && action_entered) {
+		action->exit();
+	}
+	action_entered = false;
+	current_action_id = ObjectID();
+}
 
-	for (int i = 0; i < goals.size(); i++) {
-		BlaziumGoapGoal *g = Object::cast_to<BlaziumGoapGoal>(goals[i]);
-		g->init(actor, world_state);
+void BlaziumGoapAgent::_set_plan(const TypedArray<BlaziumGoapAction> &p_plan) {
+	_leave_action();
+	plan = p_plan;
+	step = 0;
+	needs_plan = false;
+	emit_signal(SNAME("plan_changed"), plan);
+	if (_debug_active()) {
+		_debug_send_plan();
+		_debug_send_step();
+	}
+}
+
+void BlaziumGoapAgent::_set_goal(BlaziumGoapGoal *p_goal) {
+	BlaziumGoapGoal *old = get_current_goal();
+	if (old == p_goal) {
+		return;
+	}
+	_leave_action();
+	if (old) {
+		old->exit();
+	}
+	current_goal_id = p_goal ? p_goal->get_instance_id() : ObjectID();
+	plan.clear();
+	step = 0;
+	needs_plan = true;
+	retry_timer = 0.0;
+	if (p_goal) {
+		p_goal->enter();
+	}
+	emit_signal(SNAME("goal_changed"), p_goal);
+	if (_debug_active()) {
+		_debug_send_goal();
+		_debug_send_plan();
+		_debug_send_step();
+	}
+}
+
+void BlaziumGoapAgent::tick(double p_delta) {
+	if (retry_timer > 0.0) {
+		retry_timer -= p_delta;
 	}
 
-	for (int i = 0; i < actions.size(); i++) {
-		BlaziumGoapAction *a = Object::cast_to<BlaziumGoapAction>(actions[i]);
-		a->init(actor, world_state);
+	// 1. Which goal is the most important one that is not yet true?
+	BlaziumGoapGoal *wanted = _pick_goal();
+	BlaziumGoapGoal *goal = get_current_goal();
+	if (goal != nullptr && wanted != goal) {
+		// The old goal ended: it became true, was switched off, or something more important appeared.
+		const bool achieved = BlaziumGoapWorldState::all_satisfied(world_state->get_state_dictionary(), goal->get_desired_state());
+		if (achieved) {
+			goal->on_goal_achieved();
+		}
+	}
+	if (wanted != goal) {
+		_set_goal(wanted);
+		goal = wanted;
+	}
+	if (goal == nullptr) {
+		return;
+	}
+	goal->perform(p_delta);
+
+	// 2. Plan if there is no plan.
+	if (needs_plan || plan.is_empty()) {
+		if (retry_timer > 0.0) {
+			return;
+		}
+		TypedArray<BlaziumGoapAction> found = planner->get_plan(goal, world_state->get_state_dictionary());
+		if (found.is_empty()) {
+			retry_timer = RETRY_INTERVAL;
+			needs_plan = true;
+			goal->on_goal_failed();
+			return;
+		}
+		_set_plan(found);
 	}
 
-	_connect_debug_signals();
-	_send_debug_register(actions);
+	// 3. Work on the current step.
+	BlaziumGoapAction *action = Object::cast_to<BlaziumGoapAction>(step < plan.size() ? plan[step].operator Object *() : nullptr);
+	if (action == nullptr || !action->is_enabled() || !action->is_valid()) {
+		// The plan no longer holds (a node was freed, switched off or became invalid).
+		_leave_action();
+		plan.clear();
+		needs_plan = true; // plan again at once; if that fails the retry wait starts
+		goal->on_goal_failed();
+		return;
+	}
+	if (!action_entered) {
+		current_action_id = action->get_instance_id();
+		action_entered = true;
+		action->enter();
+		emit_signal(SNAME("action_changed"), action);
+		if (_debug_active()) {
+			_debug_send_step();
+			_debug_send("action", { String(action->get_name()) });
+		}
+	}
+	if (action->perform(p_delta)) {
+		action->apply_effects();
+		_leave_action();
+		step++;
+		if (_debug_active()) {
+			_debug_send_step();
+		}
+		if (step >= plan.size()) {
+			plan.clear();
+			step = 0;
+			needs_plan = true; // if the goal is still not true after the plan, plan again
+		}
+	}
 }
 
 void BlaziumGoapAgent::_notification(int p_what) {
-	if (p_what == NOTIFICATION_PROCESS) {
-		if (Engine::get_singleton()->is_editor_hint()) {
-			return;
-		}
-
-		double delta = get_process_delta_time();
-
-		BlaziumGoapGoal *goal = _get_best_goal();
-		if (current_goal == nullptr || goal != current_goal) {
-			if (current_goal) {
-				current_goal->exit();
+	switch (p_what) {
+		case NOTIFICATION_PROCESS: {
+			if (initialized && !Engine::get_singleton()->is_editor_hint()) {
+				tick(get_process_delta_time());
 			}
-			current_goal = goal;
-			if (current_goal) {
-				current_goal->enter();
-				current_goal->prepare();
+		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			if (initialized) {
+				_leave_action();
+				BlaziumGoapGoal *goal = get_current_goal();
+				if (goal) {
+					goal->exit();
+				}
+				current_goal_id = ObjectID();
 			}
-			emit_signal("goal_changed", current_goal);
-
-			Array plan;
-			if (current_goal) {
-				Dictionary blackboard;
-				if (actor != nullptr && actor->is_class("Node3D")) {
-					blackboard["global_position"] = actor->get("global_position");
-				} else if (actor != nullptr && actor->is_class("Node2D")) {
-					blackboard["global_position"] = actor->get("global_position");
-				}
-
-				Dictionary st = world_state->get_state_dictionary();
-				Array keys = st.keys();
-				for (int i = 0; i < keys.size(); i++) {
-					blackboard[keys[i]] = st[keys[i]];
-				}
-
-				plan = action_planner->get_plan(current_goal, blackboard);
-				last_blackboard = blackboard;
-			}
-
-			current_plan = plan;
-			emit_signal("plan_changed", current_plan);
-			current_plan_step = 0;
-
-			if (current_plan.is_empty()) {
-				if (current_goal) {
-					current_goal->on_goal_failed();
-					current_goal->exit();
-				}
-				current_goal = nullptr;
-			} else if (current_plan.size() == 1) { // 1 means it's just the goal node inside it natively
-				if (current_goal) {
-					current_goal->on_goal_achieved();
-				}
-				finished_last_plan = true;
-			}
-		} else if (current_goal != nullptr) {
-			_follow_plan(current_plan, delta);
-		}
+		} break;
 	}
 }
 
-BlaziumGoapGoal *BlaziumGoapAgent::_get_best_goal() {
-	BlaziumGoapGoal *highest_priority = nullptr;
-
-	for (int i = 0; i < goals.size(); i++) {
-		BlaziumGoapGoal *goal = Object::cast_to<BlaziumGoapGoal>(goals[i]);
-		if (goal && goal->is_enabled() && goal->is_valid()) {
-			if (highest_priority == nullptr || goal->get_priority() > highest_priority->get_priority()) {
-				highest_priority = goal;
-			}
-		}
+void BlaziumGoapAgent::set_debug_enabled(bool p_enabled) {
+	debug_enabled = p_enabled;
+	if (p_enabled && initialized && _debug_active()) {
+		_debug_send_registry();
+		_debug_send_goal();
+		_debug_send_plan();
+		_debug_send_step();
+		_debug_send_state();
 	}
-
-	return highest_priority;
-}
-
-void BlaziumGoapAgent::_follow_plan(Array p_plan, double p_delta) {
-	if (p_plan.is_empty()) {
-		finished_last_plan = true;
-		return;
-	}
-
-	if (current_goal) {
-		current_goal->perform(p_delta);
-	}
-
-	if (current_plan_step < p_plan.size() - 1) {
-		BlaziumGoapAction *current_action = Object::cast_to<BlaziumGoapAction>(p_plan[current_plan_step]);
-		if (!current_action) {
-			return; // Defensive catch in case tree passed goal explicitly natively
-		}
-
-		if (!current_action->has_meta("_entered") || !current_action->get_meta("_entered")) {
-			if (!current_action->is_valid()) {
-				current_plan.clear();
-				current_plan_step = 0;
-				if (current_goal) {
-					current_goal->on_goal_failed();
-				}
-				current_goal = nullptr;
-				return;
-			}
-			current_action->enter();
-			emit_signal("action_changed", current_action);
-			current_action->set_meta("_entered", true);
-		}
-
-		if (!current_action->is_valid()) {
-			current_plan.clear();
-			current_plan_step = 0;
-			if (current_goal) {
-				current_goal->on_goal_failed();
-			}
-			current_goal = nullptr;
-			return;
-		}
-
-		bool is_step_complete = current_action->perform(p_delta);
-		if (is_step_complete) {
-			previous_action = current_action;
-			emit_signal("action_changed", Variant((Object *)nullptr));
-			current_action->exit();
-			current_action->set_meta("_entered", false);
-
-			current_action->apply_effects();
-
-			if (!_verify_action_effects(current_action)) {
-				Dictionary blackboard;
-				if (actor != nullptr && actor->is_class("Node3D")) {
-					blackboard["global_position"] = actor->get("global_position");
-				} else if (actor != nullptr && actor->is_class("Node2D")) {
-					blackboard["global_position"] = actor->get("global_position");
-				}
-
-				Dictionary st = world_state->get_state_dictionary();
-				Array keys = st.keys();
-				for (int i = 0; i < keys.size(); i++) {
-					blackboard[keys[i]] = st[keys[i]];
-				}
-
-				current_plan = action_planner->get_plan(current_goal, blackboard);
-				emit_signal("plan_changed", current_plan);
-				current_plan_step = 0;
-
-				if (current_plan.is_empty()) {
-					if (current_goal) {
-						current_goal->on_goal_failed();
-						current_goal->exit();
-					}
-					current_goal = nullptr;
-					current_plan.clear();
-					current_plan_step = 0;
-				}
-				return;
-			}
-
-			current_plan_step += 1;
-
-			if (current_goal) {
-				Dictionary desired_state = current_goal->get_desired_state();
-				bool is_goal_satisfied = true;
-				Array d_keys = desired_state.keys();
-				for (int i = 0; i < d_keys.size(); i++) {
-					StringName k = d_keys[i];
-					if (world_state->get_state(k) != desired_state[k]) {
-						is_goal_satisfied = false;
-						break;
-					}
-				}
-
-				if (is_goal_satisfied) {
-					current_goal->on_goal_achieved();
-					finished_last_plan = true;
-					return;
-				}
-			}
-		}
-	}
-
-	if (current_plan_step >= p_plan.size() - 1) {
-		if (current_goal) {
-			Dictionary desired_state = current_goal->get_desired_state();
-			bool is_goal_satisfied = true;
-			Array d_keys = desired_state.keys();
-			for (int i = 0; i < d_keys.size(); i++) {
-				StringName k = d_keys[i];
-				if (world_state->get_state(k) != desired_state[k]) {
-					is_goal_satisfied = false;
-					break;
-				}
-			}
-
-			if (is_goal_satisfied) {
-				current_goal->on_goal_achieved();
-				finished_last_plan = true;
-			} else {
-				current_goal = nullptr;
-				current_plan.clear();
-				current_plan_step = 0;
-			}
-		}
-	}
-}
-
-bool BlaziumGoapAgent::_verify_action_effects(BlaziumGoapAction *p_action) const {
-	Dictionary effects = p_action->get_effects();
-	Array keys = effects.keys();
-	for (int i = 0; i < keys.size(); i++) {
-		StringName k = keys[i];
-		Variant expected_value = effects[k];
-		Variant actual_value = world_state->get_state(k);
-		if (actual_value != expected_value) {
-			return false;
-		}
-	}
-	return true;
-}
-
-BlaziumGoapAction *BlaziumGoapAgent::get_current_action() const {
-	if (current_plan.size() > 0 && current_plan_step < current_plan.size()) {
-		return Object::cast_to<BlaziumGoapAction>(current_plan[current_plan_step]);
-	}
-	return nullptr;
 }
 
 void BlaziumGoapAgent::debug_select() {
-	_send_debug("select", Array());
+	if (_debug_active()) {
+		_debug_send("select", Array());
+	}
 }
 
-void BlaziumGoapAgent::_send_debug(const String &p_msg_type, const Array &p_data) {
+bool BlaziumGoapAgent::_debug_active() const {
 #ifdef DEBUG_ENABLED
-	if (!debug_enabled || !EngineDebugger::get_singleton()->is_active()) {
-		return;
-	}
-	Array msg;
-	msg.push_back(debug_id);
-	msg.append_array(p_data);
-	EngineDebugger::get_singleton()->send_message(debug_prefix + ":" + p_msg_type, msg);
+	return debug_enabled && EngineDebugger::is_active() && is_inside_tree();
+#else
+	return false; // the debugger does not exist in release builds
 #endif
 }
 
-void BlaziumGoapAgent::_connect_debug_signals() {
-	connect("goal_changed", callable_mp(this, &BlaziumGoapAgent::_on_debug_goal_changed));
-	connect("plan_changed", callable_mp(this, &BlaziumGoapAgent::_on_debug_plan_changed));
-	connect("action_changed", callable_mp(this, &BlaziumGoapAgent::_on_debug_action_changed));
-	if (world_state.is_valid()) {
-		world_state->connect("state_updated", callable_mp(this, &BlaziumGoapAgent::_on_debug_world_state_updated));
-	}
+void BlaziumGoapAgent::_debug_send(const String &p_what, const Array &p_data) const {
+#ifdef DEBUG_ENABLED
+	Array message;
+	message.push_back(String(get_path())); // the first entry is always this agent's id
+	message.append_array(p_data);
+	EngineDebugger::get_singleton()->send_message(debug_prefix + ":" + p_what, message);
+#else
+	(void)p_what;
+	(void)p_data;
+#endif
 }
 
-void BlaziumGoapAgent::_send_debug_register(const TypedArray<BlaziumGoapAction> &p_actions) {
-	Array goal_data;
-	for (int i = 0; i < goals.size(); i++) {
-		if (BlaziumGoapGoal *g = Object::cast_to<BlaziumGoapGoal>(goals[i])) {
-			Dictionary dict;
-			dict["name"] = g->get_action_name();
-			dict["priority"] = g->get_priority();
-			dict["desired_state"] = g->get_desired_state();
-			dict["cost"] = g->get_cost(Dictionary());
-			goal_data.push_back(dict);
+void BlaziumGoapAgent::_debug_send_registry() const {
+	Array goal_list;
+	for (const ObjectID &id : goals) {
+		BlaziumGoapGoal *goal = _goal_from_id(id);
+		if (goal) {
+			Dictionary entry;
+			entry["name"] = String(goal->get_name());
+			entry["priority"] = goal->get_priority();
+			goal_list.push_back(entry);
 		}
 	}
-
-	Array action_data;
-	for (int i = 0; i < p_actions.size(); i++) {
-		if (BlaziumGoapAction *a = Object::cast_to<BlaziumGoapAction>(p_actions[i])) {
-			Dictionary dict;
-			dict["name"] = a->get_action_name();
-			dict["cost"] = a->get_base_cost();
-			dict["preconditions"] = a->get_preconditions();
-			dict["effects"] = a->get_effects();
-			action_data.push_back(dict);
+	Array action_list;
+	for (const ObjectID &id : action_ids) {
+		BlaziumGoapAction *action = _action_from_id(id);
+		if (action) {
+			Dictionary entry;
+			entry["name"] = String(action->get_name());
+			entry["cost"] = action->get_base_cost();
+			action_list.push_back(entry);
 		}
 	}
-
-	Array res;
-	res.push_back(goal_data);
-	res.push_back(action_data);
-	_send_debug("registry", res);
+	_debug_send("registry", { goal_list, action_list });
 }
 
-void BlaziumGoapAgent::_on_debug_goal_changed(Object *p_goal) {
-	Array msg_data;
-	BlaziumGoapGoal *g = Object::cast_to<BlaziumGoapGoal>(p_goal);
-	if (g) {
-		msg_data.push_back(g->get_action_name());
-		msg_data.push_back(g->get_priority());
-		msg_data.push_back(g->get_desired_state());
+void BlaziumGoapAgent::_debug_send_goal() const {
+	BlaziumGoapGoal *goal = get_current_goal();
+	if (goal) {
+		_debug_send("goal", { String(goal->get_name()), goal->get_priority(), goal->get_desired_state() });
 	} else {
-		msg_data.push_back("");
-		msg_data.push_back(0);
-		msg_data.push_back(Dictionary());
+		_debug_send("goal", { String(), 0, Dictionary() });
 	}
-	_send_debug("goal", msg_data);
 }
 
-void BlaziumGoapAgent::_on_debug_plan_changed(const Array &p_plan) {
-	Array plan_data;
-	for (int i = 0; i < p_plan.size(); i++) {
-		if (BlaziumGoapAction *a = Object::cast_to<BlaziumGoapAction>(p_plan[i])) {
-			Dictionary dict;
-			dict["name"] = a->get_action_name();
-			dict["cost"] = a->get_base_cost();
-			dict["preconditions"] = a->get_preconditions();
-			dict["effects"] = a->get_effects();
-			plan_data.push_back(dict);
-		} else if (BlaziumGoapGoal *g = Object::cast_to<BlaziumGoapGoal>(p_plan[i])) {
-			Dictionary dict;
-			dict["name"] = g->get_action_name();
-			dict["cost"] = g->get_base_cost();
-			plan_data.push_back(dict);
+void BlaziumGoapAgent::_debug_send_plan() const {
+	Array names;
+	for (int i = 0; i < plan.size(); i++) {
+		BlaziumGoapAction *action = Object::cast_to<BlaziumGoapAction>(plan[i].operator Object *());
+		if (action) {
+			Dictionary entry;
+			entry["name"] = String(action->get_name());
+			names.push_back(entry);
 		}
 	}
-	Array msg;
-	msg.push_back(plan_data);
-	_send_debug("plan", msg);
+	_debug_send("plan", { names });
 }
 
-void BlaziumGoapAgent::_on_debug_action_changed(Object *p_action) {
-	StringName name = "";
-	if (BlaziumGoapAction *a = Object::cast_to<BlaziumGoapAction>(p_action)) {
-		name = a->get_action_name();
-	}
-	Array msg1;
-	msg1.push_back(name);
-	_send_debug("action", msg1);
-
-	Array msg2;
-	msg2.push_back(current_plan_step);
-	msg2.push_back(current_plan.size());
-	_send_debug("step", msg2);
+void BlaziumGoapAgent::_debug_send_step() const {
+	_debug_send("step", { step, plan.size() });
 }
 
-void BlaziumGoapAgent::_on_debug_world_state_updated() {
-	if (world_state.is_valid()) {
-		Array msg;
-		msg.push_back(world_state->get_state_dictionary().duplicate());
-		_send_debug("world_state", msg);
+void BlaziumGoapAgent::_debug_send_state() const {
+	_debug_send("world_state", { world_state->get_state_dictionary() });
+}
+
+void BlaziumGoapAgent::_on_state_updated() {
+	if (_debug_active()) {
+		_debug_send_state();
 	}
 }
 
-BlaziumGoapAgent::BlaziumGoapAgent() {
-	debug_enabled = false;
-	debug_prefix = "goap";
-	actor = nullptr;
-	current_goal = nullptr;
-	previous_action = nullptr;
-	current_plan_step = 0;
-	finished_last_plan = false;
-	set_process(true);
-}
+void BlaziumGoapAgent::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("init", "actor"), &BlaziumGoapAgent::init);
+	ClassDB::bind_method(D_METHOD("get_world_state"), &BlaziumGoapAgent::get_world_state);
+	ClassDB::bind_method(D_METHOD("get_current_action"), &BlaziumGoapAgent::get_current_action);
+	ClassDB::bind_method(D_METHOD("get_current_goal"), &BlaziumGoapAgent::get_current_goal);
+	ClassDB::bind_method(D_METHOD("get_current_plan"), &BlaziumGoapAgent::get_current_plan);
+	ClassDB::bind_method(D_METHOD("debug_select"), &BlaziumGoapAgent::debug_select);
 
-BlaziumGoapAgent::~BlaziumGoapAgent() {
+	ClassDB::bind_method(D_METHOD("set_goals_path", "path"), &BlaziumGoapAgent::set_goals_path);
+	ClassDB::bind_method(D_METHOD("get_goals_path"), &BlaziumGoapAgent::get_goals_path);
+	ClassDB::bind_method(D_METHOD("set_actions_path", "path"), &BlaziumGoapAgent::set_actions_path);
+	ClassDB::bind_method(D_METHOD("get_actions_path"), &BlaziumGoapAgent::get_actions_path);
+	ClassDB::bind_method(D_METHOD("set_debug_enabled", "enabled"), &BlaziumGoapAgent::set_debug_enabled);
+	ClassDB::bind_method(D_METHOD("is_debug_enabled"), &BlaziumGoapAgent::is_debug_enabled);
+	ClassDB::bind_method(D_METHOD("set_debug_prefix", "prefix"), &BlaziumGoapAgent::set_debug_prefix);
+	ClassDB::bind_method(D_METHOD("get_debug_prefix"), &BlaziumGoapAgent::get_debug_prefix);
+
+	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "goals_node", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "Node"), "set_goals_path", "get_goals_path");
+	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "actions_node", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "Node"), "set_actions_path", "get_actions_path");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "current_goal", PROPERTY_HINT_NODE_TYPE, "BlaziumGoapGoal", PROPERTY_USAGE_NONE), "", "get_current_goal");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "current_plan", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_current_plan");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "debug_enabled"), "set_debug_enabled", "is_debug_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "debug_prefix"), "set_debug_prefix", "get_debug_prefix");
+
+	ADD_SIGNAL(MethodInfo("plan_changed", PropertyInfo(Variant::ARRAY, "plan")));
+	ADD_SIGNAL(MethodInfo("goal_changed", PropertyInfo(Variant::OBJECT, "goal", PROPERTY_HINT_RESOURCE_TYPE, "BlaziumGoapGoal")));
+	ADD_SIGNAL(MethodInfo("action_changed", PropertyInfo(Variant::OBJECT, "action", PROPERTY_HINT_RESOURCE_TYPE, "BlaziumGoapAction")));
 }

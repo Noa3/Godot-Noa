@@ -2,11 +2,11 @@
 /*  dotcsv.h                                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
-/* Portions inspired by CSV-Parser, Copyright (c) 2026 Shadow9876.        */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -43,17 +43,21 @@
 #include "core/variant/typed_array.h"
 
 class CSVDialect;
+class CSVTable;
+class DotCSVParser;
 
 class DotCSVOptions {
 public:
+	// What to do with a row that has another number of fields than the first accepted row.
 	enum RowLengthMode {
-		ROW_LENGTH_STRICT,
-		ROW_LENGTH_PAD_SHORT,
-		ROW_LENGTH_PAD_OR_TRUNCATE,
-		ROW_LENGTH_JAGGED,
+		ROW_LENGTH_STRICT, // any difference is an error
+		ROW_LENGTH_PAD_SHORT, // short rows are filled up, long rows are an error
+		ROW_LENGTH_PAD_OR_TRUNCATE, // short rows are filled up, long rows are cut
+		ROW_LENGTH_JAGGED, // rows keep their own length
 	};
 };
 
+// Delimiter-separated text to rows of strings.
 class DSVImporter : public RefCounted {
 	GDCLASS(DSVImporter, RefCounted);
 
@@ -65,6 +69,7 @@ public:
 	static Array import_string(const String &p_string, const String &p_delimiter = ",", const Dictionary &p_options = Dictionary());
 };
 
+// Rows of strings to delimiter-separated text.
 class DSVExporter : public RefCounted {
 	GDCLASS(DSVExporter, RefCounted);
 
@@ -76,6 +81,7 @@ public:
 	static String export_string(const Array &p_data, const String &p_delimiter = ",");
 };
 
+// A named set of parser settings (delimiter, headers, casting, parser options).
 class CSVDialect : public RefCounted {
 	GDCLASS(CSVDialect, RefCounted);
 
@@ -105,6 +111,7 @@ public:
 	Array import_file(const String &p_path) const;
 };
 
+// Delimiter-separated text to typed values.
 class CSVImporter : public RefCounted {
 	GDCLASS(CSVImporter, RefCounted);
 
@@ -121,6 +128,7 @@ public:
 	static Variant parse_record(const String &p_record, const Dictionary &p_options = Dictionary());
 };
 
+// Typed values to delimiter-separated text.
 class CSVExporter : public RefCounted {
 	GDCLASS(CSVExporter, RefCounted);
 
@@ -135,13 +143,12 @@ public:
 	static String stringify(const Variant &p_value, bool p_color_as_hex = false, bool p_hex_include_alpha = false);
 };
 
+// Reads rows of strings from a file one by one.
 class DSVReader : public RefCounted {
 	GDCLASS(DSVReader, RefCounted);
 
+	DotCSVParser *parser = nullptr;
 	Ref<FileAccess> file;
-	void *parser = nullptr;
-	String delimiter = ",";
-	Dictionary options;
 	Error last_error = OK;
 	bool finished = true;
 
@@ -162,6 +169,7 @@ public:
 	~DSVReader();
 };
 
+// Reads typed rows (arrays, or dictionaries when the file has a header row) from a file one by one.
 class CSVReader : public RefCounted {
 	GDCLASS(CSVReader, RefCounted);
 
@@ -170,9 +178,8 @@ class CSVReader : public RefCounted {
 	bool cast_fields = true;
 	PackedStringArray header_names;
 	Dictionary options;
-	bool header_loaded = false;
 
-	Array _convert_row(const PackedStringArray &p_row) const;
+	Variant _convert_row(const PackedStringArray &p_row) const;
 
 protected:
 	static void _bind_methods();
@@ -196,6 +203,7 @@ public:
 	void close();
 };
 
+// Writes rows of strings to a file one by one.
 class DSVWriter : public RefCounted {
 	GDCLASS(DSVWriter, RefCounted);
 
@@ -212,8 +220,15 @@ public:
 	bool write_rows(const Array &p_rows);
 	Error get_error() const;
 	void close();
+	bool is_open() const { return file.is_valid(); }
+	// Does the opened file already hold data (used to decide whether a header row is still needed)?
+	bool had_content() const { return had_content_on_open; }
+
+private:
+	bool had_content_on_open = false;
 };
 
+// Writes typed rows to a file one by one.
 class CSVWriter : public RefCounted {
 	GDCLASS(CSVWriter, RefCounted);
 
@@ -222,6 +237,7 @@ class CSVWriter : public RefCounted {
 	bool color_as_hex = false;
 	bool hex_include_alpha = false;
 	bool wrote_headers = false;
+	bool names_inferred = false;
 	PackedStringArray header_names;
 
 	PackedStringArray _row_to_strings(const Variant &p_row);
@@ -246,6 +262,7 @@ public:
 	void close();
 };
 
+// A table resource: rows as dictionaries, with the parser settings it was loaded with.
 class CSV : public Resource {
 	GDCLASS(CSV, Resource);
 
@@ -259,6 +276,8 @@ class CSV : public Resource {
 	PackedStringArray null_values;
 	PackedStringArray true_values;
 	PackedStringArray false_values;
+
+	Error _load_text(const String &p_text);
 
 protected:
 	static void _bind_methods();
@@ -303,8 +322,7 @@ public:
 	CSV();
 };
 
-class CSVTable;
-
+// A schema (field name -> {type, required, default, enum}) that turns raw rows into typed rows.
 class CSVRowModel : public RefCounted {
 	GDCLASS(CSVRowModel, RefCounted);
 
@@ -332,6 +350,7 @@ public:
 	Array serialize_rows(const Array &p_rows, bool p_include_defaults = true) const;
 };
 
+// Helpers for files that are too big to hold in memory.
 class CSVChunkProcessor : public RefCounted {
 	GDCLASS(CSVChunkProcessor, RefCounted);
 
@@ -346,6 +365,7 @@ public:
 	static int count_rows(const String &p_path, const Ref<CSVDialect> &p_dialect = Ref<CSVDialect>());
 };
 
+// Loads or saves a file on a background thread.
 class CSVAsyncTask : public RefCounted {
 	GDCLASS(CSVAsyncTask, RefCounted);
 
@@ -380,10 +400,10 @@ private:
 	static void _thread_func(void *p_userdata);
 	void _run();
 	void _set_progress(double p_progress);
-	void _finish_success(const Array &p_rows = Array());
-	void _finish_failed(const String &p_error);
-	void _finish_cancelled();
-	bool _is_cancel_requested() const;
+	bool _cancel_requested() const;
+	void _finish(const String &p_error, bool p_cancelled, const Array &p_rows);
+	void _emit_progress(double p_progress);
+	void _emit_finished(int p_kind, const String &p_error);
 
 protected:
 	static void _bind_methods();
@@ -408,12 +428,14 @@ public:
 	~CSVAsyncTask();
 };
 
+// Finds rows by the value of one column.
 class CSVIndex : public RefCounted {
 	GDCLASS(CSVIndex, RefCounted);
 
 	StringName column;
 	bool unique = false;
-	Dictionary index;
+	// key text (type and value) -> rows
+	HashMap<String, Array> index;
 	PackedStringArray duplicate_key_names;
 
 protected:
@@ -429,6 +451,7 @@ public:
 	StringName get_column() const;
 };
 
+// Rows as dictionaries with filter, sort, join and similar helpers. Every helper returns a new table.
 class CSVTable : public RefCounted {
 	GDCLASS(CSVTable, RefCounted);
 

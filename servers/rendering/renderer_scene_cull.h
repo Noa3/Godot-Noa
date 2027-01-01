@@ -40,6 +40,7 @@
 #include "core/templates/rid_owner.h"
 #include "core/templates/self_list.h"
 #include "servers/rendering/instance_uniforms.h"
+#include "servers/rendering/renderer_culling_debug.h"
 #include "servers/rendering/renderer_scene_occlusion_cull.h"
 #include "servers/rendering/renderer_scene_render.h"
 #include "servers/rendering/rendering_method.h"
@@ -432,12 +433,18 @@ public:
 		Transform3D transform;
 		bool teleported = false;
 
+		// Static shadow cache: frame of the last update (transform, mesh, materials, ...), and an id
+		// that changes with every update. The far directional split reuse uses the id as well.
+		uint64_t last_change_frame = 0;
+		uint64_t shadow_revision = 0;
+
 		float lod_bias;
 		RSE::ShaderCompileMode shader_compile_mode = RSE::SHADER_COMPILE_MODE_DEFAULT;
 
 		bool ignore_occlusion_culling;
 		bool ignore_small_object_culling;
 		bool ignore_all_culling;
+		uint32_t room_bits = 0; // Godot-Noa: room isolation of reflection probes, see instance_set_room_bits().
 		bool cull_hidden;
 		bool cull_hidden_shadows;
 
@@ -651,6 +658,11 @@ public:
 		HashSet<Instance *> lights;
 		bool can_cast_shadows;
 		bool material_is_animated;
+		// Static shadow cache: whether the shadow can change without the instance being updated, rechecked from time to time.
+		bool shadow_may_change = true;
+		uint64_t shadow_flags_frame = UINT64_MAX;
+		uint64_t shadow_flags_epoch = 0;
+		uint32_t shadow_draw_cost = 0; // What drawing it into a shadow map costs, in triangles.
 		uint32_t projector_count = 0;
 		uint32_t softshadow_count = 0;
 
@@ -674,6 +686,8 @@ public:
 		SelfList<InstanceReflectionProbeData> update_list;
 
 		int render_step;
+		// Godot-Noa: the frame in which the probe was last rendered, for the realtime update budget.
+		uint64_t last_render_frame = 0;
 
 		InstanceReflectionProbeData() :
 				update_list(this) {
@@ -693,6 +707,11 @@ public:
 	};
 
 	SelfList<InstanceReflectionProbeData>::List reflection_probe_render_list;
+	// Godot-Noa: realtime probe update budget. The camera of the last normal render (probes are ranked by their distance to it)
+	// and whether that render was path traced (realtime probes are not used there).
+	Vector3 probe_budget_camera_position;
+	bool probe_budget_pathtraced = false;
+	uint64_t probe_budget_frame = 0;
 
 	struct InstanceParticlesCollisionData : public InstanceBaseData {
 		RID instance;
@@ -716,10 +735,36 @@ public:
 	SpinLock visible_notifier_list_lock;
 	SelfList<InstanceVisibilityNotifierData>::List visible_notifier_list;
 
+	// State of one far directional shadow split whose content is kept between frames.
+	struct FarSplitCache {
+		bool valid = false;
+		Frustum frustum;
+		Projection projection;
+		Transform3D transform;
+		real_t zfar = 0;
+		real_t split = 0;
+		real_t shadow_texel_size = 0;
+		real_t bias_scale = 0;
+		Vector2 uv_scale;
+		// The part of the view the copy has to be right for (slightly larger than the split), used to cull casters.
+		Vector<Plane> receiver_planes;
+		Vector3 receiver_points[8];
+		real_t receiver_floor = 0;
+		// The same for the current frame, becomes the stored data when the copy is drawn again.
+		Vector<Plane> pending_receiver_planes;
+		Vector3 pending_receiver_points[8];
+		real_t pending_receiver_floor = 0;
+		uint64_t key = 0; // Identifies the shadow casters (and their state) that were drawn into the copy.
+		uint64_t content_id = 0;
+		uint64_t last_render_frame = 0;
+	};
+
 	struct InstanceLightData : public InstanceBaseData {
 		RID instance;
 		uint64_t last_version;
 		List<Instance *>::Element *D; // directional light in scenario
+
+		FarSplitCache far_split_cache[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
 
 		bool uses_projector = false;
 		bool uses_softshadow = false;
@@ -731,6 +776,13 @@ public:
 		RSE::LightBakeMode bake_mode;
 		uint32_t max_sdfgi_cascade = 2;
 		uint32_t cull_mask = 0xFFFFFFFF;
+
+		// Static shadow cache bookkeeping.
+		uint64_t static_cache_last_redraw_frame = 0;
+		uint32_t static_cache_hot = 0; // Consecutive redraws of the shadow.
+		uint32_t static_cache_build_streak = 0; // Builds in a row that were never reused.
+		uint64_t static_cache_disabled_until = 0;
+		bool static_cache_active = false; // For the current update.
 
 	private:
 		// Instead of a single dirty flag, we maintain a count
@@ -929,6 +981,10 @@ public:
 
 		struct DirectionalShadow {
 			PagedArray<RenderGeometryInstance *> cascade_geometry_instances[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
+			// Only filled for splits that may be reused: sum of hashes of all casters, and whether
+			// a caster was found whose shadow can change without the instance being updated.
+			uint64_t cascade_cache_key[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES] = {};
+			bool cascade_cache_blocked[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES] = {};
 		} directional_shadows[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS];
 
 		PagedArray<RenderGeometryInstance *> sdfgi_region_geometry_instances[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
@@ -950,6 +1006,8 @@ public:
 			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
 				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
 					directional_shadows[i].cascade_geometry_instances[j].clear();
+					directional_shadows[i].cascade_cache_key[j] = 0;
+					directional_shadows[i].cascade_cache_blocked[j] = false;
 				}
 			}
 
@@ -978,6 +1036,8 @@ public:
 			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
 				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
 					directional_shadows[i].cascade_geometry_instances[j].reset();
+					directional_shadows[i].cascade_cache_key[j] = 0;
+					directional_shadows[i].cascade_cache_blocked[j] = false;
 				}
 			}
 
@@ -1007,6 +1067,8 @@ public:
 			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
 				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
 					directional_shadows[i].cascade_geometry_instances[j].merge_unordered(p_cull_result.directional_shadows[i].cascade_geometry_instances[j]);
+					directional_shadows[i].cascade_cache_key[j] += p_cull_result.directional_shadows[i].cascade_cache_key[j];
+					directional_shadows[i].cascade_cache_blocked[j] = directional_shadows[i].cascade_cache_blocked[j] || p_cull_result.directional_shadows[i].cascade_cache_blocked[j];
 				}
 			}
 
@@ -1054,6 +1116,26 @@ public:
 	RendererSceneRender::RenderShadowData render_shadow_data[MAX_UPDATE_SHADOWS];
 	uint32_t max_shadows_used = 0;
 
+	uint64_t far_split_cache_content_counter = 0;
+	// Settings of the far directional split reuse, read once per rendered scene.
+	bool far_split_cache_allowed = false;
+	int far_split_cache_first_split = 2;
+	real_t far_split_cache_max_shift = 0.04;
+	uint64_t far_split_cache_max_age = 16;
+
+	// Order in which positional lights ask for shadow atlas space (most important first), reused between frames.
+	struct ShadowLightOrder {
+		float importance;
+		uint32_t index;
+		bool operator<(const ShadowLightOrder &p_other) const {
+			if (importance != p_other.importance) {
+				return importance > p_other.importance;
+			}
+			return index < p_other.index;
+		}
+	};
+	LocalVector<ShadowLightOrder> shadow_light_order;
+
 	RendererSceneRender::RenderSDFGIData render_sdfgi_data[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
 	RendererSceneRender::RenderSDFGIUpdateData sdfgi_update_data;
 
@@ -1081,6 +1163,8 @@ public:
 	virtual void instance_geometry_set_transparency(RID p_instance, float p_transparency);
 
 	virtual void instance_teleport(RID p_instance);
+	virtual void instance_reflection_probe_request_capture(RID p_instance, int p_atlas_size);
+	virtual Dictionary instance_reflection_probe_get_capture(RID p_instance);
 
 	virtual void instance_set_custom_aabb(RID p_instance, AABB p_aabb);
 
@@ -1095,6 +1179,7 @@ public:
 
 	virtual void instance_set_ignore_culling(RID p_instance, bool p_enabled);
 	virtual void instance_set_cull_hidden(RID p_instance, bool p_hidden, bool p_keep_shadows);
+	virtual void instance_set_room_bits(RID p_instance, uint32_t p_bits);
 
 	bool _update_instance_visibility_depth(Instance *p_instance);
 	void _update_instance_visibility_dependencies(Instance *p_instance) const;
@@ -1137,6 +1222,16 @@ public:
 
 	void _light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, real_t p_ground_level, real_t p_fog_length);
 
+	// Static shadow cache, see docs/godot-noa/STATIC_SHADOW_CACHE.md.
+	mutable uint64_t instance_revision_counter = 0;
+	bool shadow_static_cache_allowed = false;
+	uint32_t shadow_static_cache_min_frames = 30;
+	uint32_t shadow_static_cache_min_casters = 8;
+	uint64_t shadow_static_cache_min_cost = 100000;
+	void _shadow_static_cache_refresh_flags(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
+	bool _shadow_caster_is_static(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
+	void _shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found);
+
 	_FORCE_INLINE_ bool _light_instance_update_shadow(Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, RID p_shadow_atlas, Scenario *p_scenario, float p_screen_mesh_lod_threshold, uint32_t p_visible_layers = 0xFFFFFF);
 
 	RID _render_get_environment(RID p_camera, RID p_scenario);
@@ -1160,6 +1255,11 @@ public:
 
 			} cascades[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES]; //max 4 cascades
 			uint32_t cascade_count;
+
+			// Far split reuse: bit set for splits that take part, and for those that kept the geometry of the stored copy.
+			InstanceLightData *light_data = nullptr;
+			uint32_t cache_mask = 0;
+			uint32_t cache_geometry_reused = 0;
 
 		} shadows[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS];
 
@@ -1216,7 +1316,22 @@ public:
 		bool small_object_ortho = false;
 		bool small_object_shadows = false;
 		Vector3 cam_forward;
+
+#ifdef DEBUG_ENABLED
+		// Godot-Noa: culling view of the Frame Debugger (CullingDebug). Only set while it watches this viewport.
+		bool debug_record = false;
+		uint32_t debug_box_mask = 0;
+#endif
 	};
+
+#ifdef DEBUG_ENABLED
+	// Godot-Noa: notes why one geometry instance was (not) drawn for the culling view. Only called while the view is on.
+	static void _culling_debug_record(const CullData &p_cull_data, CullingDebug::Batch &r_batch, const InstanceData &p_idata, const InstanceBounds &p_bounds, bool p_passed, CullingDebug::Reason p_reason);
+
+	CullingDebug *culling_debug = nullptr;
+	// Set by render_camera() around _render_scene() for the watched viewport, inactive otherwise (reflection probes, other viewports).
+	CullingDebug::Pass culling_debug_pass;
+#endif
 
 	// Godot-Noa: small object culling, see _scene_cull.
 	static bool _is_small_object_culled(const CullData &p_cull_data, InstanceData &r_idata, const InstanceBounds &p_bounds);
@@ -1240,6 +1355,7 @@ public:
 	void update_dirty_instances() const;
 
 	void render_particle_colliders();
+	void _render_realtime_probes_budgeted(float p_budget_ms, int p_max_count, bool p_skip_all, Vector<SelfList<InstanceReflectionProbeData> *> &r_done_list);
 	virtual void render_probes();
 
 	TypedArray<Image> bake_render_uv2(RID p_base, const TypedArray<RID> &p_material_overrides, const Size2i &p_image_size);

@@ -34,6 +34,7 @@
 #include "room_3d.h"
 #include "room_culling_3d.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
@@ -46,6 +47,7 @@ void initialize_room_culling_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(Room3D);
 		GDREGISTER_CLASS(Portal3D);
 		GDREGISTER_CLASS(RoomCulling3D);
+		GLOBAL_DEF_RST("rendering/reflections/reflection_probe/room_isolation", false);
 	}
 
 #ifdef TOOLS_ENABLED

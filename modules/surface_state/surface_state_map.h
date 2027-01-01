@@ -134,6 +134,7 @@ private:
 	float melt_rate = 0.000003f;
 	float event_lifetime = 1800.0f;
 	int max_events = 20000;
+	int catch_up_steps = 64;
 	double map_time = 0.0;
 	uint32_t step_counter = 0;
 
@@ -168,6 +169,9 @@ private:
 
 	void _queue(const Op &p_op);
 	void _flush();
+	void _flush_slice(int p_max_steps);
+	void _flush_all();
+	void _try_begin_snapshot();
 	bool _level_rect(int p_level, const Vector2 &p_centre, float p_extent, Vector2i &r_min, Vector2i &r_size) const;
 	void _update_target();
 	void _place_level(int p_level, const Vector2i &p_centre);
@@ -190,6 +194,7 @@ private:
 	};
 	Mutex snapshot_mutex;
 	bool snapshot_pending = false;
+	bool snapshot_deferred = false;
 	int snapshot_expected = 0;
 	int snapshot_got = 0;
 	bool snapshot_failed = false;
@@ -197,6 +202,14 @@ private:
 	Vector<uint8_t> snapshot_data[LEVELS][2]; // Raw RGBA16F, as read back.
 	WorkerThreadPool::TaskID snapshot_task = WorkerThreadPool::INVALID_TASK_ID;
 	Vector<uint8_t> upload_data[LEVELS][2]; // Raw RGBA16F, waiting for the render thread.
+	// Point samples (request_samples).
+	static constexpr int MAX_SAMPLES = 1024;
+	bool samples_pending = false;
+	PackedVector3Array sample_points;
+	RID sample_staging; // Render thread: MAX_SAMPLES x 1 RGBA16F, filled by copies of single cells.
+	void _gpu_sample(const Vector<int32_t> &p_cells);
+	void _samples_part_covered(const Vector<uint8_t> &p_data, const PackedInt32Array &p_covered);
+	void _samples_finish(const PackedFloat32Array &p_data);
 	void _gpu_snapshot();
 	void _snapshot_part(const Vector<uint8_t> &p_data, int p_level, int p_layer);
 	void _snapshot_finish();
@@ -263,6 +276,8 @@ public:
 	float get_melt_rate() const;
 	void set_event_lifetime(float p_seconds);
 	float get_event_lifetime() const;
+	void set_catch_up_steps(int p_steps);
+	int get_catch_up_steps() const;
 	void set_max_events(int p_count);
 	int get_max_events() const;
 
@@ -274,12 +289,14 @@ public:
 	void wet(const Vector3 &p_position, float p_radius, float p_amount);
 	void advance(float p_dt);
 	void flush();
+	int get_pending_steps() const;
 
 	void apply_event(const Dictionary &p_event);
 	Array get_recorded_events() const;
 	void clear_recorded_events();
 	void compact_recorded_events();
 
+	bool request_samples(const PackedVector3Array &p_points);
 	void request_state_bytes();
 	Error restore_state_bytes(const PackedByteArray &p_bytes);
 

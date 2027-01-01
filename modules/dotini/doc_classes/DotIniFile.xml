@@ -11,9 +11,6 @@
 
 		This class is designed as a more powerful alternative to ConfigFile, adding features such as macro expansion, typed values, and include handling.
 	</description>
-	<tutorials>
-		<link title="DotINI Module Test">https://github.com/blazium-games/dotini_module_tests</link>
-	</tutorials>
 	<methods>
 		<method name="add_macro">
 			<return type="void" />

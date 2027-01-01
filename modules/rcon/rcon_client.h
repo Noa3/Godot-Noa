@@ -2,10 +2,11 @@
 /*  rcon_client.h                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -29,16 +30,18 @@
 
 #pragma once
 
-#include "core/io/packet_peer_udp.h"
-#include "core/io/stream_peer_tcp.h"
 #include "core/object/ref_counted.h"
 #include "core/os/mutex.h"
 #include "core/os/thread.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/list.h"
 #include "core/templates/safe_refcount.h"
+#include "core/templates/vector.h"
+#include "core/variant/callable.h"
 #include "core/variant/type_info.h"
 
+// An RCON client for Source RCON (TCP) and BattlEye RCON (UDP). A worker thread owns the socket; everything the
+// script sees (signals, callbacks) happens inside poll() on the calling thread.
 class RCONClient : public RefCounted {
 	GDCLASS(RCONClient, RefCounted);
 
@@ -57,99 +60,78 @@ public:
 	};
 
 private:
+	// What the worker tells the calling thread.
+	struct Note {
+		enum Kind {
+			CONNECTED,
+			AUTHENTICATED,
+			AUTH_FAILED,
+			RESPONSE, // key = request id (Source) or sequence number (BattlEye)
+			SERVER_MESSAGE,
+			RAW_PACKET,
+			FAILURE, // text = what went wrong
+			CLOSED, // the worker has ended by itself
+		};
+		Kind kind = CLOSED;
+		int key = 0;
+		String text;
+		PackedByteArray raw;
+	};
+
+	// A command that waits for its response; only the calling thread touches these.
+	struct Waiting {
+		int key = 0;
+		String command;
+		Callable callback;
+		bool sync = false;
+		bool done = false;
+		String result;
+	};
+
+	mutable Mutex lock; // guards everything between "protocol" and "notes"
+	Thread worker;
+	SafeFlag stop_requested;
+
 	Protocol protocol = PROTOCOL_SOURCE;
 	State state = STATE_DISCONNECTED;
 	String host;
 	int port = 0;
 	String password;
+	int next_id = 2; // Source request ids; 1 is the login
+	int next_seq = 0; // BattlEye sequence numbers, 0 to 255
+	List<PackedByteArray> outbox;
+	List<Note> notes;
 
-	// TCP (Source RCON)
-	Ref<StreamPeerTCP> tcp_peer;
-	int next_request_id = 1;
+	Vector<Waiting> waiting;
+	bool announced_close = true; // "disconnected" was emitted for the current connection
 
-	// UDP (BattlEye RCON)
-	Ref<PacketPeerUDP> udp_peer;
-	uint8_t command_seq = 0;
-
-	// Threading
-	Thread network_thread;
-	Mutex mutex;
-	SafeFlag stop_thread;
-
-	// Only the network thread uses the peers while it runs. Other threads queue their packets here.
-	bool can_send = false;
-	List<PackedByteArray> outgoing_packets;
-
-	// Keep-alive (BattlEye)
-	uint64_t last_keepalive_time = 0;
-	const uint64_t KEEPALIVE_INTERVAL_MS = 30000; // 30 seconds
-
-	// Command tracking
-	struct PendingCommand {
-		String command;
-		Callable callback;
-		int request_id = 0;
-		uint8_t seq = 0;
-		HashMap<int, String> multi_packet_data; // For BattlEye multi-packet responses
-	};
-
-	List<PendingCommand> pending_commands;
-
-	// Event queue for main thread
-	struct Event {
-		enum Type {
-			EVENT_CONNECTED,
-			EVENT_DISCONNECTED,
-			EVENT_AUTHENTICATED,
-			EVENT_AUTH_FAILED,
-			EVENT_COMMAND_RESPONSE,
-			EVENT_SERVER_MESSAGE,
-			EVENT_RAW_PACKET,
-			EVENT_ERROR,
-		};
-		Type type;
-		Dictionary data;
-	};
-
-	List<Event> event_queue;
-
-	// Network thread functions
-	static void _network_thread_func(void *p_user);
-	void _process_network_source();
-	void _process_network_battleye();
-	void _send_keepalive_battleye();
-	void _set_can_send(bool p_can_send);
-	void _send_outgoing_packets();
-
-	// Processing functions
-	void _process_source_packet(const PackedByteArray &p_packet);
-	void _process_battleye_packet(const PackedByteArray &p_packet);
-
-	// Queue event for main thread
-	void _queue_event(Event::Type p_type, const Dictionary &p_data = Dictionary());
+	static void _worker_entry(void *p_self);
+	void _run_source();
+	void _run_battleye();
+	void _post(Note::Kind p_kind, int p_key = 0, const String &p_text = String(), const PackedByteArray &p_raw = PackedByteArray());
+	void _set_state(State p_state);
+	bool _take_outgoing(PackedByteArray &r_packet);
+	int _take_seq();
+	void _stop_worker();
+	void _dispatch(const Note &p_note);
+	int _enqueue(const String &p_command, const Callable &p_callback, bool p_sync);
 
 protected:
 	static void _bind_methods();
 
 public:
-	// High-level API
 	Error connect_to_server(const String &p_host, int p_port, const String &p_password, Protocol p_protocol);
 	void disconnect_from_server();
 	void send_command(const String &p_command, const Callable &p_callback = Callable());
 	String send_command_sync(const String &p_command, float p_timeout = 5.0);
-
-	// Low-level API
 	void send_raw_packet(const PackedByteArray &p_packet);
 
-	// Status
 	bool is_authenticated() const;
 	State get_state() const;
 	Protocol get_protocol() const;
 
-	// Must be called regularly to dispatch events
 	void poll();
 
-	RCONClient();
 	~RCONClient();
 };
 

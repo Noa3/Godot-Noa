@@ -131,6 +131,9 @@ public:
 		uint64_t compress_before = 0; // Size of the files that were compressed.
 		int compress_count = 0;
 		int compress_cached = 0; // How many of them came from the cache.
+		uint64_t block_stored = 0; // Bytes the shared blocks of small files take in the pack (method 5).
+		int block_count = 0;
+		int block_files = 0; // Files that live in a shared block.
 		// Files waiting to be compressed together on several threads; written in order afterwards.
 		struct PendingFile {
 			SaveFileInfo info;
@@ -141,6 +144,7 @@ public:
 			bool cached = false;
 			bool transform = false; // Texture transform tier (method 4) wanted for this file.
 			bool skip = false; // Not compressed: only waits here so that the files stay in the order of the load order file.
+			bool block_candidate = false; // Small text-like file that may share a Zstandard block with its neighbours (method 5).
 			int level = 19;
 			String cache_dir;
 		};
@@ -150,6 +154,11 @@ public:
 
 	static bool _store_header(Ref<FileAccess> p_fd, bool p_enc, bool p_sparse, uint64_t &r_file_base_ofs, uint64_t &r_dir_base_ofs, const String &p_salt);
 	static bool _wants_compression(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size);
+	static bool _wants_small_block(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size);
+	static bool _is_encrypted_path(const Ref<EditorExportPreset> &p_preset, const String &p_path);
+	struct BlockGroup;
+	static void _compress_block_group(void *p_userdata, uint32_t p_index);
+	static Error _write_shared_blocks(const Ref<EditorExportPreset> &p_preset, PackData *pd, Vector<PackData::PendingFile> &p_pending);
 	// Godot-Noa: the files of an export in the order they are written to the pack (see godot_noa/load_order_file).
 	Vector<String> _order_export_paths(const Ref<EditorExportPreset> &p_preset, const HashSet<String> &p_paths);
 	static void _compress_pending_file(void *p_userdata, uint32_t p_index);

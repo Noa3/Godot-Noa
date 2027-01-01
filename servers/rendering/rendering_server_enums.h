@@ -338,6 +338,7 @@ enum LightProjectorFilter {
 enum ReflectionProbeUpdateMode {
 	REFLECTION_PROBE_UPDATE_ONCE,
 	REFLECTION_PROBE_UPDATE_ALWAYS,
+	REFLECTION_PROBE_UPDATE_BAKED, // Godot-Noa: shows a capture that was baked in the editor, see ReflectionProbeData.
 };
 
 enum ReflectionProbeAmbientMode {
@@ -925,6 +926,10 @@ enum CanvasGroupMode {
 	CANVAS_GROUP_MODE_CLIP_AND_DRAW,
 	CANVAS_GROUP_MODE_TRANSPARENT,
 };
+
+// How many canvas groups (CanvasGroup nodes and items that clip their children) the renderers support inside each other. A group deeper than this is
+// drawn as part of the group around it.
+constexpr int CANVAS_GROUP_MAX_DEPTH = 4;
 
 /* CANVAS LIGHT API */
 

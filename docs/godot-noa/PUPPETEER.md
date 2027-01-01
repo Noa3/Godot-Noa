@@ -351,6 +351,13 @@ helper layer that should hide others without showing itself (a hidden layer, by 
 shape on the property `occlusion` in the Key shapes tab. Saved as `.iki`, an occluder that is hidden is reported: Iki saves it with opacity 0
 and so it covers nothing there.
 
+### Figures inside a CanvasGroup
+
+A figure (or a node that holds one) can sit inside a `CanvasGroup`, also inside two or three nested ones: since the engine supports
+nested groups (up to 4 levels, see `DIFFERENCES_FROM_GODOT_4_8.md`), the occlusion groups of the figure are drawn into the buffer of the
+group around them and come out the same as outside (`tests/run_occlusion.gd`, `test_in_canvas_groups`: 0, 1 and 2 levels). Beyond
+4 levels the engine warns and draws the deeper groups as part of the group around them.
+
 ## Motions preview
 
 **Pace and section (0.26.0, idea from Kanadeus' preview controls).** Next to Play the Motions tab has a speed (full, 1/2, 1/4), "Section from

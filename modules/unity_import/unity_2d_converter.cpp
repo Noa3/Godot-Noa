@@ -1035,7 +1035,7 @@ Node2D *_make_light_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, const Strin
 		// Falloff Strength shapes the curve between the inner and the outer radius: 0.5 is a straight ramp (as before), higher
 		// values fall off faster, lower ones keep the light bright longer.
 		const real_t falloff = CLAMP((real_t)UnityYAML::to_float(d.get("m_FalloffIntensity", 0.5), 0.5), 0.0, 1.0);
-		const real_t curve = Math::pow((real_t)2.0, (falloff - 0.5) * 2.0);
+		const real_t curve = Math::pow((double)2.0, (double)((falloff - 0.5) * 2.0));
 		const real_t start = CLAMP(inner / outer, 0.0, 0.99);
 		Vector<float> offsets;
 		Vector<Color> colors;
@@ -1043,7 +1043,7 @@ Node2D *_make_light_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, const Strin
 		for (int i = 0; i <= steps; i++) {
 			const real_t t = (real_t)i / steps;
 			offsets.push_back(start + (1.0 - start) * t);
-			const real_t v = Math::pow(1.0 - t, curve);
+			const real_t v = Math::pow((double)(1.0 - t), (double)curve);
 			colors.push_back(Color(v, v, v, 1));
 		}
 		grad->set_offsets(offsets);
@@ -1539,7 +1539,7 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		Color base = ctx.has_global_light ? ctx.global_light : Color(0, 0, 0, 1);
 		if (ctx.linear_color_space) {
 			for (int c = 0; c < 3; c++) {
-				base[c] = base[c] > 0 && base[c] < 1 ? Math::pow(base[c], 1.0 / 2.2) : base[c];
+				base[c] = base[c] > 0 && base[c] < 1 ? Math::pow((double)base[c], 1.0 / 2.2) : base[c];
 			}
 		}
 		base.a = 1.0;

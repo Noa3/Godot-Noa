@@ -31,6 +31,7 @@
 #include "texture_storage.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/os/os.h"
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
@@ -1652,13 +1653,25 @@ void TextureStorage::_texture_2d_update(RID p_texture, const Ref<Image> &p_image
 	RD::get_singleton()->texture_update(tex->rd_texture, p_layer, validated->get_data());
 }
 
+void TextureStorage::texture_mark_updated_at_runtime(Texture *p_texture) {
+	if (!p_texture->updated_at_runtime) {
+		p_texture->updated_at_runtime = true;
+		runtime_update_epoch++;
+	}
+}
+
 void TextureStorage::texture_2d_update(RID p_texture, const Ref<Image> &p_image, int p_layer) {
 	_texture_2d_update(p_texture, p_image, p_layer, false);
+	Texture *tex = texture_owner.get_or_null(p_texture);
+	if (tex) {
+		texture_mark_updated_at_runtime(tex);
+	}
 }
 
 void TextureStorage::texture_3d_update(RID p_texture, const Vector<Ref<Image>> &p_data) {
 	Texture *tex = texture_owner.get_or_null(p_texture);
 	ERR_FAIL_NULL(tex);
+	texture_mark_updated_at_runtime(tex);
 	ERR_FAIL_COND(tex->type != TextureStorage::TYPE_3D);
 
 	Image::Image3DValidateError verr = Image::validate_3d_image(tex->format, tex->width, tex->height, tex->depth, tex->mipmaps > 1, p_data);
@@ -1700,6 +1713,7 @@ void TextureStorage::texture_external_update(RID p_texture, int p_width, int p_h
 void TextureStorage::texture_proxy_update(RID p_texture, RID p_proxy_to) {
 	Texture *tex = texture_owner.get_or_null(p_texture);
 	ERR_FAIL_NULL(tex);
+	texture_mark_updated_at_runtime(tex);
 	ERR_FAIL_COND(!tex->is_proxy);
 	Texture *proxy_to = texture_owner.get_or_null(p_proxy_to);
 	ERR_FAIL_NULL(proxy_to);
@@ -2053,6 +2067,7 @@ RID TextureStorage::texture_drawable_get_default_material() const {
 void TextureStorage::texture_replace(RID p_texture, RID p_by_texture) {
 	Texture *tex = texture_owner.get_or_null(p_texture);
 	ERR_FAIL_NULL(tex);
+	texture_mark_updated_at_runtime(tex);
 	ERR_FAIL_COND(tex->proxy_to.is_valid()); //can't replace proxy
 	Texture *by_tex = texture_owner.get_or_null(p_by_texture);
 	ERR_FAIL_NULL(by_tex);
@@ -2123,6 +2138,7 @@ void TextureStorage::rd_texture_replacements_take(LocalVector<Pair<RID, RID>> &r
 void TextureStorage::texture_replace_compatible(RID p_texture, RID p_by_texture) {
 	Texture *tex = texture_owner.get_or_null(p_texture);
 	ERR_FAIL_NULL(tex);
+	texture_mark_updated_at_runtime(tex);
 	ERR_FAIL_COND(tex->proxy_to.is_valid()); //can't replace proxy
 	Texture *by_tex = texture_owner.get_or_null(p_by_texture);
 	ERR_FAIL_NULL(by_tex);
@@ -3532,6 +3548,7 @@ void TextureStorage::update_area_light_atlas() {
 	}
 
 	int border = 1 << (area_light_atlas.mipmaps - 1);
+	const bool area_light_atlas_box_filter = GLOBAL_GET("rendering/lights_and_shadows/area_light/accurate_texture");
 
 	if (area_light_atlas.textures.size()) {
 		//generate atlas
@@ -3740,7 +3757,16 @@ void TextureStorage::update_area_light_atlas() {
 						const AreaLightAtlas::MipMap &mm = area_light_atlas.texture_mipmaps[i];
 						Rect2i copy_rect = Rect2i(Vector2i(0, 0), mip_tex_size);
 
-						if (RendererSceneRenderRD::get_singleton()->_render_buffers_can_be_storage()) {
+						if (area_light_atlas_box_filter) {
+							// Box filter: a bilinear 2x downsample from the previous level, the same result on every renderer.
+							RID shared_tex = RD::get_singleton()->texture_create_shared_from_slice(RD::TextureView(), blur_tex, 0, 0);
+							Vector<RID> fb_vec;
+							fb_vec.push_back(shared_tex);
+							RID fb = RD::get_singleton()->framebuffer_create(fb_vec);
+							RD::DrawListID box_draw_list = RD::get_singleton()->draw_list_begin(fb, RD::DRAW_CLEAR_ALL, cc);
+							copy_effects->copy_to_atlas_fb(prev_blur_texture, fb, Rect2(Vector2(0.0, 0.0), Vector2(1.0, 1.0)), box_draw_list);
+							RD::get_singleton()->draw_list_end();
+						} else if (RendererSceneRenderRD::get_singleton()->_render_buffers_can_be_storage()) {
 							copy_effects->gaussian_blur(prev_blur_texture, blur_tex, copy_rect, mip_tex_size, true);
 						} else {
 							copy_effects->gaussian_blur_raster(prev_blur_texture, blur_tex, copy_rect, mip_tex_size);
@@ -4496,6 +4522,12 @@ void TextureStorage::_clear_render_target(RenderTarget *rt) {
 		rt->backbuffer_mipmaps.clear();
 		rt->backbuffer_uniform_set = RID(); //chain deleted
 	}
+	for (RenderTarget::BackBufferLevel &level : rt->backbuffer_levels) {
+		if (level.texture.is_valid()) {
+			RD::get_singleton()->free_rid(level.texture); // The slices and the uniform set are freed with it.
+		}
+	}
+	rt->backbuffer_levels.clear();
 
 	_render_target_clear_sdf(rt);
 
@@ -4630,6 +4662,16 @@ void TextureStorage::_update_render_target(RenderTarget *rt) {
 void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
 	ERR_FAIL_COND(rt->backbuffer.is_valid());
 
+	_create_backbuffer_textures(rt, rt->backbuffer, rt->backbuffer_fb, rt->backbuffer_mipmap0, rt->backbuffer_mipmaps);
+
+	if (rt->framebuffer_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(rt->framebuffer_uniform_set)) {
+		//the new one will require the backbuffer.
+		RD::get_singleton()->free_rid(rt->framebuffer_uniform_set);
+		rt->framebuffer_uniform_set = RID();
+	}
+}
+
+void TextureStorage::_create_backbuffer_textures(RenderTarget *rt, RID &r_texture, RID &r_framebuffer, RID &r_mipmap0, Vector<RID> &r_mipmaps) {
 	uint32_t mipmaps_required = Image::get_image_required_mipmaps(rt->size.width, rt->size.height, Image::FORMAT_RGBA8);
 	RD::TextureFormat tf;
 	tf.format = rt->color_format;
@@ -4639,28 +4681,39 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
 	tf.usage_bits = RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
 	tf.mipmaps = mipmaps_required;
 
-	rt->backbuffer = RD::get_singleton()->texture_create(tf, RD::TextureView());
-	RD::get_singleton()->set_resource_name(rt->backbuffer, "Render Target Back Buffer");
-	rt->backbuffer_mipmap0 = RD::get_singleton()->texture_create_shared_from_slice(RD::TextureView(), rt->backbuffer, 0, 0);
-	RD::get_singleton()->set_resource_name(rt->backbuffer_mipmap0, "Back Buffer slice mipmap 0");
+	r_texture = RD::get_singleton()->texture_create(tf, RD::TextureView());
+	RD::get_singleton()->set_resource_name(r_texture, "Render Target Back Buffer");
+	r_mipmap0 = RD::get_singleton()->texture_create_shared_from_slice(RD::TextureView(), r_texture, 0, 0);
+	RD::get_singleton()->set_resource_name(r_mipmap0, "Back Buffer slice mipmap 0");
 
 	{
 		Vector<RID> fb_tex;
-		fb_tex.push_back(rt->backbuffer_mipmap0);
-		rt->backbuffer_fb = RD::get_singleton()->framebuffer_create(fb_tex);
+		fb_tex.push_back(r_mipmap0);
+		r_framebuffer = RD::get_singleton()->framebuffer_create(fb_tex);
 	}
 
-	if (rt->framebuffer_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(rt->framebuffer_uniform_set)) {
-		//the new one will require the backbuffer.
-		RD::get_singleton()->free_rid(rt->framebuffer_uniform_set);
-		rt->framebuffer_uniform_set = RID();
-	}
 	//create mipmaps
 	for (uint32_t i = 1; i < mipmaps_required; i++) {
-		RID mipmap = RD::get_singleton()->texture_create_shared_from_slice(RD::TextureView(), rt->backbuffer, 0, i);
+		RID mipmap = RD::get_singleton()->texture_create_shared_from_slice(RD::TextureView(), r_texture, 0, i);
 		RD::get_singleton()->set_resource_name(mipmap, "Back Buffer slice mip: " + itos(i));
 
-		rt->backbuffer_mipmaps.push_back(mipmap);
+		r_mipmaps.push_back(mipmap);
+	}
+}
+
+void TextureStorage::_ensure_backbuffer_level(RenderTarget *rt, int p_level) {
+	if (p_level <= 0) {
+		if (!rt->backbuffer.is_valid()) {
+			_create_render_target_backbuffer(rt);
+		}
+		return;
+	}
+	if ((int)rt->backbuffer_levels.size() < p_level) {
+		rt->backbuffer_levels.resize(p_level);
+	}
+	RenderTarget::BackBufferLevel &level = rt->backbuffer_levels[p_level - 1];
+	if (!level.texture.is_valid()) {
+		_create_backbuffer_textures(rt, level.texture, level.framebuffer, level.mipmap0, level.mipmaps);
 	}
 }
 
@@ -4992,21 +5045,22 @@ RID TextureStorage::render_target_get_rd_texture_msaa(RID p_render_target) {
 	return rt->color_multisample;
 }
 
-RID TextureStorage::render_target_get_rd_backbuffer(RID p_render_target) {
+RID TextureStorage::render_target_get_rd_backbuffer(RID p_render_target, int p_level) {
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());
+	if (p_level > 0) {
+		return (int)rt->backbuffer_levels.size() >= p_level ? rt->backbuffer_levels[p_level - 1].texture : RID();
+	}
 	return rt->backbuffer;
 }
 
-RID TextureStorage::render_target_get_rd_backbuffer_framebuffer(RID p_render_target) {
+RID TextureStorage::render_target_get_rd_backbuffer_framebuffer(RID p_render_target, int p_level) {
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());
 
-	if (!rt->backbuffer.is_valid()) {
-		_create_render_target_backbuffer(rt);
-	}
+	_ensure_backbuffer_level(rt, p_level);
 
-	return rt->backbuffer_fb;
+	return p_level > 0 ? rt->backbuffer_levels[p_level - 1].framebuffer : rt->backbuffer_fb;
 }
 
 void TextureStorage::render_target_request_clear(RID p_render_target, const Color &p_clear_color) {
@@ -5336,14 +5390,28 @@ void TextureStorage::render_target_sdf_process(RID p_render_target) {
 	RD::get_singleton()->compute_list_end();
 }
 
-void TextureStorage::render_target_copy_to_back_buffer(RID p_render_target, const Rect2i &p_region, bool p_gen_mipmaps) {
+void TextureStorage::render_target_copy_to_back_buffer(RID p_render_target, const Rect2i &p_region, bool p_gen_mipmaps, int p_level) {
 	CopyEffects *copy_effects = CopyEffects::get_singleton();
 	ERR_FAIL_NULL(copy_effects);
 
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL(rt);
-	if (!rt->backbuffer.is_valid()) {
-		_create_render_target_backbuffer(rt);
+	_ensure_backbuffer_level(rt, p_level);
+
+	// The group's content is copied from what is below it: the render target, or the back buffer of the group around it.
+	RID source = rt->color;
+	if (p_level > 0) {
+		_ensure_backbuffer_level(rt, p_level - 1);
+		source = p_level > 1 ? rt->backbuffer_levels[p_level - 2].mipmap0 : rt->backbuffer_mipmap0;
+	}
+	RID dest_mipmap0 = rt->backbuffer_mipmap0;
+	RID dest_fb = rt->backbuffer_fb;
+	const Vector<RID> *dest_mipmaps = &rt->backbuffer_mipmaps;
+	if (p_level > 0) {
+		RenderTarget::BackBufferLevel &level = rt->backbuffer_levels[p_level - 1];
+		dest_mipmap0 = level.mipmap0;
+		dest_fb = level.framebuffer;
+		dest_mipmaps = &level.mipmaps;
 	}
 
 	Rect2i region;
@@ -5359,12 +5427,12 @@ void TextureStorage::render_target_copy_to_back_buffer(RID p_render_target, cons
 	// TODO figure out stereo support here
 
 	if (RendererSceneRenderRD::get_singleton()->_render_buffers_can_be_storage()) {
-		copy_effects->copy_to_rect(rt->color, rt->backbuffer_mipmap0, region, false, false, false, !rt->use_hdr, true);
+		copy_effects->copy_to_rect(source, dest_mipmap0, region, false, false, false, !rt->use_hdr, true);
 	} else {
 		Rect2 src_rect = Rect2(region);
 		src_rect.position /= Size2(rt->size);
 		src_rect.size /= Size2(rt->size);
-		copy_effects->copy_to_fb_rect(rt->color, rt->backbuffer_fb, region, false, false, false, false, RID(), false, true, false, false, src_rect);
+		copy_effects->copy_to_fb_rect(source, dest_fb, region, false, false, false, false, RID(), false, true, false, false, src_rect);
 	}
 
 	if (!p_gen_mipmaps) {
@@ -5372,17 +5440,17 @@ void TextureStorage::render_target_copy_to_back_buffer(RID p_render_target, cons
 	}
 	RD::get_singleton()->draw_command_begin_label("Gaussian Blur Mipmaps");
 	//then mipmap blur
-	RID prev_texture = rt->color; //use color, not backbuffer, as bb has mipmaps.
+	RID prev_texture = source; //use the source, not backbuffer, as bb has mipmaps.
 
 	Size2i texture_size = rt->size;
 
-	for (int i = 0; i < rt->backbuffer_mipmaps.size(); i++) {
+	for (int i = 0; i < dest_mipmaps->size(); i++) {
 		region.position.x >>= 1;
 		region.position.y >>= 1;
 		region.size = Size2i(region.size.x >> 1, region.size.y >> 1).maxi(1);
 		texture_size = Size2i(texture_size.x >> 1, texture_size.y >> 1).maxi(1);
 
-		RID mipmap = rt->backbuffer_mipmaps[i];
+		RID mipmap = (*dest_mipmaps)[i];
 		if (RendererSceneRenderRD::get_singleton()->_render_buffers_can_be_storage()) {
 			copy_effects->gaussian_blur(prev_texture, mipmap, region, texture_size, !rt->use_hdr);
 		} else {
@@ -5393,16 +5461,15 @@ void TextureStorage::render_target_copy_to_back_buffer(RID p_render_target, cons
 	RD::get_singleton()->draw_command_end_label();
 }
 
-void TextureStorage::render_target_clear_back_buffer(RID p_render_target, const Rect2i &p_region, const Color &p_color) {
+void TextureStorage::render_target_clear_back_buffer(RID p_render_target, const Rect2i &p_region, const Color &p_color, int p_level) {
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL(rt);
 
 	CopyEffects *copy_effects = CopyEffects::get_singleton();
 	ERR_FAIL_NULL(copy_effects);
 
-	if (!rt->backbuffer.is_valid()) {
-		_create_render_target_backbuffer(rt);
-	}
+	_ensure_backbuffer_level(rt, p_level);
+	RID mipmap0 = p_level > 0 ? rt->backbuffer_levels[p_level - 1].mipmap0 : rt->backbuffer_mipmap0;
 
 	Rect2i region;
 	if (p_region == Rect2i()) {
@@ -5416,21 +5483,25 @@ void TextureStorage::render_target_clear_back_buffer(RID p_render_target, const 
 
 	// Single texture copy for backbuffer.
 	if (RendererSceneRenderRD::get_singleton()->_render_buffers_can_be_storage()) {
-		copy_effects->set_color(rt->backbuffer_mipmap0, p_color, region, !rt->use_hdr);
+		copy_effects->set_color(mipmap0, p_color, region, !rt->use_hdr);
 	} else {
-		copy_effects->set_color_raster(rt->backbuffer_mipmap0, p_color, region);
+		copy_effects->set_color_raster(mipmap0, p_color, region);
 	}
 }
 
-void TextureStorage::render_target_gen_back_buffer_mipmaps(RID p_render_target, const Rect2i &p_region) {
+void TextureStorage::render_target_gen_back_buffer_mipmaps(RID p_render_target, const Rect2i &p_region, int p_level) {
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL(rt);
 
 	CopyEffects *copy_effects = CopyEffects::get_singleton();
 	ERR_FAIL_NULL(copy_effects);
 
-	if (!rt->backbuffer.is_valid()) {
-		_create_render_target_backbuffer(rt);
+	_ensure_backbuffer_level(rt, p_level);
+	RID mipmap0 = rt->backbuffer_mipmap0;
+	const Vector<RID> *mipmaps = &rt->backbuffer_mipmaps;
+	if (p_level > 0) {
+		mipmap0 = rt->backbuffer_levels[p_level - 1].mipmap0;
+		mipmaps = &rt->backbuffer_levels[p_level - 1].mipmaps;
 	}
 
 	Rect2i region;
@@ -5444,16 +5515,16 @@ void TextureStorage::render_target_gen_back_buffer_mipmaps(RID p_render_target, 
 	}
 	RD::get_singleton()->draw_command_begin_label("Gaussian Blur Mipmaps Pass 2");
 	//then mipmap blur
-	RID prev_texture = rt->backbuffer_mipmap0;
+	RID prev_texture = mipmap0;
 	Size2i texture_size = rt->size;
 
-	for (int i = 0; i < rt->backbuffer_mipmaps.size(); i++) {
+	for (int i = 0; i < mipmaps->size(); i++) {
 		region.position.x >>= 1;
 		region.position.y >>= 1;
 		region.size = Size2i(region.size.x >> 1, region.size.y >> 1).maxi(1);
 		texture_size = Size2i(texture_size.x >> 1, texture_size.y >> 1).maxi(1);
 
-		RID mipmap = rt->backbuffer_mipmaps[i];
+		RID mipmap = (*mipmaps)[i];
 
 		if (RendererSceneRenderRD::get_singleton()->_render_buffers_can_be_storage()) {
 			copy_effects->gaussian_blur(prev_texture, mipmap, region, texture_size, !rt->use_hdr);
@@ -5486,6 +5557,21 @@ void TextureStorage::render_target_set_backbuffer_uniform_set(RID p_render_targe
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL(rt);
 	rt->backbuffer_uniform_set = p_uniform_set;
+}
+
+RID TextureStorage::render_target_get_backbuffer_level_uniform_set(RID p_render_target, int p_level) {
+	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
+	ERR_FAIL_NULL_V(rt, RID());
+	ERR_FAIL_COND_V(p_level < 1, RID());
+	return (int)rt->backbuffer_levels.size() >= p_level ? rt->backbuffer_levels[p_level - 1].screen_uniform_set : RID();
+}
+
+void TextureStorage::render_target_set_backbuffer_level_uniform_set(RID p_render_target, int p_level, RID p_uniform_set) {
+	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
+	ERR_FAIL_NULL(rt);
+	ERR_FAIL_COND(p_level < 1);
+	_ensure_backbuffer_level(rt, p_level);
+	rt->backbuffer_levels[p_level - 1].screen_uniform_set = p_uniform_set;
 }
 
 void TextureStorage::render_target_set_vrs_mode(RID p_render_target, RSE::ViewportVRSMode p_mode) {

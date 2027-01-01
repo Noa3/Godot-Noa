@@ -164,6 +164,16 @@ uint sc_volumetric_fog_sampling() {
 	return (sc_packed_1() >> 13) & 3U;
 }
 
+// Light Budget: number of stochastic light samples per pixel, 0 when disabled.
+uint sc_light_budget_samples() {
+	return (sc_packed_1() >> 15) & 7U;
+}
+
+// Light Budget: screen space shadows (depth pyramid of the last frame) for lights that have no shadow map.
+bool sc_light_budget_screen_shadows() {
+	return ((sc_packed_1() >> 18) & 1U) != 0;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;
@@ -213,6 +223,9 @@ layout(set = 0, binding = 2) uniform sampler shadow_sampler;
 #define SCREEN_SPACE_EFFECTS_FLAGS_RESOLVE_SSR (1 << 3)
 #define SCREEN_SPACE_EFFECTS_FLAGS_USE_SSCS (1 << 4)
 #define SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS (1 << 5)
+
+// Godot-Noa: bits of ImplementationData.shadow_flags.
+#define SHADOW_FLAGS_RECEIVER_PLANE_BIAS (1 << 0)
 
 layout(set = 0, binding = 3, std430) restrict readonly buffer OmniLights {
 	LightData data[];
@@ -361,7 +374,13 @@ struct ImplementationData {
 	bool volumetric_fog_enabled;
 	float volumetric_fog_inv_length;
 	float volumetric_fog_detail_spread;
-	uint volumetric_fog_pad;
+	uint shadow_flags;
+
+	mat4 depth_pyramid_from_view; // Current view space to the clip space the depth pyramid was built with.
+	bool depth_pyramid_valid;
+	float depth_pyramid_thickness;
+	uint depth_pyramid_pad0;
+	uint depth_pyramid_pad1;
 };
 
 layout(set = 1, binding = 1, std140) uniform ImplementationDataBlock {
@@ -373,7 +392,8 @@ implementation_data_block;
 
 struct InstanceData {
 	mat3x4 transform;
-	vec4 compressed_aabb_position_pad; // Only .xyz is used. .w is padding.
+	vec3 compressed_aabb_position;
+	uint room_bits; // Godot-Noa: room isolation of reflection probes.
 	vec3 compressed_aabb_size_pad; // Only .xyz is used. .w is padding.
 	uint material_feedback_index; // Index into the material feedback buffer.
 	vec4 uv_scale;
@@ -510,6 +530,43 @@ layout(set = 1, binding = 35) uniform texture2D ssr_buffer;
 layout(set = 1, binding = 36) uniform texture2D ssr_mip_level_buffer;
 layout(set = 1, binding = 37) uniform texture2DArray sscs_buffer;
 #endif // USE_MULTIVIEW
+
+#ifdef LIGHT_BUDGET_ENABLED
+// Farthest-depth chain of the last frame (DepthPyramid::KIND_FARTHEST), for Light Budget screen space shadows.
+#ifdef USE_MULTIVIEW
+layout(set = 1, binding = 42) uniform texture2DArray depth_pyramid_buffer;
+#else
+layout(set = 1, binding = 42) uniform texture2D depth_pyramid_buffer;
+#endif
+#endif
+// Godot-Noa: the probes of the nearest lightmaps resampled on a grid, for the per pixel light of moving objects (see LightStorage::lightmap_get_probe_grid()).
+layout(set = 1, binding = 43) uniform texture3D lightmap_probe_grids[MAX_LIGHTMAP_GRIDS];
+
+struct LightmapGrid {
+	vec4 world_to_unit[3]; // The world position in the unit cube of the lightmap bounds.
+	vec4 normal_xform[3]; // The world normal in lightmap space.
+	vec4 size_and_valid; // xyz: cells of the grid, w: 1 for a used entry.
+};
+
+layout(set = 1, binding = 44, std430) restrict readonly buffer LightmapGrids {
+	LightmapGrid data[MAX_LIGHTMAP_GRIDS];
+}
+lightmap_grids;
+
+// Godot-Noa: diffuse light from 9 SH coefficients (27 numbers, red green blue each) in the direction n.
+vec3 lightmap_probe_sh_diffuse(float f[28], vec3 n) {
+	const float c[5] = float[](0.886227, 1.023327, 0.858086, 0.247708, 0.429043);
+	vec3 sh0 = vec3(f[0], f[1], f[2]);
+	vec3 sh1 = vec3(f[3], f[4], f[5]);
+	vec3 sh2 = vec3(f[6], f[7], f[8]);
+	vec3 sh3 = vec3(f[9], f[10], f[11]);
+	vec3 sh4 = vec3(f[12], f[13], f[14]);
+	vec3 sh5 = vec3(f[15], f[16], f[17]);
+	vec3 sh6 = vec3(f[18], f[19], f[20]);
+	vec3 sh7 = vec3(f[21], f[22], f[23]);
+	vec3 sh8 = vec3(f[24], f[25], f[26]);
+	return c[0] * sh0 + c[1] * sh1 * n.y + c[1] * sh2 * n.z + c[1] * sh3 * n.x + c[2] * sh4 * n.x * n.y + c[2] * sh5 * n.y * n.z + c[3] * sh6 * (3.0 * n.z * n.z - 1.0) + c[2] * sh7 * n.x * n.z + c[4] * sh8 * (n.x * n.x - n.y * n.y);
+}
 
 // Godot-Noa: SDFGI distance field cascades, used for shadows beyond the shadow map range.
 layout(set = 1, binding = 39) uniform texture3D sdfgi_sdf_cascades[SDFGI_MAX_CASCADES];

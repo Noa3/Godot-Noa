@@ -356,6 +356,7 @@ public:
 
 	virtual void directional_shadow_atlas_set_size(int p_size, bool p_16_bits = true) = 0;
 	virtual void directional_shadow_set_max_distance_cap(float p_distance) = 0;
+	virtual void contact_shadows_set_allowed(bool p_allowed) = 0;
 
 	virtual void positional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) = 0;
 	virtual void directional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) = 0;
@@ -383,6 +384,14 @@ public:
 	virtual void reflection_probe_set_reflection_mask(RID p_probe, uint32_t p_layers) = 0;
 	virtual void reflection_probe_set_resolution(RID p_probe, int p_resolution) = 0;
 	virtual void reflection_probe_set_mesh_lod_threshold(RID p_probe, float p_pixels) = 0;
+	// Godot-Noa: baked reflection probes. The mips are the already filtered roughness levels of the atlas layer (one Image per mip, RGBH or a compressed HDR format).
+	// One dictionary per reflection atlas size the data was baked for: atlas_size, mips (one Image per level), light_reference, exposure.
+	virtual void reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) = 0;
+	// Asks the probe instance to capture and filter once, ignoring baked data, with a reflection atlas of the given size (0 = the current one;
+	// the atlas is reset to the current size when the result is read). The result is read with instance_reflection_probe_get_capture().
+	virtual void instance_reflection_probe_request_capture(RID p_instance, int p_atlas_size = 0) = 0;
+	// Empty while the capture runs; then the raw atlas layer (all mips) with the keys atlas_size, mipmaps, texture_size, format (0 = RGBA16F, 1 = A2B10G10R10), data, light_reference, exposure.
+	virtual Dictionary instance_reflection_probe_get_capture(RID p_instance) = 0;
 
 	/* DECAL API */
 
@@ -649,6 +658,7 @@ public:
 	virtual void viewport_set_occlusion_culling_build_quality(RSE::ViewportOcclusionCullingBuildQuality p_quality) = 0;
 
 	virtual int viewport_get_render_info(RID p_viewport, RSE::ViewportRenderInfoType p_type, RSE::ViewportRenderInfo p_info) = 0;
+	virtual Dictionary viewport_get_occlusion_culling_info(RID p_viewport) = 0;
 
 	virtual void viewport_set_debug_draw(RID p_viewport, RSE::ViewportDebugDraw p_draw) = 0;
 
@@ -802,6 +812,7 @@ public:
 
 	virtual void instance_set_ignore_culling(RID p_instance, bool p_enabled) = 0;
 	virtual void instance_set_cull_hidden(RID p_instance, bool p_hidden, bool p_keep_shadows = true) = 0;
+	virtual void instance_set_room_bits(RID p_instance, uint32_t p_bits) = 0;
 
 	// Don't use these in a game!
 	virtual Vector<ObjectID> instances_cull_aabb(const AABB &p_aabb, RID p_scenario = RID()) const = 0;

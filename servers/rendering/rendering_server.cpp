@@ -2618,6 +2618,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("directional_soft_shadow_filter_set_quality", "quality"), &RenderingServer::directional_soft_shadow_filter_set_quality);
 	ClassDB::bind_method(D_METHOD("directional_shadow_atlas_set_size", "size", "is_16bits"), &RenderingServer::directional_shadow_atlas_set_size);
 	ClassDB::bind_method(D_METHOD("directional_shadow_set_max_distance_cap", "distance"), &RenderingServer::directional_shadow_set_max_distance_cap);
+	ClassDB::bind_method(D_METHOD("contact_shadows_set_allowed", "allowed"), &RenderingServer::contact_shadows_set_allowed);
 
 	BIND_ENUM_CONSTANT(RSE::SHADOW_QUALITY_HARD);
 	BIND_ENUM_CONSTANT(RSE::SHADOW_QUALITY_SOFT_VERY_LOW);
@@ -2646,9 +2647,11 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("reflection_probe_set_reflection_mask", "probe", "layers"), &RenderingServer::reflection_probe_set_reflection_mask);
 	ClassDB::bind_method(D_METHOD("reflection_probe_set_resolution", "probe", "resolution"), &RenderingServer::reflection_probe_set_resolution);
 	ClassDB::bind_method(D_METHOD("reflection_probe_set_mesh_lod_threshold", "probe", "pixels"), &RenderingServer::reflection_probe_set_mesh_lod_threshold);
+	ClassDB::bind_method(D_METHOD("reflection_probe_set_baked_data", "probe", "variants"), &RenderingServer::reflection_probe_set_baked_data);
 
 	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_UPDATE_ONCE);
 	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_UPDATE_ALWAYS);
+	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_UPDATE_BAKED);
 
 	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_AMBIENT_DISABLED);
 	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_AMBIENT_ENVIRONMENT);
@@ -2939,6 +2942,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("viewport_set_occlusion_culling_build_quality", "quality"), &RenderingServer::viewport_set_occlusion_culling_build_quality);
 
 	ClassDB::bind_method(D_METHOD("viewport_get_render_info", "viewport", "type", "info"), &RenderingServer::viewport_get_render_info);
+	ClassDB::bind_method(D_METHOD("viewport_get_occlusion_culling_info", "viewport"), &RenderingServer::viewport_get_occlusion_culling_info);
 	ClassDB::bind_method(D_METHOD("viewport_set_debug_draw", "viewport", "draw"), &RenderingServer::viewport_set_debug_draw);
 
 	ClassDB::bind_method(D_METHOD("viewport_set_measure_render_time", "viewport", "enable"), &RenderingServer::viewport_set_measure_render_time);
@@ -3307,6 +3311,8 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_transparency", "instance", "transparency"), &RenderingServer::instance_geometry_set_transparency);
 
 	ClassDB::bind_method(D_METHOD("instance_teleport", "instance"), &RenderingServer::instance_teleport);
+	ClassDB::bind_method(D_METHOD("instance_reflection_probe_request_capture", "instance", "atlas_size"), &RenderingServer::instance_reflection_probe_request_capture, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("instance_reflection_probe_get_capture", "instance"), &RenderingServer::instance_reflection_probe_get_capture);
 
 	ClassDB::bind_method(D_METHOD("instance_set_custom_aabb", "instance", "aabb"), &RenderingServer::instance_set_custom_aabb);
 
@@ -3318,6 +3324,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("instance_set_visibility_parent", "instance", "parent"), &RenderingServer::instance_set_visibility_parent);
 	ClassDB::bind_method(D_METHOD("instance_set_ignore_culling", "instance", "enabled"), &RenderingServer::instance_set_ignore_culling);
 	ClassDB::bind_method(D_METHOD("instance_set_cull_hidden", "instance", "hidden", "keep_shadows"), &RenderingServer::instance_set_cull_hidden, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("instance_set_room_bits", "instance", "bits"), &RenderingServer::instance_set_room_bits);
 
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_flag", "instance", "flag", "enabled"), &RenderingServer::instance_geometry_set_flag);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_cast_shadows_setting", "instance", "shadow_casting_setting"), &RenderingServer::instance_geometry_set_cast_shadows_setting);
@@ -3838,16 +3845,36 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality", PROPERTY_HINT_ENUM, "Hard (Fastest),Soft Very Low (Faster),Soft Low (Fast),Soft Medium (Average),Soft High (Slow),Soft Ultra (Slowest)"), 2);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile", 0);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/16_bits", true);
+	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/reuse_far_splits/first_split", PROPERTY_HINT_RANGE, "1,3,1"), 2);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/directional_shadow/reuse_far_splits/max_camera_shift", PROPERTY_HINT_RANGE, "0.005,0.2,0.005"), 0.04);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/reuse_far_splits/max_age_frames", PROPERTY_HINT_RANGE, "1,120,1"), 16);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/narrow_split_blend"), false);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/automatic_splits", false);
+	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/receiver_plane_bias", false);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multi_bounce_occlusion/enabled"), false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multiscatter_specular/enabled"), false);
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/area_light/shadow_penumbra_from_size"), false);
+	// Godot-Noa: with more lights than the cluster or the shadow atlas can hold, keep the most important ones. Off keeps Godot's culling-order choice.
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/light_budget/prioritize_lights"), false);
+#ifdef LIGHT_BUDGET_ENABLED
+	// Light Budget (Forward+): bounded light cost per pixel with many lights. Off by default. Can be switched at run time.
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/light_budget/enabled"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/light_budget/samples", PROPERTY_HINT_RANGE, "1,7,1"), 4);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/light_budget/screen_space_shadows"), true);
+#endif
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality", PROPERTY_HINT_ENUM, "Hard (Fastest),Soft Very Low (Faster),Soft Low (Fast),Soft Medium (Average),Soft High (Slow),Soft Ultra (Slowest)"), 2);
 	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile", 0);
 	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/atlas_16_bits", true);
+	GLOBAL_DEF_RST("rendering/lights_and_shadows/positional_shadow/static_cache/enabled", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb", PROPERTY_HINT_RANGE, "0,1024,1"), 64);
+	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb.mobile", 16);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames", PROPERTY_HINT_RANGE, "1,600,1"), 30);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters", PROPERTY_HINT_RANGE, "1,1000,1"), 8);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_cost", PROPERTY_HINT_RANGE, "0,100000000,1000,or_greater,suffix:triangles"), 100000);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/lod_max_age", PROPERTY_HINT_RANGE, "0,3600,1,or_greater,suffix:frames"), 0);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/2d/shadow_atlas/size", PROPERTY_HINT_RANGE, "128,16384"), 2048);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/2d/batching/item_buffer_size", PROPERTY_HINT_RANGE, "128,1048576,1"), 16384);
@@ -3886,6 +3913,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST("rendering/reflections/specular_occlusion/relative_to_environment", false);
 	GLOBAL_DEF_RST("rendering/reflections/specular_dfg/height_correlated", false);
 	GLOBAL_DEF_RST("rendering/shading/burley_diffuse/energy_conserving", false);
+	GLOBAL_DEF_RST("rendering/lights_and_shadows/area_light/accurate_texture", false);
 	GLOBAL_DEF_RST("rendering/camera/auto_exposure/measure_whole_picture", false);
 	GLOBAL_DEF_RST("rendering/shading/translucent_ambient/enabled", false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/roughness_layers", PROPERTY_HINT_RANGE, "1,32,1"), 8);
@@ -3898,6 +3926,16 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/reflection_atlas/reflection_size.mobile", PROPERTY_HINT_RANGE, "4,2048,1"), 128);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/reflection_atlas/reflection_count", PROPERTY_HINT_RANGE, "1,256,1"), 64);
 	GLOBAL_DEF_RST("rendering/reflections/specular_occlusion/enabled", true);
+	// Godot-Noa: realtime reflection probes (update mode Always) are redone in every frame by default. With a budget the engine
+	// renders the most important ones (near the camera, long waiting) until this many milliseconds of setup time are used up;
+	// at least one probe per frame. 0 = off (all probes every frame, like Godot).
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/reflections/reflection_probe/realtime_budget_ms", PROPERTY_HINT_RANGE, "0,50,0.1,or_greater,suffix:ms"), 0.0);
+	// Godot-Noa: the most realtime probes redone in one frame (0 = no limit). Works together with the time budget: the lower one wins.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/reflection_probe/realtime_max_per_frame", PROPERTY_HINT_RANGE, "0,64,1,or_greater"), 0);
+	// Godot-Noa: with path tracing the rasterized probes are not used, so realtime probes are not updated while it is on.
+	GLOBAL_DEF("rendering/reflections/reflection_probe/pause_in_path_tracing", false);
+	// Godot-Noa: a probe measures the ambient light around it and dims its reflection where a surface gets much less light (Forward+). Read when the renderer starts.
+	GLOBAL_DEF_RST("rendering/reflections/reflection_probe/match_local_light", false);
 
 	GLOBAL_DEF("rendering/global_illumination/gi/use_half_resolution", false);
 
@@ -3914,6 +3952,8 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST("rendering/textures/default_filters/use_nearest_mipmap_filter", false);
 	GLOBAL_DEF_RST("rendering/textures/detail_normal/whiteout_blend", false);
 	GLOBAL_DEF_RST("rendering/textures/triplanar/whiteout_normal_blend", false);
+	GLOBAL_DEF_RST("rendering/textures/height_map/explicit_derivatives", false);
+	GLOBAL_DEF("rendering/textures/height_map/self_shadow_allowed", true);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/default_filters/anisotropic_filtering_level", PROPERTY_HINT_ENUM, String::utf8("Disabled (Fastest),2× (Faster),4× (Fast),8× (Average),16× (Slow)")), 2);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/camera/depth_of_field/depth_of_field_bokeh_shape", PROPERTY_HINT_ENUM, "Box (Fast),Hexagon (Average),Circle (Slowest)"), 1);
@@ -4001,6 +4041,12 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/probe_capture/update_speed", PROPERTY_HINT_RANGE, "0.001,256,0.001"), 15);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/primitive_meshes/texel_size", PROPERTY_HINT_RANGE, "0.001,100,0.001"), 0.2);
 	GLOBAL_DEF("rendering/lightmapping/lightmap_gi/use_bicubic_filter", true);
+	GLOBAL_DEF("rendering/lightmapping/lightmap_gi/per_pixel_probes", false);
+	GLOBAL_DEF("rendering/lightmapping/lightmap_gi/adaptive_probe_placement", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/adaptive_probe_levels", PROPERTY_HINT_RANGE, "0,3,1"), 2);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/adaptive_probe_max_count", PROPERTY_HINT_RANGE, "64,100000,1,or_greater"), 10000);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/adaptive_probe_plain_spacing", PROPERTY_HINT_RANGE, "1,2,1"), 2);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/lightmap_gi/probe_grid_cell_size", PROPERTY_HINT_RANGE, "0.1,16,0.05,or_greater,suffix:m"), 1.0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/max_visible_lightmaps", PROPERTY_HINT_RANGE, "8,32,1", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), 8);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/probe_ray_count", PROPERTY_HINT_ENUM, "8 (Fastest),16,32,64,96,128 (Slowest)"), 1);
@@ -4061,6 +4107,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
 	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighboring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/enabled", false); // Work in progress (stage 1: grid and debug view only, no lighting yet).
+	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_radiance", false); // Show the average radiance the cache holds for the first hit (stage 2: filled from the last frame, nothing reads it for lighting yet).
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_cells", false); // Paint the first hit with its cache cell, to check the grid.
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.
 	// Seconds to wait for a running ray tracing shader compile when the game closes; after that the process ends (games only, not the editor). 0 (default) waits for it.

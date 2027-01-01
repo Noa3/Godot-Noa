@@ -2,10 +2,11 @@
 /*  rcon_server.h                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -29,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/ip_address.h"
 #include "core/io/packet_peer_udp.h"
 #include "core/io/stream_peer_tcp.h"
 #include "core/io/tcp_server.h"
@@ -38,8 +40,12 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/list.h"
 #include "core/templates/safe_refcount.h"
+#include "core/templates/vector.h"
+#include "core/variant/callable.h"
 #include "core/variant/type_info.h"
 
+// An RCON server for Source RCON (TCP) and BattlEye RCON (UDP). A worker thread owns the sockets and
+// the clients; the script sees signals and runs command handlers inside poll() on the calling thread.
 class RCONServer : public RefCounted {
 	GDCLASS(RCONServer, RefCounted);
 
@@ -57,108 +63,83 @@ public:
 	};
 
 private:
-	Protocol protocol = PROTOCOL_SOURCE;
-	State state = STATE_STOPPED;
-	int port = 0;
-	String password;
-
-	// TCP Server (Source RCON)
-	Ref<TCPServer> tcp_server;
-
-	// UDP Server (BattlEye RCON)
-	Ref<PacketPeerUDP> udp_peer;
-
-	// Client management. While the network thread runs, only that thread uses the peers and changes the clients.
-	struct Client {
-		int id;
+	struct Peer {
+		int id = 0;
 		bool authenticated = false;
-		Ref<StreamPeerTCP> tcp_peer;
-		IPAddress udp_address;
+		String address;
+		Ref<StreamPeerTCP> tcp; // Source
+		IPAddress udp_ip; // BattlEye: a client is the address and port its datagrams come from
 		int udp_port = 0;
-		PackedByteArray tcp_buffer;
-		uint64_t last_activity = 0;
-		int auth_failures = 0;
-		int next_request_id = 1;
-		HashMap<int, String> multi_packet_responses; // For Source multi-packet responses
+		Vector<uint8_t> inbuf;
+		uint64_t connected_at = 0;
+		uint64_t last_heard = 0;
+		bool warned = false;
 	};
 
-	HashMap<int, Client> clients;
-	int next_client_id = 1;
-
-	// Command registration
-	struct RegisteredCommand {
-		String name;
-		Callable callback;
-	};
-	HashMap<String, RegisteredCommand> registered_commands;
-
-	// Threading
-	Thread network_thread;
-	Mutex mutex;
-	SafeFlag stop_thread;
-
-	// Keep-alive monitoring (BattlEye)
-	const uint64_t CLIENT_TIMEOUT_MS = 45000; // 45 seconds
-	const uint64_t TIMEOUT_WARNING_MS = 35000; // Warn at 35 seconds
-
-	// Event queue for main thread
-	struct Event {
-		enum Type {
-			EVENT_SERVER_STARTED,
-			EVENT_SERVER_STOPPED,
-			EVENT_CLIENT_CONNECTED,
-			EVENT_CLIENT_DISCONNECTED,
-			EVENT_CLIENT_AUTHENTICATED,
-			EVENT_AUTH_FAILED,
-			EVENT_COMMAND_RECEIVED,
-			EVENT_RAW_PACKET_RECEIVED,
-			EVENT_PACKET_SENT,
-			EVENT_PACKET_SEND_FAILED,
-			EVENT_KEEPALIVE_SENT,
-			EVENT_KEEPALIVE_TIMEOUT,
-			EVENT_CLIENT_TIMEOUT_WARNING,
-			EVENT_SERVER_ERROR,
-			EVENT_ECHO_REQUEST,
+	// What the worker tells the calling thread.
+	struct Note {
+		enum Kind {
+			STARTED,
+			ERROR_TEXT,
+			CLIENT_CONNECTED,
+			CLIENT_DISCONNECTED,
+			CLIENT_AUTHENTICATED,
+			AUTH_FAILED,
+			COMMAND,
+			RAW_PACKET,
+			PACKET_SENT,
+			SEND_FAILED,
+			KEEP_ALIVE,
+			KEEP_ALIVE_TIMEOUT,
+			TIMEOUT_WARNING,
 		};
-		Type type;
-		int client_id = 0;
-		Dictionary data;
+		Kind kind = STARTED;
+		int client = 0;
+		int number = 0; // request id, sequence number or seconds
+		String text;
+		PackedByteArray raw;
 	};
 
-	List<Event> event_queue;
-
-	// Response queue (from main thread to network thread)
-	struct Response {
-		int client_id;
-		int request_id;
-		String data;
-		PackedByteArray raw_packet;
+	// What the calling thread wants sent.
+	struct Reply {
+		int client = 0;
+		int request = 0;
+		String text;
+		PackedByteArray raw;
 		bool is_raw = false;
 	};
-	List<Response> response_queue;
 
-	// Network thread functions
-	static void _network_thread_func(void *p_user);
-	void _process_network_source();
-	void _process_network_battleye();
-	void _accept_new_clients_tcp();
-	void _process_client_tcp(Client &p_client);
-	void _process_packet_udp();
-	void _check_client_timeouts();
+	mutable Mutex lock; // guards everything from "protocol" to "replies"
+	Thread worker;
+	SafeFlag stop_requested;
 
-	// Packet processing
-	void _process_source_packet(Client &p_client, const PackedByteArray &p_packet);
-	void _process_battleye_packet(const IPAddress &p_address, int p_port, const PackedByteArray &p_packet);
+	Protocol protocol = PROTOCOL_SOURCE;
+	State state = STATE_STOPPED;
+	String password;
+	Ref<TCPServer> listener;
+	Ref<PacketPeerUDP> udp_socket;
+	HashMap<int, Peer> peers;
+	int next_peer = 1;
+	List<Note> notes;
+	List<Reply> replies;
 
-	// Helper methods
-	Client *_find_client_by_udp_address(const IPAddress &p_address, int p_port);
-	void _disconnect_client(int p_client_id);
-	void _send_response_to_client(int p_client_id, int p_request_id, const String &p_response);
-	void _send_raw_to_client(int p_client_id, const PackedByteArray &p_packet);
+	HashMap<String, Callable> commands; // the calling thread only
 
-	// Queue event for main thread
-	void _queue_event(Event::Type p_type, int p_client_id, const Dictionary &p_data = Dictionary());
-	void _queue_event_unlocked(Event::Type p_type, int p_client_id, const Dictionary &p_data = Dictionary());
+	static void _worker_entry(void *p_self);
+	void _loop_source();
+	void _loop_battleye();
+	void _post(Note::Kind p_kind, int p_client = 0, int p_number = 0, const String &p_text = String(), const PackedByteArray &p_raw = PackedByteArray());
+	void _handle_source_packet(Peer &p_peer, const Dictionary &p_packet, const PackedByteArray &p_raw);
+	void _handle_battleye_packet(const IPAddress &p_ip, int p_port, const PackedByteArray &p_datagram);
+	Peer *_peer_for_datagram(const IPAddress &p_ip, int p_port, bool p_create);
+	bool _password_matches(const String &p_given) const;
+	void _drop_peer(int p_id, bool p_announce = true);
+	void _flush_replies();
+	bool _send_to(Peer &p_peer, const PackedByteArray &p_packet);
+	void _send_text(Peer &p_peer, int p_request, const String &p_text);
+	void _check_idle_peers();
+	void _stop_worker();
+	void _dispatch(const Note &p_note);
 
 protected:
 	static void _bind_methods();
@@ -169,26 +150,20 @@ protected:
 #endif
 
 public:
-	// High-level API
 	Error start_server(int p_port, const String &p_password, Protocol p_protocol, const String &p_bind_address = "127.0.0.1");
 	void stop_server();
 	void register_command(const String &p_command, const Callable &p_callback);
 	void unregister_command(const String &p_command);
 	void send_response(int p_client_id, int p_request_id, const String &p_response);
-
-	// Low-level API
 	void send_raw_packet(int p_client_id, const PackedByteArray &p_packet);
 
-	// Status
 	bool is_running() const;
 	State get_state() const;
 	Protocol get_protocol() const;
 	Array get_connected_clients() const;
 
-	// Must be called regularly to dispatch events
 	void poll();
 
-	RCONServer();
 	~RCONServer();
 };
 

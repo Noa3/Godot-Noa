@@ -99,6 +99,8 @@ public:
 	virtual void instance_geometry_set_transparency(RID p_instance, float p_transparency) = 0;
 
 	virtual void instance_teleport(RID p_instance) = 0;
+	virtual void instance_reflection_probe_request_capture(RID p_instance, int p_atlas_size) = 0;
+	virtual Dictionary instance_reflection_probe_get_capture(RID p_instance) = 0;
 
 	virtual void instance_set_custom_aabb(RID p_instance, AABB p_aabb) = 0;
 
@@ -112,6 +114,7 @@ public:
 
 	virtual void instance_set_ignore_culling(RID p_instance, bool p_enabled) = 0;
 	virtual void instance_set_cull_hidden(RID p_instance, bool p_hidden, bool p_keep_shadows) = 0;
+	virtual void instance_set_room_bits(RID p_instance, uint32_t p_bits) = 0;
 
 	// don't use these in a game!
 	virtual Vector<ObjectID> instances_cull_aabb(const AABB &p_aabb, RID p_scenario = RID()) const = 0;

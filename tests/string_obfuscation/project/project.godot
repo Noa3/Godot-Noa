@@ -1,0 +1,14 @@
+config_version=5
+
+[application]
+
+config/name="StringObfuscation"
+run/main_scene="res://main.tscn"
+
+[autoload]
+
+Helper="*res://helper.gd"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

@@ -73,6 +73,10 @@ public:
 	virtual RID mesh_surface_get_index_buffer_rd_rid(RID p_mesh, int p_surface) const = 0;
 
 	virtual int mesh_get_surface_count(RID p_mesh) const = 0;
+	// A rough measure of what drawing the mesh into a shadow map costs: its triangles (for surfaces with levels
+	// of detail the middle one) plus a fixed amount per surface for the draw itself. 0 if unknown.
+	virtual uint32_t mesh_get_shadow_draw_cost(RID p_mesh) const { return 0; }
+	// True if any surface has lower detail versions that are picked by distance.
 
 	virtual void mesh_set_custom_aabb(RID p_mesh, const AABB &p_aabb) = 0;
 	virtual AABB mesh_get_custom_aabb(RID p_mesh) const = 0;

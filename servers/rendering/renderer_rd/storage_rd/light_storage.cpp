@@ -51,6 +51,9 @@ LightStorage::LightStorage() {
 
 	TextureStorage *texture_storage = TextureStorage::get_singleton();
 
+	// Only with a float colour format: the measurement travels in the alpha channel of the capture (not the 2 bit alpha of Mobile).
+	probe_light_match = GLOBAL_GET("rendering/reflections/reflection_probe/match_local_light");
+
 	directional_shadow.size = GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/size");
 	directional_shadow.use_16_bits = GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/16_bits");
 
@@ -76,11 +79,20 @@ LightStorage::LightStorage() {
 	}
 
 	lightmap_probe_capture_update_speed = GLOBAL_GET("rendering/lightmapping/probe_capture/update_speed");
+
+	static_shadow_cache_enabled = GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/enabled");
+	static_shadow_cache_lod_max_age = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/lod_max_age"))));
+	static_shadow_cache_budget = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb")))) * 1024 * 1024;
 }
 
 LightStorage::~LightStorage() {
 	free_reflection_data();
 	free_light_data();
+
+	if (probe_light_meter) {
+		memdelete(probe_light_meter);
+		probe_light_meter = nullptr;
+	}
 
 	for (const KeyValue<int, ShadowCubemap> &E : shadow_cubemaps) {
 		RD::get_singleton()->free_rid(E.value.cubemap);
@@ -639,6 +651,19 @@ void LightStorage::light_instance_free(RID p_light) {
 		ForwardIDType forward_id_type = _light_type_to_forward_id_type(light_instance->light_type);
 		ForwardIDStorage::get_singleton()->free_forward_id(forward_id_type, light_instance->forward_id);
 	}
+	for (int i = 0; i < 4; i++) {
+		if (light_instance->far_split_copy[i].texture.is_valid()) {
+			RD::get_singleton()->free_rid(light_instance->far_split_copy[i].texture);
+		}
+	}
+	for (uint32_t i = 0; i < far_split_stores.size();) {
+		if (far_split_stores[i].light == p_light) {
+			far_split_stores.remove_at_unordered(i);
+		} else {
+			i++;
+		}
+	}
+	shadow_static_cache_release(p_light);
 	light_instance_owner.free(p_light);
 }
 
@@ -760,6 +785,53 @@ void LightStorage::set_max_lights(const uint32_t p_max_lights) {
 	directional_light_buffer = RD::get_singleton()->uniform_buffer_create(directional_light_buffer_size);
 }
 
+float LightStorage::_light_importance(const Light *p_light, float p_distance) const {
+	// Rough brightness of the light for the camera: its peak energy, softened by the distance relative to its range.
+	// Only used to decide which lights to keep when more are visible than the cluster can hold.
+	const float energy = Math::abs(p_light->param[RSE::LIGHT_PARAM_ENERGY]) * MAX(MAX(p_light->color.r, p_light->color.g), MAX(p_light->color.b, 0.01f));
+	const float range = MAX(p_light->param[RSE::LIGHT_PARAM_RANGE], 0.001f);
+	const float range_sq = range * range;
+	return energy * range_sq / (p_distance * p_distance + range_sq);
+}
+
+void LightStorage::_select_most_important_lights(LightInstanceDepthSort *p_array, uint32_t &r_count, LocalVector<LightInstanceDepthSort> &r_overflow) {
+	// Called when more lights are visible than the cluster has room for. Before, the lights that came first in
+	// the culling order won, which made lamps pop in and out at random. Now the most important ones win.
+	if (r_overflow.is_empty()) {
+		return;
+	}
+
+	LocalVector<LightInstanceDepthSort> all;
+	all.resize(r_count + r_overflow.size());
+	for (uint32_t i = 0; i < r_count; i++) {
+		all[i] = p_array[i];
+		all[i].importance = _light_importance(all[i].light, all[i].depth);
+	}
+	for (uint32_t i = 0; i < r_overflow.size(); i++) {
+		all[r_count + i] = r_overflow[i];
+	}
+
+	struct ImportanceGreater {
+		bool operator()(const LightInstanceDepthSort &p_a, const LightInstanceDepthSort &p_b) const {
+			if (p_a.importance != p_b.importance) {
+				return p_a.importance > p_b.importance;
+			}
+			// Stable tie-break so that the selection does not flicker between frames.
+			return p_a.light_instance < p_b.light_instance;
+		}
+	};
+
+	SortArray<LightInstanceDepthSort, ImportanceGreater> sorter;
+	sorter.nth_element(0, all.size(), max_lights, all.ptr());
+
+	light_overflow_dropped += all.size() - max_lights;
+	for (uint32_t i = 0; i < max_lights; i++) {
+		p_array[i] = all[i];
+	}
+	r_count = max_lights;
+	r_overflow.clear();
+}
+
 void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const PagedArray<RID> &p_lights, const Transform3D &p_camera_transform, RID p_shadow_atlas, bool p_using_shadows, uint32_t &r_directional_light_count, uint32_t &r_positional_light_count, bool &r_directional_light_soft_shadows) {
 	ForwardIDStorage *forward_id_storage = ForwardIDStorage::get_singleton();
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
@@ -772,6 +844,12 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	omni_light_count = 0;
 	spot_light_count = 0;
 	area_light_count = 0;
+	omni_light_overflow.clear();
+	spot_light_overflow.clear();
+	area_light_overflow.clear();
+	light_overflow_dropped = 0;
+	// Off (the default for existing projects): when the cluster is full, the first lights in culling order win, as in Godot.
+	const bool prioritize_lights = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/light_budget/prioritize_lights");
 	uint32_t directional_contact_shadows_count = 0;
 
 	r_directional_light_soft_shadows = false;
@@ -919,10 +997,6 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				r_directional_light_count++;
 			} break;
 			case RSE::LIGHT_OMNI: {
-				if (omni_light_count >= max_lights) {
-					continue;
-				}
-
 				Transform3D light_transform = light_instance->transform;
 				const real_t distance = p_camera_transform.origin.distance_to(light_transform.origin);
 
@@ -936,6 +1010,19 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 							continue;
 						}
 					}
+				}
+
+				if (omni_light_count >= max_lights) {
+					if (prioritize_lights) {
+						// More lights than the cluster can hold: keep them aside and keep the most important ones later.
+						LightInstanceDepthSort overflow;
+						overflow.light_instance = light_instance;
+						overflow.light = light;
+						overflow.depth = distance;
+						overflow.importance = _light_importance(light, distance);
+						omni_light_overflow.push_back(overflow);
+					}
+					continue;
 				}
 
 				omni_light_sort[omni_light_count].light_instance = light_instance;
@@ -944,10 +1031,6 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				omni_light_count++;
 			} break;
 			case RSE::LIGHT_SPOT: {
-				if (spot_light_count >= max_lights) {
-					continue;
-				}
-
 				Transform3D light_transform = light_instance->transform;
 				const real_t distance = p_camera_transform.origin.distance_to(light_transform.origin);
 
@@ -963,16 +1046,25 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 					}
 				}
 
+				if (spot_light_count >= max_lights) {
+					if (prioritize_lights) {
+						// More lights than the cluster can hold: keep them aside and keep the most important ones later.
+						LightInstanceDepthSort overflow;
+						overflow.light_instance = light_instance;
+						overflow.light = light;
+						overflow.depth = distance;
+						overflow.importance = _light_importance(light, distance);
+						spot_light_overflow.push_back(overflow);
+					}
+					continue;
+				}
+
 				spot_light_sort[spot_light_count].light_instance = light_instance;
 				spot_light_sort[spot_light_count].light = light;
 				spot_light_sort[spot_light_count].depth = distance;
 				spot_light_count++;
 			} break;
 			case RSE::LIGHT_AREA: {
-				if (area_light_count >= max_lights) {
-					continue;
-				}
-
 				Transform3D light_transform = light_instance->transform;
 				const real_t distance = p_camera_transform.origin.distance_to(light_transform.origin);
 
@@ -988,6 +1080,18 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 					}
 				}
 
+				if (area_light_count >= max_lights) {
+					if (prioritize_lights) {
+						LightInstanceDepthSort overflow;
+						overflow.light_instance = light_instance;
+						overflow.light = light;
+						overflow.depth = distance;
+						overflow.importance = _light_importance(light, distance);
+						area_light_overflow.push_back(overflow);
+					}
+					continue;
+				}
+
 				area_light_sort[area_light_count].light_instance = light_instance;
 				area_light_sort[area_light_count].light = light;
 				area_light_sort[area_light_count].depth = distance;
@@ -996,6 +1100,13 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		}
 
 		light_instance->last_pass = RSG::rasterizer->get_frame_number();
+	}
+
+	_select_most_important_lights(omni_light_sort, omni_light_count, omni_light_overflow);
+	_select_most_important_lights(spot_light_sort, spot_light_count, spot_light_overflow);
+	_select_most_important_lights(area_light_sort, area_light_count, area_light_overflow);
+	if (light_overflow_dropped > 0) {
+		WARN_PRINT_ONCE("More lights are visible than 'rendering/limits/cluster_builder/max_clustered_elements' allows. The most important lights are kept and the others are not drawn. Raise the limit, or use fewer lights.");
 	}
 
 	if (omni_light_count) {
@@ -1207,6 +1318,13 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		}
 
 		const bool has_shadow = needs_shadow && in_shadow_range;
+
+		// Lights that cast shadows but got no shadow map (atlas full) can still be shadowed in screen space.
+		light_data.screen_shadow = 0.0f;
+		if (p_using_shadows && light_casts_shadow && !ray_query_shadow && !has_shadow && type != RSE::LIGHT_AREA) {
+			const bool in_range = !light->distance_fade || distance <= light->distance_fade_shadow + light->distance_fade_length;
+			light_data.screen_shadow = in_range ? 1.0f : 0.0f;
+		}
 		const bool has_projector = projector.is_valid();
 
 		Projection cm;
@@ -1643,6 +1761,12 @@ void LightStorage::_reflection_atlas_clear(ReflectionAtlas *p_reflection_atlas) 
 	RD::get_singleton()->free_rid(p_reflection_atlas->depth_buffer);
 	p_reflection_atlas->depth_buffer = RID();
 
+	if (p_reflection_atlas->light_meter_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(p_reflection_atlas->light_meter_buffer);
+		p_reflection_atlas->light_meter_buffer = RID();
+		p_reflection_atlas->light_meter_layers = 0;
+	}
+
 	for (int i = 0; i < p_reflection_atlas->reflections.size(); i++) {
 		p_reflection_atlas->reflections.write[i].data.clear_reflection_data();
 		if (p_reflection_atlas->reflections[i].owner.is_null()) {
@@ -1831,7 +1955,8 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 			tf.mipmaps = mipmaps;
 			tf.width = atlas->reflection_texture_size;
 			tf.height = atlas->reflection_texture_size;
-			tf.usage_bits = get_reflection_probe_color_usage_bits(use_storage);
+			// Godot-Noa: baked probes are written (load) and read (bake in the editor) as a whole layer.
+			tf.usage_bits = get_reflection_probe_color_usage_bits(use_storage) | RD::TEXTURE_USAGE_CAN_UPDATE_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
 			atlas->reflection = RD::get_singleton()->texture_create(tf, RD::TextureView());
 		}
 		{
@@ -1906,6 +2031,223 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 	return true;
 }
 
+// Godot-Noa: baked reflection probes (RSE::REFLECTION_PROBE_UPDATE_BAKED, see ReflectionProbeData).
+
+void LightStorage::reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) {
+	ReflectionProbe *reflection_probe = reflection_probe_owner.get_or_null(p_probe);
+	ERR_FAIL_NULL(reflection_probe);
+
+	reflection_probe->baked_variants.clear();
+	for (int v = 0; v < p_variants.size(); v++) {
+		Dictionary variant = p_variants[v];
+		Array mips = variant.get("mips", Array());
+		ReflectionProbe::BakedVariant baked;
+		baked.atlas_size = variant.get("atlas_size", 0);
+		baked.light_reference = variant.get("light_reference", 0.0);
+		baked.exposure_normalization = variant.get("exposure", 1.0);
+		for (int i = 0; i < mips.size(); i++) {
+			Ref<Image> image = mips[i];
+			if (image.is_null() || image->is_empty()) {
+				baked.mips.clear();
+				break;
+			}
+			baked.mips.push_back(image);
+		}
+		if (!baked.mips.is_empty()) {
+			reflection_probe->baked_variants.push_back(baked);
+		}
+	}
+	// Instances start over with the new data.
+	reflection_probe->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_REFLECTION_PROBE);
+}
+
+// Turns the baked levels into the raw bytes of one atlas layer (all levels one after the other) in the format of the atlas.
+static bool _reflection_bake_decode(const Vector<Ref<Image>> &p_mips, RD::DataFormat p_format, Vector<uint8_t> &r_data) {
+	const bool packed = p_format == RD::DATA_FORMAT_A2B10G10R10_UNORM_PACK32;
+	ERR_FAIL_COND_V(!packed && p_format != RD::DATA_FORMAT_R16G16B16A16_SFLOAT, false);
+	const uint32_t bytes_per_pixel = packed ? 4 : 8;
+
+	// The level sizes follow from the first one (the atlas halves them), not from the images: the encoder may pad a small level to whole blocks.
+	const int base_size = p_mips[0]->get_width();
+	uint32_t total = 0;
+	for (int i = 0; i < p_mips.size(); i++) {
+		const uint32_t size = MAX(1, base_size >> i);
+		total += size * size * bytes_per_pixel;
+	}
+	r_data.resize(total);
+	uint8_t *out = r_data.ptrw();
+
+	for (int mip_index = 0; mip_index < p_mips.size(); mip_index++) {
+		const int size = MAX(1, base_size >> mip_index);
+		Ref<Image> image = p_mips[mip_index];
+		if (image->is_compressed()) {
+			image = image->duplicate();
+			if (image->decompress() != OK) {
+				return false;
+			}
+		}
+		if (image->get_width() < size || image->get_height() < size) {
+			return false;
+		}
+		if (image->get_width() != size || image->get_height() != size) {
+			image = image->get_region(Rect2i(0, 0, size, size));
+		}
+		const uint32_t pixels = size * size;
+		const Image::Format format = image->get_format();
+		uint32_t channels;
+		if (format == Image::FORMAT_RGBH) {
+			channels = 3;
+		} else if (format == Image::FORMAT_RGBAH) {
+			channels = 4;
+		} else {
+			return false;
+		}
+		const uint16_t *in = reinterpret_cast<const uint16_t *>(image->ptr());
+		if (packed) {
+			uint32_t *out32 = reinterpret_cast<uint32_t *>(out);
+			for (uint32_t i = 0; i < pixels; i++) {
+				const uint32_t r = uint32_t(CLAMP(Math::half_to_float(in[i * channels + 0]), 0.0f, 1.0f) * 1023.0f + 0.5f);
+				const uint32_t g = uint32_t(CLAMP(Math::half_to_float(in[i * channels + 1]), 0.0f, 1.0f) * 1023.0f + 0.5f);
+				const uint32_t b = uint32_t(CLAMP(Math::half_to_float(in[i * channels + 2]), 0.0f, 1.0f) * 1023.0f + 0.5f);
+				out32[i] = r | (g << 10) | (b << 20) | (3u << 30); // A2B10G10R10: red in the lowest bits.
+			}
+			out += pixels * 4;
+		} else {
+			uint16_t *out16 = reinterpret_cast<uint16_t *>(out);
+			for (uint32_t i = 0; i < pixels; i++) {
+				out16[i * 4 + 0] = in[i * channels + 0];
+				out16[i * 4 + 1] = in[i * channels + 1];
+				out16[i * 4 + 2] = in[i * channels + 2];
+				out16[i * 4 + 3] = 0x3C00; // 1.0 as half float, the filters of the atlas keep alpha at 1.
+			}
+			out += pixels * 8;
+		}
+	}
+	return true;
+}
+
+bool LightStorage::reflection_probe_instance_load_baked(RID p_instance, RID p_reflection_atlas) {
+	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL_V(rpi, false);
+	ReflectionAtlas *atlas = reflection_atlas_owner.get_or_null(p_reflection_atlas);
+	ERR_FAIL_NULL_V(atlas, false);
+	ReflectionProbe *probe = reflection_probe_owner.get_or_null(rpi->probe);
+	ERR_FAIL_NULL_V(probe, false);
+
+	if (rpi->force_capture || probe->baked_variants.is_empty() || rpi->atlas_index < 0 || atlas->reflection.is_null() || atlas->update_always) {
+		return false;
+	}
+
+	const uint32_t mip_count = atlas->reflections[rpi->atlas_index].data.layers[0].mipmaps.size();
+	const ReflectionProbe::BakedVariant *variant = nullptr;
+	for (const ReflectionProbe::BakedVariant &candidate : probe->baked_variants) {
+		if (candidate.atlas_size == atlas->size && candidate.mips.size() == (int)mip_count && candidate.mips[0]->get_width() == atlas->reflection_texture_size) {
+			variant = &candidate;
+			break;
+		}
+	}
+	if (!variant) {
+		WARN_PRINT_ONCE(vformat("Baked reflection probe data has nothing for the reflection atlas size %d (%d levels). The probe captures itself. Bake it again; a bake covers the sizes of the Reflection Size setting and its mobile override.", atlas->size, mip_count));
+		return false;
+	}
+
+	Vector<uint8_t> data;
+	if (!_reflection_bake_decode(variant->mips, get_reflection_probe_color_format(), data)) {
+		WARN_PRINT_ONCE("Baked reflection probe data could not be decoded. The probe captures itself.");
+		return false;
+	}
+
+	RD::get_singleton()->draw_command_begin_label("Load baked reflection probe");
+	Error err = RD::get_singleton()->texture_update(atlas->reflection, rpi->atlas_index, data);
+	if (err != OK) {
+		RD::get_singleton()->draw_command_end_label();
+		return false;
+	}
+
+	if (probe_light_match && get_reflection_probe_color_format() == RD::DATA_FORMAT_R16G16B16A16_SFLOAT) {
+		// The light reference measured when the probe was baked takes the place of the measurement of a capture.
+		if (!probe_light_meter) {
+			probe_light_meter = memnew(ProbeLightMeter);
+		}
+		if (atlas->light_meter_buffer.is_null() || atlas->light_meter_layers != (uint32_t)atlas->count) {
+			if (atlas->light_meter_buffer.is_valid()) {
+				RD::get_singleton()->free_rid(atlas->light_meter_buffer);
+			}
+			atlas->light_meter_layers = atlas->count;
+			atlas->light_meter_buffer = ProbeLightMeter::create_buffer(atlas->light_meter_layers);
+		}
+		const float reference = variant->light_reference;
+		RD::get_singleton()->buffer_update(atlas->light_meter_buffer, rpi->atlas_index * sizeof(float), sizeof(float), &reference);
+	}
+	probe->baked_exposure = variant->exposure_normalization;
+	RD::get_singleton()->draw_command_end_label();
+
+	rpi->rendering = false;
+	rpi->dirty = false;
+	rpi->processing_layer = 1;
+	return true;
+}
+
+void LightStorage::reflection_probe_instance_set_room_bits(RID p_instance, uint32_t p_bits) {
+	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(rpi);
+	rpi->room_bits = p_bits & 0xFFF;
+}
+
+void LightStorage::reflection_probe_instance_request_capture(RID p_instance, int p_restore_atlas_size) {
+	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(rpi);
+	rpi->force_capture = true;
+	rpi->restore_atlas_size = p_restore_atlas_size;
+	rpi->capture_done = false;
+	rpi->dirty = true;
+	rpi->rendering = false; // A capture that is running is started again; its result would not be the request's.
+	rpi->processing_layer = 1;
+}
+
+Dictionary LightStorage::reflection_probe_instance_get_capture(RID p_instance) {
+	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL_V(rpi, Dictionary());
+	if (!rpi->force_capture || !rpi->capture_done || rpi->rendering || rpi->atlas_index < 0) {
+		return Dictionary();
+	}
+	ReflectionAtlas *atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
+	ERR_FAIL_NULL_V(atlas, Dictionary());
+	ReflectionProbe *probe = reflection_probe_owner.get_or_null(rpi->probe);
+	ERR_FAIL_NULL_V(probe, Dictionary());
+
+	const RD::DataFormat format = get_reflection_probe_color_format();
+	ERR_FAIL_COND_V_MSG(format != RD::DATA_FORMAT_R16G16B16A16_SFLOAT && format != RD::DATA_FORMAT_A2B10G10R10_UNORM_PACK32, Dictionary(), "Baking a reflection probe does not support this atlas format.");
+
+	Dictionary result;
+	result["atlas_size"] = atlas->size;
+	result["mipmaps"] = (int)atlas->reflections[rpi->atlas_index].data.layers[0].mipmaps.size();
+	result["texture_size"] = atlas->reflection_texture_size;
+	result["format"] = format == RD::DATA_FORMAT_R16G16B16A16_SFLOAT ? 0 : 1;
+	result["data"] = RD::get_singleton()->texture_get_data(atlas->reflection, rpi->atlas_index);
+	float reference = 0.0;
+	if (probe_light_match && atlas->light_meter_buffer.is_valid() && format == RD::DATA_FORMAT_R16G16B16A16_SFLOAT) {
+		Vector<uint8_t> value = RD::get_singleton()->buffer_get_data(atlas->light_meter_buffer, rpi->atlas_index * sizeof(float), sizeof(float));
+		if (value.size() == sizeof(float)) {
+			memcpy(&reference, value.ptr(), sizeof(float));
+		}
+	}
+	result["light_reference"] = reference;
+	result["exposure"] = probe->baked_exposure;
+
+	// The request is answered; a baked probe shows its (new) data again.
+	rpi->force_capture = false;
+	rpi->capture_done = false;
+	rpi->dirty = true;
+	if (rpi->restore_atlas_size > 0) {
+		// The capture was made with another atlas size: set the atlas back (every probe captures again).
+		const int restore = rpi->restore_atlas_size;
+		rpi->restore_atlas_size = 0;
+		reflection_atlas_set_size(rpi->atlas, restore, atlas->count);
+	}
+	return result;
+}
+
 bool LightStorage::reflection_probe_instance_end_render(RID p_instance, RID p_reflection_atlas) {
 	RendererRD::CopyEffects *copy_effects = RendererRD::CopyEffects::get_singleton();
 	ERR_FAIL_NULL_V_MSG(copy_effects, false, "Effects haven't been initialized");
@@ -1919,6 +2261,21 @@ bool LightStorage::reflection_probe_instance_end_render(RID p_instance, RID p_re
 	RD::get_singleton()->draw_command_begin_label("Convert reflection probe to octahedral");
 	copy_effects->copy_cubemap_to_octmap(atlas->color_buffer, atlas->reflections.write[rpi->atlas_index].data.layers[0].mipmaps[0].framebuffer, atlas->uv_border_size);
 	RD::get_singleton()->draw_command_end_label();
+
+	if (probe_light_match && rpi->atlas_index >= 0 && get_reflection_probe_color_format() == RD::DATA_FORMAT_R16G16B16A16_SFLOAT) {
+		// The scene shader wrote the ambient light of every surface into the alpha of the faces; average it for this layer.
+		if (!probe_light_meter) {
+			probe_light_meter = memnew(ProbeLightMeter);
+		}
+		if (atlas->light_meter_buffer.is_null() || atlas->light_meter_layers != (uint32_t)atlas->count) {
+			if (atlas->light_meter_buffer.is_valid()) {
+				RD::get_singleton()->free_rid(atlas->light_meter_buffer);
+			}
+			atlas->light_meter_layers = atlas->count;
+			atlas->light_meter_buffer = ProbeLightMeter::create_buffer(atlas->light_meter_layers);
+		}
+		probe_light_meter->measure(atlas->color_buffer, atlas->light_meter_buffer, rpi->atlas_index, atlas->light_meter_layers);
+	}
 
 	return true;
 }
@@ -1956,6 +2313,7 @@ bool LightStorage::reflection_probe_instance_postprocess_step(RID p_instance) {
 	if (rpi->processing_layer == (int)atlas->reflections[rpi->atlas_index].data.layers[0].mipmaps.size()) {
 		rpi->rendering = false;
 		rpi->processing_layer = 1;
+		rpi->capture_done = true;
 		return true;
 	}
 
@@ -2092,6 +2450,7 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 		reflection_ubo.box_offset[1] = origin_offset.y;
 		reflection_ubo.box_offset[2] = origin_offset.z;
 		reflection_ubo.mask = probe->reflection_mask;
+		reflection_ubo.room_bits = rpi->room_bits;
 
 		reflection_ubo.intensity = probe->intensity;
 		reflection_ubo.blend_distance = probe->blend_distance;
@@ -2122,6 +2481,14 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 
 	if (reflection_count) {
 		RD::get_singleton()->buffer_update(reflection_buffer, 0, reflection_count * sizeof(ReflectionData), reflections);
+
+		if (probe_light_match && probe_light_meter && get_reflection_probe_color_format() == RD::DATA_FORMAT_R16G16B16A16_SFLOAT) {
+			// All probes of a view belong to one scenario and so to one atlas.
+			ReflectionAtlas *atlas = reflection_atlas_owner.get_or_null(reflection_sort[0].probe_instance->atlas);
+			if (atlas && atlas->light_meter_buffer.is_valid()) {
+				probe_light_meter->patch(atlas->light_meter_buffer, atlas->light_meter_layers, reflection_buffer, reflection_count, sizeof(ReflectionData), offsetof(ReflectionData, index), offsetof(ReflectionData, light_reference));
+			}
+		}
 	}
 }
 
@@ -2154,6 +2521,9 @@ void LightStorage::lightmap_initialize(RID p_lightmap) {
 void LightStorage::lightmap_free(RID p_rid) {
 	lightmap_set_textures(p_rid, RID(), false);
 	Lightmap *lightmap = lightmap_owner.get_or_null(p_rid);
+	if (lightmap->probe_grid_texture.is_valid()) {
+		RD::get_singleton()->free_rid(lightmap->probe_grid_texture);
+	}
 	lightmap->dependency.deleted_notify(p_rid);
 	lightmap_owner.free(p_rid);
 }
@@ -2275,6 +2645,12 @@ void LightStorage::lightmap_set_probe_capture_data(RID p_lightmap, const PackedV
 		ERR_FAIL_COND((p_bsp_tree.size() % 6) != 0);
 	}
 
+	if (lm->probe_grid_texture.is_valid()) {
+		RD::get_singleton()->free_rid(lm->probe_grid_texture);
+		lm->probe_grid_texture = RID();
+	}
+	lm->probe_grid_failed = false;
+
 	lm->points = p_points;
 	lm->bsp_tree = p_bsp_tree;
 	lm->point_sh = p_point_sh;
@@ -2324,16 +2700,14 @@ Dependency *LightStorage::lightmap_get_dependency(RID p_lightmap) const {
 	return &lm->dependency;
 }
 
-void LightStorage::lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point, Color *r_sh) {
-	Lightmap *lm = lightmap_owner.get_or_null(p_lightmap);
-	ERR_FAIL_NULL(lm);
-
+// Returns false when the point is outside of the probes.
+bool LightStorage::_lightmap_tap_sh(const Lightmap *lm, const Vector3 &p_point, Color *r_sh) {
 	for (int i = 0; i < 9; i++) {
 		r_sh[i] = Color(0, 0, 0, 0);
 	}
 
 	if (!lm->points.size() || !lm->bsp_tree.size() || !lm->tetrahedra.size()) {
-		return;
+		return false;
 	}
 
 	static_assert(sizeof(Lightmap::BSP) == 24);
@@ -2343,20 +2717,20 @@ void LightStorage::lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point,
 	while (node >= 0) {
 		if (Plane(bsp[node].plane[0], bsp[node].plane[1], bsp[node].plane[2], bsp[node].plane[3]).is_point_over(p_point)) {
 #ifdef DEBUG_ENABLED
-			ERR_FAIL_COND(bsp[node].over >= 0 && bsp[node].over < node);
+			ERR_FAIL_COND_V(bsp[node].over >= 0 && bsp[node].over < node, false);
 #endif
 
 			node = bsp[node].over;
 		} else {
 #ifdef DEBUG_ENABLED
-			ERR_FAIL_COND(bsp[node].under >= 0 && bsp[node].under < node);
+			ERR_FAIL_COND_V(bsp[node].under >= 0 && bsp[node].under < node, false);
 #endif
 			node = bsp[node].under;
 		}
 	}
 
 	if (node == Lightmap::BSP::EMPTY_LEAF) {
-		return; //nothing could be done
+		return false; //nothing could be done
 	}
 
 	node = Math::abs(node) - 1;
@@ -2372,6 +2746,150 @@ void LightStorage::lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point,
 			r_sh[j] += sh_colors[i][j] * c;
 		}
 	}
+	return true;
+}
+
+void LightStorage::lightmap_tap_sh_light(RID p_lightmap, const Vector3 &p_point, Color *r_sh) {
+	Lightmap *lm = lightmap_owner.get_or_null(p_lightmap);
+	ERR_FAIL_NULL(lm);
+	_lightmap_tap_sh(lm, p_point, r_sh);
+}
+
+// Godot-Noa: the probes of a lightmap resampled on a regular grid over its bounds, one cell per probe_grid_cell_size (the grid is
+// made coarser if it would get too big). The grid texture is 3D with seven slabs of the grid on top of each other (slab s holds the
+// SH numbers 4s to 4s+3 of the 9 * 3 = 27 numbers; the shader fetches each slab with the hardware filter). Cells outside of the
+// probes take the value of their nearest cells inside, so the edges do not fade to black.
+bool LightStorage::probe_grids_enabled() {
+	return GLOBAL_GET("rendering/lightmapping/lightmap_gi/per_pixel_probes");
+}
+
+RID LightStorage::lightmap_get_probe_grid(RID p_lightmap, Vector3i &r_size) {
+	Lightmap *lm = lightmap_owner.get_or_null(p_lightmap);
+	ERR_FAIL_NULL_V(lm, RID());
+	if (lm->probe_grid_texture.is_valid()) {
+		r_size = lm->probe_grid_size;
+		return lm->probe_grid_texture;
+	}
+	if (lm->probe_grid_failed || !lm->points.size() || !lm->bsp_tree.size() || !lm->tetrahedra.size() || lm->bounds.size.x <= 0.0 || lm->bounds.size.y <= 0.0 || lm->bounds.size.z <= 0.0) {
+		return RID();
+	}
+
+	const int max_cells = 1 << 18;
+	float cell = MAX(0.05f, float(GLOBAL_GET("rendering/lightmapping/lightmap_gi/probe_grid_cell_size")));
+	Vector3i size;
+	while (true) {
+		size = Vector3i(CLAMP(int(Math::ceil(lm->bounds.size.x / cell)), 2, 512), CLAMP(int(Math::ceil(lm->bounds.size.y / cell)), 2, 512), CLAMP(int(Math::ceil(lm->bounds.size.z / cell)), 2, 512));
+		if (int64_t(size.x) * size.y * size.z <= max_cells) {
+			break;
+		}
+		cell *= 1.25f;
+	}
+	const int count = size.x * size.y * size.z;
+
+	LocalVector<float> values; // 27 numbers per cell.
+	values.resize(count * 27);
+	LocalVector<uint8_t> valid;
+	valid.resize(count);
+	auto cell_index = [&](int x, int y, int z) { return (z * size.y + y) * size.x + x; };
+	int valid_count = 0;
+	for (int z = 0; z < size.z; z++) {
+		for (int y = 0; y < size.y; y++) {
+			for (int x = 0; x < size.x; x++) {
+				const Vector3 p = lm->bounds.position + lm->bounds.size * Vector3((x + 0.5f) / size.x, (y + 0.5f) / size.y, (z + 0.5f) / size.z);
+				Color sh[9];
+				const int at = cell_index(x, y, z);
+				const bool ok = _lightmap_tap_sh(lm, p, sh);
+				valid[at] = ok ? 1 : 0;
+				valid_count += ok ? 1 : 0;
+				for (int j = 0; j < 9; j++) {
+					values[at * 27 + j * 3 + 0] = sh[j].r;
+					values[at * 27 + j * 3 + 1] = sh[j].g;
+					values[at * 27 + j * 3 + 2] = sh[j].b;
+				}
+			}
+		}
+	}
+	if (valid_count == 0) {
+		lm->probe_grid_failed = true;
+		return RID();
+	}
+	// Spread the values into the cells outside of the probes, one layer of cells per pass.
+	for (int pass = 0; pass < 64 && valid_count < count; pass++) {
+		LocalVector<uint8_t> next;
+		next.resize(valid.size());
+		for (uint32_t i = 0; i < valid.size(); i++) {
+			next[i] = valid[i];
+		}
+		for (int z = 0; z < size.z; z++) {
+			for (int y = 0; y < size.y; y++) {
+				for (int x = 0; x < size.x; x++) {
+					const int at = cell_index(x, y, z);
+					if (valid[at]) {
+						continue;
+					}
+					float sum[27] = {};
+					int neighbors = 0;
+					const int offsets[6][3] = { { -1, 0, 0 }, { 1, 0, 0 }, { 0, -1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 } };
+					for (const int (&o)[3] : offsets) {
+						const int nx = x + o[0], ny = y + o[1], nz = z + o[2];
+						if (nx < 0 || ny < 0 || nz < 0 || nx >= size.x || ny >= size.y || nz >= size.z) {
+							continue;
+						}
+						const int n_at = cell_index(nx, ny, nz);
+						if (!valid[n_at]) {
+							continue;
+						}
+						for (int k = 0; k < 27; k++) {
+							sum[k] += values[n_at * 27 + k];
+						}
+						neighbors++;
+					}
+					if (neighbors > 0) {
+						for (int k = 0; k < 27; k++) {
+							values[at * 27 + k] = sum[k] / neighbors;
+						}
+						next[at] = 1;
+						valid_count++;
+					}
+				}
+			}
+		}
+		for (uint32_t i = 0; i < valid.size(); i++) {
+			valid[i] = next[i];
+		}
+	}
+
+	// Slab s, texel (x, y, s * size.z + z): numbers 4s .. 4s+3 of the cell (the 28th is zero).
+	Vector<uint8_t> data;
+	data.resize(size_t(count) * 7 * 4 * 2);
+	uint16_t *out = reinterpret_cast<uint16_t *>(data.ptrw());
+	for (int s = 0; s < 7; s++) {
+		for (int z = 0; z < size.z; z++) {
+			for (int y = 0; y < size.y; y++) {
+				for (int x = 0; x < size.x; x++) {
+					const int at = cell_index(x, y, z);
+					const size_t texel = (size_t(s * size.z + z) * size.y + y) * size.x + x;
+					for (int k = 0; k < 4; k++) {
+						const int n = s * 4 + k;
+						out[texel * 4 + k] = Math::make_half_float(n < 27 ? values[at * 27 + n] : 0.0f);
+					}
+				}
+			}
+		}
+	}
+
+	RD::TextureFormat tf;
+	tf.format = RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
+	tf.width = size.x;
+	tf.height = size.y;
+	tf.depth = size.z * 7;
+	tf.texture_type = RD::TEXTURE_TYPE_3D;
+	tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT;
+	Vector<Vector<uint8_t>> slices;
+	slices.push_back(data);
+	lm->probe_grid_texture = RD::get_singleton()->texture_create(tf, RD::TextureView(), slices);
+	lm->probe_grid_size = size;
+	return lm->probe_grid_texture;
 }
 
 bool LightStorage::lightmap_is_interior(RID p_lightmap) const {
@@ -2883,18 +3401,34 @@ RD::DataFormat LightStorage::get_shadow_atlas_depth_format(bool p_16_bits) {
 }
 
 uint32_t LightStorage::get_shadow_atlas_depth_usage_bits() {
-	return RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+	uint32_t bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+	if (singleton && singleton->static_shadow_cache_enabled) {
+		// The static shadow cache copies parts of the atlas out and back in.
+		bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+	}
+	return bits;
 }
 
 /* DIRECTIONAL SHADOW */
 
 void LightStorage::update_directional_shadow_atlas() {
+	const bool can_copy = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled");
+	if (directional_shadow.depth.is_valid() && directional_shadow.can_copy != can_copy) {
+		// The atlas has to be created with copy support (or without it again).
+		RD::get_singleton()->free_rid(directional_shadow.depth);
+		directional_shadow.depth = RID();
+		RendererSceneRenderRD::get_singleton()->base_uniforms_changed();
+	}
 	if (directional_shadow.depth.is_null() && directional_shadow.size > 0) {
 		RD::TextureFormat tf;
 		tf.format = get_shadow_atlas_depth_format(directional_shadow.use_16_bits);
 		tf.width = directional_shadow.size;
 		tf.height = directional_shadow.size;
 		tf.usage_bits = get_shadow_atlas_depth_usage_bits();
+		directional_shadow.can_copy = can_copy;
+		if (can_copy) {
+			tf.usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+		}
 
 		directional_shadow.depth = RD::get_singleton()->texture_create(tf, RD::TextureView());
 		Vector<RID> fb_tex;
@@ -2916,6 +3450,69 @@ void LightStorage::directional_shadow_atlas_set_size(int p_size, bool p_16_bits)
 		RD::get_singleton()->free_rid(directional_shadow.depth);
 		directional_shadow.depth = RID();
 		RendererSceneRenderRD::get_singleton()->base_uniforms_changed();
+	}
+}
+
+bool LightStorage::directional_shadow_copy_restore(RID p_light, int p_pass, uint64_t p_content_id, const Rect2i &p_rect) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(li, false);
+	ERR_FAIL_INDEX_V(p_pass, 4, false);
+	const LightInstance::FarSplitCopy &copy = li->far_split_copy[p_pass];
+	if (!directional_shadow.can_copy || directional_shadow.depth.is_null() || copy.texture.is_null() || copy.content_id != p_content_id || copy.size != p_rect.size) {
+		return false;
+	}
+	return RD::get_singleton()->texture_copy(copy.texture, directional_shadow.depth, Vector3(), Vector3(p_rect.position.x, p_rect.position.y, 0), Vector3(p_rect.size.x, p_rect.size.y, 1), 0, 0, 0, 0) == OK;
+}
+
+void LightStorage::directional_shadow_copy_queue_store(RID p_light, int p_pass, uint64_t p_content_id, const Rect2i &p_rect) {
+	if (!directional_shadow.can_copy) {
+		return;
+	}
+	FarSplitStore store;
+	store.light = p_light;
+	store.pass = p_pass;
+	store.content_id = p_content_id;
+	store.rect = p_rect;
+	far_split_stores.push_back(store);
+}
+
+void LightStorage::directional_shadow_copy_flush_stores() {
+	for (const FarSplitStore &store : far_split_stores) {
+		LightInstance *li = light_instance_owner.get_or_null(store.light);
+		if (!li || store.pass < 0 || store.pass >= 4 || directional_shadow.depth.is_null()) {
+			continue;
+		}
+		LightInstance::FarSplitCopy &copy = li->far_split_copy[store.pass];
+		if (copy.texture.is_valid() && copy.size != store.rect.size) {
+			RD::get_singleton()->free_rid(copy.texture);
+			copy.texture = RID();
+		}
+		if (copy.texture.is_null()) {
+			RD::TextureFormat tf;
+			tf.format = get_shadow_atlas_depth_format(directional_shadow.use_16_bits);
+			tf.width = store.rect.size.x;
+			tf.height = store.rect.size.y;
+			tf.usage_bits = RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+			copy.texture = RD::get_singleton()->texture_create(tf, RD::TextureView());
+			copy.size = store.rect.size;
+		}
+		copy.content_id = 0;
+		if (copy.texture.is_valid() && RD::get_singleton()->texture_copy(directional_shadow.depth, copy.texture, Vector3(store.rect.position.x, store.rect.position.y, 0), Vector3(), Vector3(store.rect.size.x, store.rect.size.y, 1), 0, 0, 0, 0) == OK) {
+			copy.content_id = store.content_id;
+		}
+	}
+	far_split_stores.clear();
+}
+
+void LightStorage::directional_shadow_copy_release(RID p_light, int p_pass) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light);
+	if (!li || p_pass < 0 || p_pass >= 4) {
+		return;
+	}
+	LightInstance::FarSplitCopy &copy = li->far_split_copy[p_pass];
+	if (copy.texture.is_valid()) {
+		RD::get_singleton()->free_rid(copy.texture);
+		copy = LightInstance::FarSplitCopy();
 	}
 }
 
@@ -3018,7 +3615,190 @@ RD::DataFormat LightStorage::get_cubemap_depth_format() {
 }
 
 uint32_t LightStorage::get_cubemap_depth_usage_bits() {
-	return RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT;
+	uint32_t bits = RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT;
+	if (singleton && singleton->static_shadow_cache_enabled) {
+		bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+	}
+	return bits;
+}
+
+/* STATIC SHADOW CACHE */
+
+uint32_t LightStorage::shadow_static_cache_extent(RID p_shadow_atlas, RID p_light_instance) {
+	// Has to match the rectangle the shadow renderers draw into.
+	ShadowAtlas *atlas = shadow_atlas_owner.get_or_null(p_shadow_atlas);
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!atlas || !li) {
+		return 0;
+	}
+	const HashMap<RID, uint32_t>::Iterator E = atlas->shadow_owners.find(p_light_instance);
+	if (!E) {
+		return 0;
+	}
+	const uint32_t key = E->value;
+	const uint32_t quadrant = (key >> QUADRANT_SHIFT) & 0x3;
+	const uint32_t subdivision = atlas->quadrants[quadrant].subdivision;
+	if (subdivision == 0) {
+		return 0;
+	}
+	const uint32_t shadow_size = (uint32_t(atlas->size) >> 1) / subdivision;
+	if (li->light_type == RSE::LIGHT_OMNI) {
+		if (light_omni_get_shadow_mode(li->light) == RSE::LIGHT_OMNI_SHADOW_CUBE) {
+			return shadow_size / 2;
+		}
+		return shadow_size > 2 ? shadow_size - 2 : 0;
+	}
+	return shadow_size;
+}
+
+bool LightStorage::shadow_static_cache_matches(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent) const {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!li || p_pass < 0 || p_pass >= 6) {
+		return false;
+	}
+	const LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	return copy.texture.is_valid() && copy.content_id == p_content_id && copy.extent == p_extent;
+}
+
+bool LightStorage::shadow_static_cache_can_store(RID p_light_instance, int p_pass, uint32_t p_extent) const {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!li || p_pass < 0 || p_pass >= 6 || p_extent == 0 || !static_shadow_cache_enabled || static_shadow_cache_failed) {
+		return false;
+	}
+	const LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	if (copy.texture.is_valid() && copy.extent == p_extent) {
+		return true; // Reuses the memory it already has.
+	}
+	const uint64_t bytes = uint64_t(p_extent) * p_extent * 4; // Worst case: 32 bit depth.
+	return static_shadow_cache_bytes - copy.bytes + bytes <= static_shadow_cache_budget;
+}
+
+void LightStorage::shadow_static_cache_release(RID p_light_instance) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!li) {
+		return;
+	}
+	bool had_copy = false;
+	for (int i = 0; i < 6; i++) {
+		LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[i];
+		if (copy.texture.is_valid()) {
+			RD::get_singleton()->free_rid(copy.texture);
+			static_shadow_cache_bytes -= MIN(static_shadow_cache_bytes, copy.bytes);
+			copy = LightInstance::StaticShadowCopy();
+			had_copy = true;
+		}
+	}
+	if (had_copy) {
+		static_shadow_cache_lights.erase(p_light_instance);
+	}
+}
+
+void LightStorage::shadow_static_cache_take_stats(RID p_light_instance, uint32_t &r_restores, uint32_t &r_stores) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	r_restores = 0;
+	r_stores = 0;
+	if (li) {
+		r_restores = li->static_shadow_restores;
+		r_stores = li->static_shadow_stores;
+		li->static_shadow_restores = 0;
+		li->static_shadow_stores = 0;
+	}
+}
+
+bool LightStorage::shadow_static_cache_lod_ok(RID p_light_instance, int p_pass, uint64_t p_lod_signature, uint64_t p_frame) const {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!li || p_pass < 0 || p_pass >= 6) {
+		return false;
+	}
+	const LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	return copy.lod_signature == p_lod_signature || (static_shadow_cache_lod_max_age > 0 && p_frame - copy.built_frame <= static_shadow_cache_lod_max_age);
+}
+
+void LightStorage::shadow_static_cache_sweep(uint64_t p_frame) {
+	// Copies that were not touched for ten seconds' worth of frames go away; the light is probably not redrawn anymore.
+	const uint64_t max_age = 600;
+	for (uint32_t i = 0; i < static_shadow_cache_lights.size();) {
+		const RID light = static_shadow_cache_lights[i];
+		LightInstance *li = light_instance_owner.get_or_null(light);
+		bool keep = false;
+		if (li) {
+			for (int j = 0; j < 6; j++) {
+				if (li->static_shadow_copy[j].texture.is_valid() && p_frame - li->static_shadow_copy[j].last_used_frame <= max_age) {
+					keep = true;
+				}
+			}
+		}
+		if (keep) {
+			i++;
+		} else {
+			if (li) {
+				shadow_static_cache_release(light); // Erases the entry from the list.
+			} else {
+				static_shadow_cache_lights.remove_at_unordered(i);
+			}
+		}
+	}
+}
+
+bool LightStorage::shadow_static_cache_restore(RID p_light_instance, int p_pass, uint64_t p_content_id, uint64_t p_lod_signature, uint32_t p_extent, RID p_dst_texture, const Vector2i &p_dst_pos, uint32_t p_dst_layer, uint64_t p_frame) {
+	if (!shadow_static_cache_matches(p_light_instance, p_pass, p_content_id, p_extent) || p_dst_texture.is_null()) {
+		return false;
+	}
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	if (!shadow_static_cache_lod_ok(p_light_instance, p_pass, p_lod_signature, p_frame)) {
+		return false;
+	}
+	li->static_shadow_restores++;
+	copy.last_used_frame = p_frame; // Keeps a copy that keeps being used from being swept.
+	return RD::get_singleton()->texture_copy(copy.texture, p_dst_texture, Vector3(), Vector3(p_dst_pos.x, p_dst_pos.y, 0), Vector3(p_extent, p_extent, 1), 0, 0, 0, p_dst_layer) == OK;
+}
+
+bool LightStorage::shadow_static_cache_store(RID p_light_instance, int p_pass, uint64_t p_content_id, uint64_t p_lod_signature, uint32_t p_extent, RID p_src_texture, const Vector2i &p_src_pos, uint32_t p_src_layer, uint64_t p_frame) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!li || p_pass < 0 || p_pass >= 6 || p_src_texture.is_null() || !shadow_static_cache_can_store(p_light_instance, p_pass, p_extent)) {
+		return false;
+	}
+	LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	copy.content_id = 0; // Not valid until the copy went through.
+	if (copy.texture.is_valid() && copy.extent != p_extent) {
+		RD::get_singleton()->free_rid(copy.texture);
+		static_shadow_cache_bytes -= MIN(static_shadow_cache_bytes, copy.bytes);
+		copy.texture = RID();
+		copy.bytes = 0;
+	}
+	if (copy.texture.is_null()) {
+		RD::TextureFormat tf = RD::get_singleton()->texture_get_format(p_src_texture);
+		tf.width = p_extent;
+		tf.height = p_extent;
+		tf.depth = 1;
+		tf.array_layers = 1;
+		tf.mipmaps = 1;
+		tf.texture_type = RD::TEXTURE_TYPE_2D;
+		tf.usage_bits = RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+		tf.shareable_formats.clear();
+		copy.texture = RD::get_singleton()->texture_create(tf, RD::TextureView());
+		if (copy.texture.is_null()) {
+			static_shadow_cache_failed = true;
+			return false;
+		}
+		copy.bytes = uint64_t(p_extent) * p_extent * (tf.format == RD::DATA_FORMAT_D16_UNORM ? 2 : 4);
+		static_shadow_cache_bytes += copy.bytes;
+		if (!static_shadow_cache_lights.has(p_light_instance)) {
+			static_shadow_cache_lights.push_back(p_light_instance);
+		}
+	}
+	copy.extent = p_extent;
+	if (RD::get_singleton()->texture_copy(p_src_texture, copy.texture, Vector3(p_src_pos.x, p_src_pos.y, 0), Vector3(), Vector3(p_extent, p_extent, 1), 0, 0, p_src_layer, 0) != OK) {
+		static_shadow_cache_failed = true;
+		return false;
+	}
+	copy.content_id = p_content_id;
+	copy.lod_signature = p_lod_signature;
+	copy.built_frame = p_frame;
+	copy.last_used_frame = p_frame;
+	li->static_shadow_stores++;
+	return true;
 }
 
 bool LightStorage::get_shadow_cubemaps_used() const {

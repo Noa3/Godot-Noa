@@ -583,6 +583,9 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
 
 	_register_requested_device_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME, true);
 	_register_requested_device_extension(VK_KHR_MULTIVIEW_EXTENSION_NAME, false);
+	if (GLOBAL_GET("godot_noa/memory/budget/vram_from_driver")) {
+		_register_requested_device_extension(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME, false);
+	}
 	_register_requested_device_extension(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME, false);
 	_register_requested_device_extension(VK_EXT_FRAGMENT_DENSITY_MAP_EXTENSION_NAME, false);
 	_register_requested_device_extension(VK_EXT_FRAGMENT_DENSITY_MAP_2_EXTENSION_NAME, false);
@@ -1797,6 +1800,10 @@ Error RenderingDeviceDriverVulkan::_initialize_allocator() {
 	// See GH-125146 for context.
 	if (physical_device_properties.vendorID == RenderingContextDriver::Vendor::VENDOR_AMD && physical_device_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
 		allocator_info.flags |= VMA_ALLOCATOR_CREATE_IGNORE_MAX_MEMORY_ALLOCATION_COUNT_BIT;
+	}
+	memory_budget_support = enabled_device_extension_names.has(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+	if (memory_budget_support) {
+		allocator_info.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
 	}
 	VkResult err = vmaCreateAllocator(&allocator_info, &allocator);
 	ERR_FAIL_COND_V_MSG(err, ERR_CANT_CREATE, vformat("Couldn't create Vulkan memory allocator (VkResult error %d).", err));
@@ -7966,6 +7973,30 @@ uint64_t RenderingDeviceDriverVulkan::get_total_memory_used() {
 
 uint64_t RenderingDeviceDriverVulkan::get_lazily_memory_used() {
 	return vmaCalculateLazilyAllocatedBytes(allocator);
+}
+
+uint64_t RenderingDeviceDriverVulkan::get_device_memory_budget() {
+	if (!memory_budget_support) {
+		return 0;
+	}
+	const VkPhysicalDeviceMemoryProperties *memory_properties = nullptr;
+	vmaGetMemoryProperties(allocator, &memory_properties);
+
+	// The largest device-local heap: the video memory of a dedicated GPU, the shared memory of an integrated one.
+	uint32_t heap = UINT32_MAX;
+	for (uint32_t i = 0; i < memory_properties->memoryHeapCount; i++) {
+		const VkMemoryHeap &candidate = memory_properties->memoryHeaps[i];
+		if ((candidate.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && (heap == UINT32_MAX || candidate.size > memory_properties->memoryHeaps[heap].size)) {
+			heap = i;
+		}
+	}
+	if (heap == UINT32_MAX) {
+		return 0;
+	}
+
+	VmaBudget *budgets = ALLOCA_ARRAY(VmaBudget, memory_properties->memoryHeapCount);
+	vmaGetHeapBudgets(allocator, budgets);
+	return budgets[heap].budget;
 }
 
 uint64_t RenderingDeviceDriverVulkan::limit_get(Limit p_limit) {

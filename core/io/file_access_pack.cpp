@@ -36,6 +36,7 @@
 #include "core/io/marshalls.h"
 #include "core/object/script_language.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/version.h"
 
@@ -601,6 +602,119 @@ static void _run_chunk_jobs(Vector<PackChunkJob> &p_jobs) {
 	}
 }
 
+// The last few unpacked blocks of method 5. A block is found again by the pack, its position and a hash of its
+// packed bytes (so a pack that was replaced on disk never serves old data).
+namespace {
+struct SharedBlockCacheEntry {
+	String pack;
+	uint64_t position = 0;
+	uint32_t hash = 0;
+	uint64_t stamp = 0;
+	Vector<uint8_t> data;
+};
+constexpr int SHARED_BLOCK_CACHE_SIZE = 8;
+constexpr uint32_t SHARED_BLOCK_CACHE_MAX_BYTES = 1024 * 1024;
+Mutex shared_block_cache_mutex;
+SharedBlockCacheEntry shared_block_cache[SHARED_BLOCK_CACHE_SIZE];
+uint64_t shared_block_cache_clock = 0;
+} // namespace
+
+// Method 5: this file is a piece of a block that several small files share. The body after the 16 byte header is the
+// reference (distance to the block record, unpacked and packed size of the block, start of the file in the block).
+String FileAccessPack::_open_shared_block(uint64_t p_packed_size) {
+	if (p_packed_size != PACK_BLOCK_REF_SIZE) {
+		return "the shared block reference is damaged.";
+	}
+	if (pf.bundle) {
+		return "shared blocks are not supported in sparse packs.";
+	}
+	uint8_t ref[PACK_BLOCK_REF_SIZE];
+	if (f->get_buffer(ref, PACK_BLOCK_REF_SIZE) != PACK_BLOCK_REF_SIZE) {
+		return "can't read the shared block reference.";
+	}
+	const int64_t distance = (int64_t)decode_uint64(ref);
+	const uint32_t block_unpacked = decode_uint32(ref + 8);
+	const uint32_t block_packed = decode_uint32(ref + 12);
+	const uint32_t start = decode_uint32(ref + 16);
+	if (block_unpacked == 0 || block_unpacked > PACK_BLOCK_MAX_UNPACKED || block_packed == 0 || block_packed > PACK_BLOCK_MAX_UNPACKED + 1024 * 1024 || (uint64_t)start + pf.size > block_unpacked) {
+		return "the shared block reference is damaged.";
+	}
+	if ((distance < 0 && (uint64_t)(-distance) > pf.offset) || (uint64_t)(distance < 0 ? 0 : distance) > (1ULL << 50)) {
+		return "the shared block reference points outside the pack.";
+	}
+	const uint64_t block_position = distance < 0 ? pf.offset - (uint64_t)(-distance) : pf.offset + (uint64_t)distance;
+
+	// Open the block record the way this file was opened (same pack, same key).
+	Error err = OK;
+	Ref<FileAccess> bf = FileAccess::open(pf.pack, FileAccess::READ, &err);
+	if (err != OK) {
+		return "can't open the pack to read the shared block.";
+	}
+	bf->seek(block_position);
+	if (pf.encrypted) {
+		Ref<FileAccessEncrypted> fae;
+		fae.instantiate();
+		if (fae->open_and_parse(bf, block_key, FileAccessEncrypted::MODE_READ, false) != OK) {
+			return "can't open the encrypted shared block.";
+		}
+		bf = fae;
+	}
+	uint8_t head[12];
+	if (bf->get_buffer(head, 12) != 12 || decode_uint32(head) != PACK_BLOCK_MAGIC || decode_uint32(head + 4) != block_unpacked || decode_uint32(head + 8) != block_packed) {
+		return "the shared block is damaged.";
+	}
+	if (bf->get_position() + block_packed > bf->get_length()) {
+		return "the shared block is cut off.";
+	}
+	Vector<uint8_t> packed;
+	packed.resize_uninitialized(block_packed);
+	if (bf->get_buffer(packed.ptrw(), block_packed) != block_packed) {
+		return "can't read the shared block.";
+	}
+	const uint32_t hash = hash_murmur3_buffer(packed.ptr(), block_packed);
+
+	unpacked.resize_uninitialized(pf.size);
+	{
+		MutexLock lock(shared_block_cache_mutex);
+		for (int i = 0; i < SHARED_BLOCK_CACHE_SIZE; i++) {
+			SharedBlockCacheEntry &e = shared_block_cache[i];
+			if (e.data.size() == (int64_t)block_unpacked && e.position == block_position && e.hash == hash && e.pack == pf.pack) {
+				e.stamp = ++shared_block_cache_clock;
+				if (pf.size) {
+					memcpy(unpacked.ptrw(), e.data.ptr() + start, pf.size);
+				}
+				in_memory = true;
+				return String();
+			}
+		}
+	}
+	Vector<uint8_t> block;
+	block.resize_uninitialized(block_unpacked);
+	if (Compression::decompress(block.ptrw(), block_unpacked, packed.ptr(), block_packed, Compression::MODE_ZSTD) != (int64_t)block_unpacked) {
+		return "can't unpack the shared block.";
+	}
+	if (pf.size) {
+		memcpy(unpacked.ptrw(), block.ptr() + start, pf.size);
+	}
+	if (block_unpacked <= SHARED_BLOCK_CACHE_MAX_BYTES) {
+		MutexLock lock(shared_block_cache_mutex);
+		int slot = 0;
+		for (int i = 0; i < SHARED_BLOCK_CACHE_SIZE; i++) {
+			if (shared_block_cache[i].stamp < shared_block_cache[slot].stamp) {
+				slot = i;
+			}
+		}
+		SharedBlockCacheEntry &e = shared_block_cache[slot];
+		e.pack = pf.pack;
+		e.position = block_position;
+		e.hash = hash;
+		e.stamp = ++shared_block_cache_clock;
+		e.data = block;
+	}
+	in_memory = true;
+	return String();
+}
+
 // Reads the header of a compressed file (magic, method, size of what follows). Method 1 is unpacked right away into
 // unpacked; method 2 reads the chunk table and leaves the chunks for _read_chunked().
 String FileAccessPack::_open_compressed() {
@@ -614,11 +728,15 @@ String FileAccessPack::_open_compressed() {
 	if (magic != PACK_COMPRESSED_MAGIC) {
 		return "the compressed data is damaged.";
 	}
-	if (method != PACK_COMPRESSED_METHOD_ZSTD && method != PACK_COMPRESSED_METHOD_ZSTD_CHUNKED && method != PACK_COMPRESSED_METHOD_ZSTD_CHUNKS && method != PACK_COMPRESSED_METHOD_ZSTD_CHUNKS_TRANSFORMED) {
+	if (method != PACK_COMPRESSED_METHOD_ZSTD && method != PACK_COMPRESSED_METHOD_ZSTD_CHUNKED && method != PACK_COMPRESSED_METHOD_ZSTD_CHUNKS && method != PACK_COMPRESSED_METHOD_ZSTD_CHUNKS_TRANSFORMED && method != PACK_COMPRESSED_METHOD_SHARED_BLOCK) {
 		return vformat("it was compressed with method %d, which this build does not know (made by a newer GodotN?).", (int)method);
 	}
 	if (pf.size > UINT32_MAX || packed_size > UINT32_MAX) {
 		return "the file is too large.";
+	}
+
+	if (method == PACK_COMPRESSED_METHOD_SHARED_BLOCK) {
+		return _open_shared_block(packed_size);
 	}
 
 	if (method == PACK_COMPRESSED_METHOD_ZSTD) {
@@ -881,6 +999,7 @@ FileAccessPack::FileAccessPack(const String &p_path, const PackedData::PackedFil
 			memcpy(key.ptrw(), script_encryption_key, 32);
 		}
 
+		block_key = key;
 		Error err = fae->open_and_parse(f, key, FileAccessEncrypted::MODE_READ, false);
 		ERR_FAIL_COND_MSG(err != OK, vformat(R"(Can't open encrypted pack-referenced file "%s" from pack "%s" due to error "%s".)", p_path, pf.pack, error_names[err]));
 		f = fae;

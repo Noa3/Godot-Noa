@@ -71,6 +71,12 @@
 				Number of cells along one side of the level's window, 0 when the level is not in use.
 			</description>
 		</method>
+		<method name="get_pending_steps" qualifiers="const">
+			<return type="int" />
+			<description>
+				How many time steps (counted per window) are still queued, which is more than zero while a catch-up runs over several frames, see [member catch_up_steps].
+			</description>
+		</method>
 		<method name="get_recorded_events" qualifiers="const">
 			<return type="Array" />
 			<description>
@@ -97,10 +103,17 @@
 				[code]true[/code] when the device is set up and the window has been placed.
 			</description>
 		</method>
+		<method name="request_samples">
+			<return type="bool" />
+			<param index="0" name="points" type="PackedVector3Array" />
+			<description>
+				Asks for the state of the ground at a few world points (at most 1024) without reading whole textures: every point is a single cell of the finest window that covers it, the device hands the cells back a frame or two later, and [signal samples_ready] is emitted. Use it where a script needs to know how wet or snowy the ground is at some places (puddles, footstep sounds, gameplay). The result reflects the map as of the last flush; steps of a long catch-up that are still queued ([method get_pending_steps]) are not in it. Returns [code]false[/code] if the previous request has not arrived yet, [param points] is empty, or the map is not ready.
+			</description>
+		</method>
 		<method name="request_state_bytes">
 			<return type="void" />
 			<description>
-				Starts saving the state of the map into bytes (for the save system). Nothing waits: on the GPU the textures are read back by the device a frame or two later and packed (zstd) on a worker thread, and then [signal state_bytes_ready] is emitted with the bytes (empty if reading failed). The CPU backend only copies its arrays and packs them on a worker thread too. Only the two windows around the target are in the bytes; for a world that must remember more, save the recorded events instead ([method get_recorded_events]) and replay them with [method apply_event]. Replaying an old [code]advance[/code] is done in steps of half a second, so a long replay costs one step per half second of game time.
+				Starts saving the state of the map into bytes (for the save system). Nothing waits (if steps of a catch-up are still queued, see [member catch_up_steps], the save starts when they are done): on the GPU the textures are read back by the device a frame or two later and packed (zstd) on a worker thread, and then [signal state_bytes_ready] is emitted with the bytes (empty if reading failed). The CPU backend only copies its arrays and packs them on a worker thread too. Only the two windows around the target are in the bytes; for a world that must remember more, save the recorded events instead ([method get_recorded_events]) and replay them with [method apply_event]. Replaying an old [code]advance[/code] is done in steps of half a second, so a long replay costs one step per half second of game time.
 			</description>
 		</method>
 		<method name="restore_state_bytes">
@@ -154,6 +167,9 @@
 	<members>
 		<member name="auto_advance" type="bool" setter="set_auto_advance" getter="is_auto_advance" default="true">
 			Calls [method advance] every frame.
+		</member>
+		<member name="catch_up_steps" type="int" setter="set_catch_up_steps" getter="get_catch_up_steps" default="64">
+			The most time steps (rain, drying, snow, water flow; counted per window) that are given to the GPU in one frame. A long catch-up, like [method advance] with a large time, a replay of recorded events, or a time skip, would otherwise queue thousands of steps in a single frame, which a weak GPU does not survive (the driver gives up and the device is lost). The rest stays queued and is done over the next frames, so the map is a little behind during a catch-up. The CPU backend uses an eighth of this per frame. [method flush] and reading the state back still finish everything before they return, in slices that wait for the GPU in between.
 		</member>
 		<member name="coarse_cell" type="float" setter="set_coarse_cell" getter="get_coarse_cell" default="0.04">
 			Size of a cell of the coarse window in metres.
@@ -226,6 +242,13 @@
 		</member>
 	</members>
 	<signals>
+		<signal name="samples_ready">
+			<param index="0" name="points" type="PackedVector3Array" />
+			<param index="1" name="data" type="PackedFloat32Array" />
+			<description>
+				Emitted when [method request_samples] has its answer. [param data] holds five floats per point, in the order of [param points]: [code]covered[/code] (1 if a window covers the point, otherwise all five are 0), [code]displacement[/code] (m, negative = pressed in), [code]moisture[/code] (0..2), [code]water[/code] (standing water, m) and [code]snow[/code] (m). The array is empty if reading failed.
+			</description>
+		</signal>
 		<signal name="state_bytes_ready">
 			<param index="0" name="bytes" type="PackedByteArray" />
 			<description>

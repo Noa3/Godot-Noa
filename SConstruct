@@ -211,6 +211,13 @@ opts.Add(BoolVariable("webgpu", "Enable the WebGPU rendering driver on supported
 opts.Add(BoolVariable("use_volk", "Use the volk library to load the Vulkan loader dynamically", True))
 opts.Add(
     BoolVariable(
+        "light_budget",
+        "Build the Light Budget (bounded cost for very many lights, Forward+). Disable to leave its shader code out of the binary",
+        True,
+    )
+)
+opts.Add(
+    BoolVariable(
         "raytracing",
         "Build the NVIDIA-derived ray tracing / path tracing renderer (Forward+, Vulkan). Disable to leave it out of the binary",
         True,
@@ -747,6 +754,9 @@ if env["build_profile"] != "":
     except FileNotFoundError:
         print_error(f'Feature build profile not found at: "{env["build_profile"]}"')
         Exit(255)
+
+if env["light_budget"]:
+    env.Append(CPPDEFINES=["LIGHT_BUDGET_ENABLED"])
 
 # Must come after the build profile is applied, which can turn raytracing off.
 if not env["raytracing"]:
@@ -1398,6 +1408,10 @@ if env.editor_build:
 SConscript("drivers/SCsub")
 
 SConscript("platform/SCsub")
+if env["tests"]:
+    # doctest 2.5.3 numbers its anonymous test objects with __LINE__ for clang 22 and newer, which collides when two test headers put a
+    # TEST_CASE on the same line number of the one translation unit that includes them all.
+    env.Append(CPPDEFINES=[("DOCTEST_COUNTER", "__COUNTER__")])
 SConscript("modules/SCsub")
 if env["tests"]:
     SConscript("tests/SCsub")

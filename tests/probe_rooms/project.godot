@@ -1,0 +1,14 @@
+; Godot-Noa test project for reflection probes tied to rooms (RoomCulling3D, setting rendering/reflections/reflection_probe/room_isolation), see docs/godot-noa/PROBE_ROOMS.md
+config_version=5
+
+[application]
+
+config/name="probe_rooms"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]

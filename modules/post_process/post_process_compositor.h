@@ -89,9 +89,28 @@ class PostProcessCompositorEffect : public CompositorEffect {
 		float reach = 0.8f;
 		float fade_distance = 0.0f;
 		int samples = 48;
+		bool use_shadow_map = false; // Follow the shadow map of the sun instead of what the screen shows.
+		float shadow_anisotropy = 0.6f;
+		float shadow_distance = 100.0f;
+		int shadow_samples = 24;
+		int shadow_downscale = 2;
 		bool sun_valid = false;
+		bool sun_shadow = false; // The sun is a light that casts shadows.
 		Vector3 sun_direction; // Towards the sun, in world space.
 		Color sun_color;
+	};
+
+	// Matches the push constant of post_process_god_rays_shadow.glsl.
+	struct GodRaysShadowParams {
+		int32_t size[2] = { 0, 0 };
+		int32_t full_size[2] = { 0, 0 };
+		float ray[4] = { 0, 0, 0, 0 };
+		float sun_view[4] = { 0, 0, 0, 0 };
+		float shape[4] = { 0, 0, 0, 0 };
+		float phase[4] = { 0, 0, 0, 0 };
+		float tint[4] = { 0, 0, 0, 0 };
+		float depth[4] = { 0, 0, 0, 0 };
+		float scale[4] = { 1, 1, 0, 0 };
 	};
 
 	// Matches the push constant of post_process_god_rays.glsl.
@@ -138,6 +157,7 @@ private:
 	bool warned_unsupported = false;
 
 	void _run_exposure(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_map_a, RID p_map_b, RID p_map_raw, RID p_reference, const Size2i &p_size, const LocalExposure &p_exposure, float p_luminance_multiplier, float p_dither, uint32_t p_frame);
+	bool _run_god_rays_shadow(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_shafts, RID p_depth, const Size2i &p_size, const GodRays &p_rays, const RenderSceneData *p_scene_data, uint32_t p_view, uint32_t p_light_count, float p_luminance_multiplier, bool p_temporal, uint32_t p_frame);
 	bool _run_god_rays(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_shafts, RID p_depth, const Size2i &p_size, const GodRays &p_rays, const RenderSceneData *p_scene_data, uint32_t p_view, float p_luminance_multiplier);
 	void _render(int p_effect_callback_type, const RenderData *p_render_data);
 
@@ -149,7 +169,7 @@ public:
 	// Takes over the values of a blended profile. Returns true if any effect is visible.
 	bool set_profile(const Ref<PostProcessProfile> &p_profile);
 	// The sun the light shafts come from (towards the sun in world space, and its colour). Not valid: no shafts.
-	void set_sun(bool p_valid, const Vector3 &p_direction, const Color &p_color);
+	void set_sun(bool p_valid, const Vector3 &p_direction, const Color &p_color, bool p_casts_shadow = false);
 	// The user-made shaders, in the order they are applied. Returns true if there is anything to run.
 	bool set_custom_passes(const Vector<CustomPass> &p_passes);
 	~PostProcessCompositorEffect();

@@ -1,0 +1,11 @@
+; Engine configuration file for the path tracing alpha-clip measurement (Godot-Noa).
+config_version=5
+
+[application]
+
+config/name="pt_alpha"
+run/main_scene=""
+
+[rendering]
+
+raytracing/enabled=true

@@ -65,12 +65,31 @@ PostProcessShaderState::PostProcessShaderState() {
 	for (int i = 0; i < GOD_RAYS_MAX; i++) {
 		god_rays_pipelines[i] = RD::get_singleton()->compute_pipeline_create(god_rays_shader.version_get_shader(god_rays_version, i));
 	}
+
+	Vector<String> god_rays_shadow_modes;
+	god_rays_shadow_modes.push_back("\n#define MODE_SHAFTS\n");
+	god_rays_shadow_modes.push_back("\n#define MODE_APPLY\n");
+	god_rays_shadow_shader.initialize(god_rays_shadow_modes);
+	god_rays_shadow_version = god_rays_shadow_shader.version_create();
+	for (int i = 0; i < GOD_RAYS_SHADOW_MAX; i++) {
+		god_rays_shadow_pipelines[i] = RD::get_singleton()->compute_pipeline_create(god_rays_shadow_shader.version_get_shader(god_rays_shadow_version, i));
+	}
+
+	// The same settings as the sampler of the scene shaders for the directional shadow atlas.
+	RD::SamplerState compare;
+	compare.mag_filter = RD::SAMPLER_FILTER_LINEAR;
+	compare.min_filter = RD::SAMPLER_FILTER_LINEAR;
+	compare.enable_compare = true;
+	compare.compare_op = RD::COMPARE_OP_GREATER;
+	shadow_sampler = RD::get_singleton()->sampler_create(compare);
 }
 
 PostProcessShaderState::~PostProcessShaderState() {
 	shader.version_free(version);
 	exposure_shader.version_free(exposure_version);
 	god_rays_shader.version_free(god_rays_version);
+	god_rays_shadow_shader.version_free(god_rays_shadow_version);
+	RD::get_singleton()->free_rid(shadow_sampler);
 }
 
 PostProcessShaderState *PostProcessShaderState::get_or_create() {

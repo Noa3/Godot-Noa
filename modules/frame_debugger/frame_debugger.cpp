@@ -30,6 +30,7 @@
 
 #include "frame_debugger.h"
 
+#include "culling_view.h"
 #include "frame_recorder.h"
 
 #include "core/config/engine.h"
@@ -141,6 +142,14 @@ Error FrameDebugger::_parse_message(void *p_user, const String &p_msg, const Arr
 		}
 		self->image_requested_by_editor = true;
 		self->recorder->request_image(p_args[0], p_args[1]);
+		return OK;
+	}
+	if (p_msg == "culling_set") {
+		// Works with every renderer: the culling happens on the CPU before the renderer comes in.
+		ERR_FAIL_COND_V(p_args.is_empty(), ERR_INVALID_PARAMETER);
+		CullingView *view = CullingView::get_singleton();
+		ERR_FAIL_NULL_V(view, ERR_UNCONFIGURED);
+		view->apply_editor_config(p_args[0]);
 		return OK;
 	}
 	r_captured = false;

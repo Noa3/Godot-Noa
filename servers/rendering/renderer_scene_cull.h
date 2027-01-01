@@ -40,6 +40,7 @@
 #include "core/templates/rid_owner.h"
 #include "core/templates/self_list.h"
 #include "servers/rendering/instance_uniforms.h"
+#include "servers/rendering/renderer_culling_debug.h"
 #include "servers/rendering/renderer_scene_occlusion_cull.h"
 #include "servers/rendering/renderer_scene_render.h"
 #include "servers/rendering/rendering_method.h"
@@ -1315,7 +1316,22 @@ public:
 		bool small_object_ortho = false;
 		bool small_object_shadows = false;
 		Vector3 cam_forward;
+
+#ifdef DEBUG_ENABLED
+		// Godot-Noa: culling view of the Frame Debugger (CullingDebug). Only set while it watches this viewport.
+		bool debug_record = false;
+		uint32_t debug_box_mask = 0;
+#endif
 	};
+
+#ifdef DEBUG_ENABLED
+	// Godot-Noa: notes why one geometry instance was (not) drawn for the culling view. Only called while the view is on.
+	static void _culling_debug_record(const CullData &p_cull_data, CullingDebug::Batch &r_batch, const InstanceData &p_idata, const InstanceBounds &p_bounds, bool p_passed, CullingDebug::Reason p_reason);
+
+	CullingDebug *culling_debug = nullptr;
+	// Set by render_camera() around _render_scene() for the watched viewport, inactive otherwise (reflection probes, other viewports).
+	CullingDebug::Pass culling_debug_pass;
+#endif
 
 	// Godot-Noa: small object culling, see _scene_cull.
 	static bool _is_small_object_culled(const CullData &p_cull_data, InstanceData &r_idata, const InstanceBounds &p_bounds);

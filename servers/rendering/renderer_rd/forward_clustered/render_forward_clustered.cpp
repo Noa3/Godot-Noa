@@ -740,6 +740,10 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 				RD::get_singleton()->draw_list_draw(draw_list, false, mesh_storage->mesh_surface_get_vertex_count(mesh_surface), instance_count * 6);
 			} else if (indirect) {
 				RD::get_singleton()->draw_list_draw_indirect(draw_list, index_array_rd.is_valid(), mesh_storage->_multimesh_get_command_buffer_rd_rid(surf->owner->data->base), surf->surface_index * sizeof(uint32_t) * mesh_storage->INDIRECT_MULTIMESH_COMMAND_STRIDE, 1, 0);
+			} else if (const RendererRD::MeshStorage::ClusterDraw *cluster_draw = mesh_storage->mesh_surface_get_cluster_draw(mesh_surface)) {
+				// Godot-Noa, BBMesh GPU path: the clusters were selected and culled by a compute shader.
+				const int set = (p_pass_mode == PASS_MODE_SHADOW || p_pass_mode == PASS_MODE_SHADOW_DP) ? 1 : 0;
+				RD::get_singleton()->draw_list_draw_indirect_count(draw_list, index_array_rd.is_valid(), cluster_draw->commands[set], 0, cluster_draw->counts[set], 0, cluster_draw->max_draw_count, sizeof(uint32_t) * 5);
 			} else if (living_only_commands.is_valid()) {
 				RD::get_singleton()->draw_list_draw_indirect(draw_list, index_array_rd.is_valid(), living_only_commands, surf->surface_index * sizeof(uint32_t) * mesh_storage->INDIRECT_MULTIMESH_COMMAND_STRIDE, 1, 0);
 			} else {

@@ -182,6 +182,11 @@ class PostProcessGodRays : public PostProcessOverride {
 	int samples = 48;
 	bool use_directional_light = true;
 	Vector3 sun_direction = Vector3(0.3f, 0.6f, 0.7f);
+	bool use_shadow_map = false;
+	float shadow_anisotropy = 0.6f;
+	float shadow_distance = 100.0f;
+	int shadow_samples = 24;
+	int shadow_downscale = 2;
 
 protected:
 	static void _bind_methods();
@@ -203,6 +208,16 @@ public:
 	bool get_use_directional_light() const;
 	void set_sun_direction(const Vector3 &p_direction);
 	Vector3 get_sun_direction() const;
+	void set_use_shadow_map(bool p_use);
+	bool get_use_shadow_map() const;
+	void set_shadow_anisotropy(float p_anisotropy);
+	float get_shadow_anisotropy() const;
+	void set_shadow_distance(float p_distance);
+	float get_shadow_distance() const;
+	void set_shadow_samples(int p_samples);
+	int get_shadow_samples() const;
+	void set_shadow_downscale(int p_downscale);
+	int get_shadow_downscale() const;
 
 	PostProcessGodRays();
 };

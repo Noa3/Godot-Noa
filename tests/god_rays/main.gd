@@ -10,6 +10,19 @@ extends Node3D
 #   --reach=<0.1..1>      reach of the shafts (default 0.8)
 #   --samples=<n>         samples per pixel (default 48)
 #   --fade=<m>            fade distance (default 20)
+#   --shadow              follow the shadow map of the sun (Forward+ and Mobile) instead of the screen
+#   --sdist=<m>           longest march of the shadow version (default 100)
+#   --ssamples=<n>        steps per pixel of the shadow version (default 24)
+#   --down=<1..4>         pixels per shaft pixel of the shadow version (default 2)
+#   --aniso=<0..0.95>     how much the light scatters toward the sun in the shadow version (default 0.6)
+#   --slats               a fence of upright slats in front of the camera, for the light to fall through
+#   --hut                 a closed hut around the camera with a window in the right wall; use with --azimuth=90, the
+#                         sun is then hidden and off the screen and the light falls through the window
+#   --side                a fence of slats along the right side of the view; use with --azimuth=90 for light falling
+#                         through it across the view, with the sun off the screen
+#   --seq=<n>             save n frames named <out>_<i>.png, turning the camera by --turn degrees between frames
+#   --turn=<deg>          turn per frame of the sequence (default 0.25)
+#   --taa                 anti-aliasing with temporal accumulation (the shadow version then varies its noise per frame)
 #   --manual              do not use the light, use a direction of the override instead
 #   --disabled            turn the PostProcess singleton off
 #   --scale=<0.5..1>      render scale of the 3D view (default 1)
@@ -27,6 +40,17 @@ func _ready() -> void:
 	var reach := 0.8
 	var samples := 48
 	var fade := 20.0
+	var shadow := false
+	var slats := false
+	var side := false
+	var hut := false
+	var seq := 0
+	var turn := 0.25
+	var taa := false
+	var sdist := 100.0
+	var ssamples := 24
+	var down := 2
+	var aniso := 0.6
 	var manual := false
 	var disabled := false
 	var night := false
@@ -51,6 +75,28 @@ func _ready() -> void:
 			samples = int(a.substr(10))
 		elif a.begins_with("--fade="):
 			fade = float(a.substr(7))
+		elif a.begins_with("--seq="):
+			seq = int(a.substr(6))
+		elif a.begins_with("--turn="):
+			turn = float(a.substr(7))
+		elif a == "--taa":
+			taa = true
+		elif a == "--hut":
+			hut = true
+		elif a == "--side":
+			side = true
+		elif a == "--slats":
+			slats = true
+		elif a == "--shadow":
+			shadow = true
+		elif a.begins_with("--sdist="):
+			sdist = float(a.substr(8))
+		elif a.begins_with("--ssamples="):
+			ssamples = int(a.substr(11))
+		elif a.begins_with("--down="):
+			down = int(a.substr(7))
+		elif a.begins_with("--aniso="):
+			aniso = float(a.substr(8))
 		elif a == "--manual":
 			manual = true
 		elif a == "--disabled":
@@ -119,6 +165,47 @@ func _ready() -> void:
 	wall.material_override = dark
 	wall.position = Vector3(8.0, 4.0, -40.0)
 	add_child(wall)
+	if slats:
+		for i in 25:
+			var slat := MeshInstance3D.new()
+			var sm := BoxMesh.new()
+			sm.size = Vector3(0.3, 7.0, 0.3)
+			slat.mesh = sm
+			slat.material_override = dark
+			slat.position = Vector3(-12.0 + i * 1.0, 3.5, -7.0)
+			add_child(slat)
+	if side:
+		for i in 40:
+			var slat := MeshInstance3D.new()
+			var sm := BoxMesh.new()
+			sm.size = Vector3(0.3, 9.0, 0.3)
+			slat.mesh = sm
+			slat.material_override = dark
+			slat.position = Vector3(7.0, 4.5, 3.0 - i * 1.0)
+			add_child(slat)
+	if hut:
+		env.ambient_light_energy = 0.2
+		var wall_mat := StandardMaterial3D.new()
+		wall_mat.albedo_color = Color(0.55, 0.5, 0.45)
+		# x, y, z of the center and the size of every piece: back, left, front, roof, right wall around the window.
+		var pieces := [
+			[Vector3(0, 2.5, -10), Vector3(12.3, 5, 0.3)],
+			[Vector3(-6, 2.5, -3), Vector3(0.3, 5, 14)],
+			[Vector3(0, 2.5, 4), Vector3(12.3, 5, 0.3)],
+			[Vector3(0, 5.1, -3), Vector3(12.3, 0.3, 14.3)],
+			[Vector3(6, 0.5, -3), Vector3(0.3, 1, 14)],
+			[Vector3(6, 4.5, -3), Vector3(0.3, 1, 14)],
+			[Vector3(6, 2.5, -7.3), Vector3(0.3, 3, 5.4)],
+			[Vector3(6, 2.5, 0.3), Vector3(0.3, 3, 7.4)],
+		]
+		for piece in pieces:
+			var box := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = piece[1]
+			box.mesh = bm
+			box.material_override = wall_mat
+			box.position = piece[0]
+			add_child(box)
 	var near := MeshInstance3D.new()
 	var nm := BoxMesh.new()
 	nm.size = Vector3(1, 1, 1)
@@ -133,6 +220,8 @@ func _ready() -> void:
 	add_child(cam)
 	cam.current = true
 	get_viewport().scaling_3d_scale = scale
+	if taa:
+		get_viewport().use_taa = true
 
 	if rays >= 0.0:
 		var god := PostProcessGodRays.new()
@@ -141,6 +230,11 @@ func _ready() -> void:
 		god.reach = reach
 		god.samples = samples
 		god.fade_distance = fade
+		god.use_shadow_map = shadow
+		god.shadow_distance = sdist
+		god.shadow_samples = ssamples
+		god.shadow_downscale = down
+		god.shadow_anisotropy = aniso
 		if manual:
 			god.use_directional_light = false
 			god.sun_direction = to_sun
@@ -160,6 +254,15 @@ func _ready() -> void:
 		for i in timing:
 			await RenderingServer.frame_post_draw
 		print("FRAME_MS ", float(Time.get_ticks_usec() - t0) / 1000.0 / timing)
+	if seq > 0:
+		for i in seq:
+			cam.rotation_degrees.y = yaw + turn * i
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(out.get_basename() + "_%03d.png" % i)
+		print("SAVED sequence ", out)
+		get_tree().quit()
+		return
 	var image := get_viewport().get_texture().get_image()
 	image.save_png(out)
 	print("SAVED ", out)

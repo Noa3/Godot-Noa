@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "culling_view.h"
 #include "frame_debugger.h"
 
 #include "core/object/class_db.h"
@@ -41,7 +42,9 @@
 void initialize_frame_debugger_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(FrameDebugger);
+		GDREGISTER_CLASS(CullingView);
 		FrameDebugger::initialize();
+		CullingView::initialize();
 	}
 #ifdef TOOLS_ENABLED
 	else if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
@@ -52,6 +55,7 @@ void initialize_frame_debugger_module(ModuleInitializationLevel p_level) {
 
 void uninitialize_frame_debugger_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		CullingView::deinitialize();
 		FrameDebugger::deinitialize();
 	}
 }

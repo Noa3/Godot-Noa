@@ -9032,6 +9032,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["rendering/camera/auto_exposure/measure_whole_picture"] = true;
 	settings["rendering/textures/detail_normal/whiteout_blend"] = true;
 	settings["rendering/textures/triplanar/whiteout_normal_blend"] = true;
+	settings["rendering/textures/height_map/explicit_derivatives"] = true;
 	settings["rendering/environment/subsurface_scattering/round_kernel"] = true;
 	settings["rendering/environment/subsurface_scattering/depth_aware"] = true;
 	settings["rendering/environment/subsurface_scattering/wrap_light"] = true;

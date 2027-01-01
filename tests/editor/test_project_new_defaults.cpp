@@ -100,8 +100,9 @@ TEST_CASE("[Editor][ProjectManager] The photo look settings reach project.godot"
 	CHECK(bool(cf->get_value("rendering", "quality/auto_level", false)));
 	CHECK(bool(cf->get_value("rendering", "quality/auto_level_step_down", false)));
 	CHECK(String(cf->get_value("rendering", "environment/defaults/default_environment", "")) == "res://default_env.tres");
-	// The settings of the photo look are the automatic level only; the environment setting is added by the dialog, and only when the template has none.
-	CHECK(ProjectPhotoLook::get_settings().size() == 2);
+	// The settings of the photo look are the automatic level and the path tracing bounces; the environment setting is added by the dialog, and only when the template has none.
+	CHECK(ProjectPhotoLook::get_settings().size() == 3);
+	CHECK(int(cf->get_value("rendering", "pathtracing/max_diffuse_bounces", 0)) == 4);
 	CHECK_FALSE(ProjectPhotoLook::get_settings().has(ProjectPhotoLook::get_environment_setting()));
 }
 
@@ -125,6 +126,10 @@ TEST_CASE("[Editor][ProjectManager] The photo look environment loads and has the
 	CHECK(env->get_ssao_method() == Environment::SSAO_METHOD_GTAO);
 	CHECK(env->is_ssil_enabled());
 	CHECK(env->is_glow_enabled());
+	// Path tracing stays off, but when it is switched on it starts with enough samples to converge.
+	CHECK_FALSE(env->is_pathtracing_enabled());
+	CHECK(env->get_pathtracing_samples_per_pixel() == 8);
+	CHECK(env->get_pathtracing_max_bounces() == 6);
 }
 
 TEST_CASE("[Editor][ProjectManager] Writing the photo look environment never replaces a file that is there") {

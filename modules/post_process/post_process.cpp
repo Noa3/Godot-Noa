@@ -306,13 +306,14 @@ void PostProcess::_update_sun(Camera3D *p_camera, CameraState &p_state) {
 			// A dimmed light (evening, night) dims the shafts with it.
 			const float energy = CLAMP(sun->get_param(Light3D::PARAM_ENERGY), 0.0f, 1.0f);
 			const Color color = sun->get_color();
-			p_state.effect->set_sun(true, direction, Color(color.r * energy, color.g * energy, color.b * energy));
+			p_state.effect->set_sun(true, direction, Color(color.r * energy, color.g * energy, color.b * energy), sun->has_shadow());
 		} else {
 			p_state.effect->set_sun(false, Vector3(), Color());
 		}
 	} else {
 		const Vector3 direction = rays->get_sun_direction();
-		p_state.effect->set_sun(direction.length_squared() > 0.0001f, direction.normalized(), Color(1, 1, 1));
+		// The shader finds the light that points this way; without one the air is lit everywhere.
+		p_state.effect->set_sun(direction.length_squared() > 0.0001f, direction.normalized(), Color(1, 1, 1), true);
 	}
 }
 

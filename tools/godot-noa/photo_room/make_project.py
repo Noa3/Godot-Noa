@@ -77,6 +77,13 @@ def main():
     p.add_argument("--dest", required=True)
     p.add_argument("--assets", required=True)
     p.add_argument("--repo", default=os.path.abspath(os.path.join(HERE, "..", "..", "..")))
+    p.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="an extra project setting, e.g. rendering/pathtracing/max_diffuse_bounces=7",
+    )
     args = p.parse_args()
 
     all_initial, new_initial = initial_settings(args.repo)
@@ -90,6 +97,10 @@ def main():
     if args.mode == "pt":
         settings["rendering/raytracing/enabled"] = "true"
         settings["rendering/raytracing/default_mode"] = "2"
+
+    for item in args.set:
+        key, _, value = item.partition("=")
+        settings[key] = value
 
     os.makedirs(args.dest, exist_ok=True)
     for name in ("main.tscn", "main.gd"):

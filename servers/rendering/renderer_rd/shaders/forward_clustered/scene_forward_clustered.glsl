@@ -1352,6 +1352,14 @@ void fragment_shader(in SceneData scene_data) {
 	float ao = 1.0;
 	float ao_light_affect = 0.0;
 
+#ifdef SUN_SHADOW_USED
+	float sun_shadow = 1.0;
+#endif
+#ifdef SUN_DIRECTION_USED
+	// The first directional light, in view space, pointing to the light.
+	vec3 sun_direction = scene_data.directional_light_count > 0u ? directional_lights.data[0].direction : vec3(0.0);
+#endif
+
 	float alpha_highp = float(instances.data[instance_index].flags >> INSTANCE_FLAGS_FADE_SHIFT) / float(255.0);
 
 #ifdef TANGENT_USED
@@ -3127,6 +3135,12 @@ void fragment_shader(in SceneData scene_data) {
 #endif
 
 			blur_shadow(shadow);
+
+#ifdef SUN_SHADOW_USED
+			if (i == 0u) {
+				shadow *= clamp(sun_shadow, 0.0, 1.0);
+			}
+#endif
 
 #ifdef DEBUG_DRAW_PSSM_SPLITS
 			vec3 tint = vec3(1.0);

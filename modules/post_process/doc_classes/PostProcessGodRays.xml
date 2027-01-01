@@ -8,7 +8,8 @@
 		The effect needs no volumetric fog and no shadow maps, so it costs the same however many lights the scene has. The price is one pass at half the screen size ([member samples] texture reads per pixel) plus one full-size pass. The sun must be in front of the camera: when the camera turns away, the shafts fade out.
 		By default the sun is the strongest visible [DirectionalLight3D] in the world of the camera; its energy (up to [code]1[/code]) dims the shafts, so an evening or night light dims them too. Set [member use_directional_light] to [code]false[/code] and [member sun_direction] to use a direction of your own.
 		The effect is off unless a [PostProcessVolume3D] with a profile that contains it reaches the camera, so existing projects look the same. It needs the Forward+ or Mobile renderer, like the other post-processing effects.
-		[b]Note:[/b] This effect works on the picture. It does not light fog in the air, and it does not know the shape of clouds. For shafts that fall through a window into a dusty room, use the volumetric fog of [Environment] together with a shadow-casting light.
+		[b]Note:[/b] By default this effect works on the picture. It does not light fog in the air, and it does not know the shape of clouds. For shafts that fall through a window into a dusty room, use the volumetric fog of [Environment] together with a shadow-casting light, or turn on [member use_shadow_map].
+		With [member use_shadow_map] the shafts follow the real shadow of the sun instead: for every pixel a short ray marches from the camera to the surface (or to [member shadow_distance] in front of the sky) and asks the shadow map of the sun at every step, so shafts also appear in front of a building that covers no sky, through windows and under trees seen from the side. The march runs at reduced size ([member shadow_downscale]) with a different start for every pixel and is brought to full size with weights that follow the depth, so it does not blur over edges. The steps are placed where the air lets most light through, and with temporal anti-aliasing on the start changes every frame so the anti-aliasing removes the grain. Every step is a shadow lookup per pixel: on weak devices use a larger [member shadow_downscale] and fewer [member shadow_samples]. It needs a [DirectionalLight3D] with shadows enabled that points at the sun, a single view (no VR), and the Forward+ or Mobile renderer. Otherwise the picture-based shafts are drawn instead.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -22,6 +23,18 @@
 		<member name="samples" type="int" setter="set_samples" getter="get_samples" default="48">
 			Number of steps toward the sun per pixel. Fewer steps are faster and show banding in long shafts; more steps are smoother.
 		</member>
+		<member name="shadow_anisotropy" type="float" setter="set_shadow_anisotropy" getter="get_shadow_anisotropy" default="0.6">
+			How much the air scatters light toward the direction it travels, as the [code]g[/code] of the Henyey-Greenstein phase function. [code]0[/code] scatters evenly in all directions; higher values make the shafts bright when the camera looks toward the sun and fainter to the side (a quarter of the light always scatters evenly, so shafts stay visible with the sun off the screen). Only used when [member use_shadow_map] is [code]true[/code].
+		</member>
+		<member name="shadow_distance" type="float" setter="set_shadow_distance" getter="get_shadow_distance" default="100.0">
+			Longest distance, in meters, the march goes from the camera. Rays that end on a surface stop there, rays that look at the sky stop here. The shadow of the sun fades out at its own distance (see [member DirectionalLight3D.directional_shadow_max_distance]), beyond that the air is lit everywhere. Only used when [member use_shadow_map] is [code]true[/code].
+		</member>
+		<member name="shadow_downscale" type="int" setter="set_shadow_downscale" getter="get_shadow_downscale" default="2">
+			How many screen pixels along each side share one march: [code]1[/code] is full size, [code]2[/code] half, [code]4[/code] a quarter (16 times fewer shadow lookups than full size). Only used when [member use_shadow_map] is [code]true[/code].
+		</member>
+		<member name="shadow_samples" type="int" setter="set_shadow_samples" getter="get_shadow_samples" default="24">
+			Number of shadow lookups per march. Fewer are faster and show banding in the shafts; more are smoother. Only used when [member use_shadow_map] is [code]true[/code].
+		</member>
 		<member name="spread" type="float" setter="set_spread" getter="get_spread" default="40.0">
 			The angle around the sun, in degrees, at which the light fades out completely. A small angle gives a tight glow around the sun, a large angle lights the whole sky side.
 		</member>
@@ -33,6 +46,9 @@
 		</member>
 		<member name="tint" type="Color" setter="set_tint" getter="get_tint" default="Color(1, 0.95, 0.85, 1)">
 			Colour of the shafts. It is multiplied with the colour of the sun.
+		</member>
+		<member name="use_shadow_map" type="bool" setter="set_use_shadow_map" getter="get_use_shadow_map" default="false">
+			If [code]true[/code], the shafts follow the shadow map of the sun instead of the sky on the screen. See the description. [member spread], [member reach] and [member samples] are not used then; [member strength], [member tint] and [member fade_distance] are (the distance over which the air dims the light).
 		</member>
 		<member name="use_directional_light" type="bool" setter="set_use_directional_light" getter="get_use_directional_light" default="true">
 			If [code]true[/code], the shafts come from the strongest visible [DirectionalLight3D]. If [code]false[/code], [member sun_direction] is used.

@@ -12,7 +12,7 @@ extends Node3D
 #                              no ray tracing shader pending) for 30 frames in a row, so it never shows a placeholder look
 #   --level=<1..4>             force RenderQuality.set_level() (Low..Ultra), to measure a level on any card
 #   --look                     AgX tone mapping and glow, for the side-by-side picture (default: linear, for numbers)
-#   --pt-samples=<n>           path tracing samples per pixel (default 2)
+#   --pt-samples=<n>           path tracing samples per pixel (default: the photo look environment's value)
 #   --calibrate                white plane under the sun, no ambient light: the picture shows light energy 1
 
 # The frame times and the picture come from the last frames, taken once the renderer has been ready for that many.
@@ -22,6 +22,7 @@ const MAX_FRAMES := 20000
 const PRESET_PROPERTIES := [
 	"sdfgi_enabled", "sdfgi_use_occlusion", "sdfgi_min_cell_size", "ssr_enabled",
 	"ssao_enabled", "ssao_method", "ssao_radius", "ssao_intensity", "ssil_enabled",
+	"pathtracing_samples_per_pixel", "pathtracing_max_bounces",
 ]
 
 var mode := "default"
@@ -29,7 +30,7 @@ var out_path := "user://photo_room.png"
 var total_frames := 150
 var forced_level := 0
 var look := false
-var pt_samples := 2
+var pt_samples := 0
 var calibrate := false
 
 var _scene: Dictionary
@@ -102,8 +103,9 @@ func _make_environment() -> Environment:
 		env.glow_hdr_threshold = 1.1
 	if mode == "pt":
 		env.pathtracing_enabled = true
-		env.pathtracing_samples_per_pixel = pt_samples
-		env.pathtracing_max_bounces = 6
+		# Samples and bounces come from the photo look environment, like in a new project; --pt-samples overrides the samples.
+		if pt_samples > 0:
+			env.pathtracing_samples_per_pixel = pt_samples
 		env.pathtracing_denoiser = RenderingServer.PT_DENOISER_BUILTIN
 		# Everything above is the same, the path tracer replaces SDFGI, SSAO and SSR.
 		env.sdfgi_enabled = false

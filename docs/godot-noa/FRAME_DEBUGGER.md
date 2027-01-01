@@ -2,6 +2,8 @@
 
 Shows what the renderer does in **one** frame: all render passes, compute passes and draw calls, and for each draw call the reason why it could not be merged with the one before.
 
+The debugger tab has a second page, **Culling**: it shows why objects were not drawn (distance, frustum, too small, occluded, room), draws the boxes of hidden objects in colour, freezes the culling camera and shows the occlusion buffer. See [CULLING_VIEW.md](CULLING_VIEW.md). It works with every renderer; the draw call page below needs Forward+ or Mobile.
+
 ## Usage
 
 1. Start the game from the editor (Forward+ or Mobile).

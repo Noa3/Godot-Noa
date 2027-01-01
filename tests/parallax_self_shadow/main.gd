@@ -4,7 +4,9 @@ extends Node3D
 # groove next to the foot of a ridge must be dark, the tops of the ridges must not change, and a material without
 # the switch must render as before.
 # Options: --elev=<sun elevation degrees, default 50>  --steps=<n>  --strength=<0..1>  --scale=<heightmap scale>  --sun=-1 (light from -X)
-#   --tilt=<camera degrees from the normal, default 0>  --nosun (no directional light)  --out=<png prefix>  --point (a point light instead of the sun)  --energy=<sun energy, default 1.5>  --stripes-v (stripes along the sun, no shadow expected)  --bricks (brick wall look, for the eye)  --shadow (the sun casts shadows: in Compatibility that is a pass of its own)
+#   --allow=0|1 (BaseMaterial3D.set_heightmap_self_shadow_allowed before the run)  --psetting=0|1 (project setting rendering/textures/height_map/self_shadow_allowed)
+#   --level=low|medium|high|ultra (RenderQuality level; low switches the effect off)  --toggle (after the on image: switch the global switch off, then on again at runtime, and compare)
+#   --dist=<camera distance, default 20; larger = smaller grooves on the screen>  --tilt=<camera degrees from the normal, default 0>  --nosun (no directional light)  --out=<png prefix>  --point (a point light instead of the sun)  --energy=<sun energy, default 1.5>  --stripes-v (stripes along the sun, no shadow expected)  --bricks (brick wall look, for the eye)  --shadow (the sun casts shadows: in Compatibility that is a pass of its own)
 
 const N := 512
 const PERIODS := 8
@@ -80,6 +82,13 @@ func _profile(img: Image) -> PackedFloat32Array:
 		bins[i] /= maxf(cnt[i], 1.0)
 	return bins
 
+func _diff(a: Image, b: Image) -> float:
+	var s := 0.0
+	for y in 600:
+		for x in 800:
+			s += absf(a.get_pixel(x, y).get_luminance() - b.get_pixel(x, y).get_luminance())
+	return s / 480000.0
+
 func _ready() -> void:
 	var elev := 50.0
 	var steps := 8
@@ -93,6 +102,11 @@ func _ready() -> void:
 	var bricks := false
 	var energy := 1.5
 	var out := "/tmp/pss"
+	var allow := -1
+	var psetting := -1
+	var level := ""
+	var toggle := false
+	var dist := 20.0
 	var frames := 4
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--elev="):
@@ -121,6 +135,16 @@ func _ready() -> void:
 			shadow = true
 		elif a.begins_with("--out="):
 			out = a.substr(6)
+		elif a.begins_with("--allow="):
+			allow = int(a.substr(8))
+		elif a.begins_with("--psetting="):
+			psetting = int(a.substr(11))
+		elif a.begins_with("--level="):
+			level = a.substr(8)
+		elif a == "--toggle":
+			toggle = true
+		elif a.begins_with("--dist="):
+			dist = float(a.substr(7))
 	var vp := SubViewport.new()
 	vp.size = Vector2i(800, 600)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -135,7 +159,7 @@ func _ready() -> void:
 	cam.environment = env
 	cam.fov = 20.0
 	vp.add_child(cam)
-	var d := 20.0
+	var d := dist
 	cam.position = Vector3(0, d * cos(deg_to_rad(tilt)), d * sin(deg_to_rad(tilt)))
 	cam.look_at(Vector3.ZERO, Vector3(0, 0, -1))
 	var mat := StandardMaterial3D.new()
@@ -183,6 +207,13 @@ func _ready() -> void:
 		await get_tree().process_frame
 	var off := vp.get_texture().get_image()
 	off.save_png(out + "_off.png")
+	if allow >= 0:
+		BaseMaterial3D.set_heightmap_self_shadow_allowed(allow == 1)
+	if psetting >= 0:
+		ProjectSettings.set_setting("rendering/textures/height_map/self_shadow_allowed", psetting == 1)
+	if level != "":
+		var lv := {"low": RenderQuality.LEVEL_LOW, "medium": RenderQuality.LEVEL_MEDIUM, "high": RenderQuality.LEVEL_HIGH, "ultra": RenderQuality.LEVEL_ULTRA}
+		RenderQuality.set_level(lv[level])
 	mat.heightmap_self_shadow = true
 	mat.heightmap_self_shadow_steps = steps
 	mat.heightmap_self_shadow_strength = strength
@@ -205,4 +236,24 @@ func _ready() -> void:
 		for x in 800:
 			dsum += absf(off.get_pixel(x, y).get_luminance() - on.get_pixel(x, y).get_luminance())
 	print("PSS mean_abs_diff_off_on=%.5f" % (dsum / 480000.0))
+	print("PSS allowed=%s" % str(BaseMaterial3D.is_heightmap_self_shadow_allowed()))
+	if toggle:
+		# Runtime switch: off must give the off picture, on again the on picture.
+		BaseMaterial3D.set_heightmap_self_shadow_allowed(false)
+		for i in frames:
+			await get_tree().process_frame
+		var sw_off := vp.get_texture().get_image()
+		BaseMaterial3D.set_heightmap_self_shadow_allowed(true)
+		for i in frames:
+			await get_tree().process_frame
+		var sw_on := vp.get_texture().get_image()
+		ProjectSettings.set_setting("rendering/textures/height_map/self_shadow_allowed", false)
+		for i in frames:
+			await get_tree().process_frame
+		var ps_off := vp.get_texture().get_image()
+		ProjectSettings.set_setting("rendering/textures/height_map/self_shadow_allowed", true)
+		for i in frames:
+			await get_tree().process_frame
+		var ps_on := vp.get_texture().get_image()
+		print("PSS toggle: api off vs off=%.5f  api on vs on=%.5f  setting off vs off=%.5f  setting on vs on=%.5f" % [_diff(sw_off, off), _diff(sw_on, on), _diff(ps_off, off), _diff(ps_on, on)])
 	get_tree().quit()

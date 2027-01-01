@@ -31,6 +31,12 @@
 				Returns the [Texture2D] associated with the specified texture [param param].
 			</description>
 		</method>
+		<method name="is_heightmap_self_shadow_allowed" qualifiers="static">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if height map self shadow is allowed for all materials, that is when the project setting [member ProjectSettings.rendering/textures/height_map/self_shadow_allowed] and [method set_heightmap_self_shadow_allowed] both allow it. See [member heightmap_self_shadow].
+			</description>
+		</method>
 		<method name="set_feature">
 			<return type="void" />
 			<param index="0" name="feature" type="int" enum="BaseMaterial3D.Feature" />
@@ -45,6 +51,13 @@
 			<param index="1" name="enable" type="bool" />
 			<description>
 				If [param enable] is [code]true[/code], enables the specified [param flag]. Flags are optional behavior that can be turned on and off. Only one flag can be enabled at a time with this function, the flag enumerators cannot be bit-masked together to enable or disable multiple flags at once. Flags can also be enabled by setting their corresponding property to [code]true[/code].
+			</description>
+		</method>
+		<method name="set_heightmap_self_shadow_allowed" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="allowed" type="bool" />
+			<description>
+				If [param allowed] is [code]false[/code], no material uses height map self shadow, whatever [member heightmap_self_shadow] says, and the materials cost the same as with it off. The materials that use the effect rebuild their shader at the start of the next frame. [RenderQuality] calls this for the quality level. The project setting [member ProjectSettings.rendering/textures/height_map/self_shadow_allowed] is a second switch: the effect runs only when both allow it.
 			</description>
 		</method>
 		<method name="set_texture">

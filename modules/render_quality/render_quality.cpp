@@ -44,6 +44,7 @@
 #include "scene/main/window.h"
 #include "scene/resources/3d/world_3d.h"
 #include "scene/resources/environment.h"
+#include "scene/resources/material.h"
 #include "servers/memory_budget.h"
 #include "servers/rendering/frame_timing.h"
 #include "servers/rendering/rendering_device.h"
@@ -108,6 +109,7 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.allow_ssil = false;
 			p.allow_ssr = false;
 			p.allow_contact_shadows = false;
+			p.allow_heightmap_self_shadow = false;
 			p.allow_sdfgi = false;
 			p.allow_glow = false;
 			p.allow_volumetric_fog = false;
@@ -265,6 +267,7 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 	shadow_distance_cap = p_preset.directional_shadow_max_distance;
 	rs->directional_shadow_set_max_distance_cap(shadow_distance_cap);
 	rs->contact_shadows_set_allowed(p_preset.allow_contact_shadows);
+	BaseMaterial3D::set_heightmap_self_shadow_allowed(p_preset.allow_heightmap_self_shadow);
 	rs->positional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.positional_shadow_filter));
 	rs->directional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.directional_shadow_filter));
 

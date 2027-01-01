@@ -575,8 +575,13 @@ Mutex BaseMaterial3D::shader_map_mutex;
 BaseMaterial3D::ShaderNames *BaseMaterial3D::shader_names = nullptr;
 Mutex BaseMaterial3D::material_mutex;
 SelfList<BaseMaterial3D>::List BaseMaterial3D::dirty_materials;
+SelfList<BaseMaterial3D>::List BaseMaterial3D::self_shadow_materials;
+bool BaseMaterial3D::heightmap_self_shadow_allowed = true;
+bool BaseMaterial3D::heightmap_self_shadow_api_allowed = true;
 
 void BaseMaterial3D::init_shaders() {
+	heightmap_self_shadow_allowed = GLOBAL_GET("rendering/textures/height_map/self_shadow_allowed");
+	heightmap_self_shadow_api_allowed = true;
 	shader_names = memnew(ShaderNames);
 
 	shader_names->albedo = "albedo";
@@ -671,6 +676,7 @@ void BaseMaterial3D::finish_shaders() {
 	materials_for_2d.clear();
 
 	dirty_materials.clear();
+	self_shadow_materials.clear();
 
 	memdelete(shader_names);
 	shader_names = nullptr;
@@ -1273,7 +1279,7 @@ uniform int heightmap_max_layers : hint_range(1, 64);
 uniform vec2 heightmap_flip;
 )",
 				texfilter_height_str);
-		if (heightmap_self_shadow) {
+		if (mk.heightmap_self_shadow) {
 			code += R"(
 uniform int heightmap_self_shadow_steps : hint_range(1, 32);
 uniform float heightmap_self_shadow_strength : hint_range(0, 1);
@@ -1668,7 +1674,7 @@ void fragment() {)";
 		// Height: Enabled
 		vec3 view_dir = normalize(normalize(-VERTEX + EYE_OFFSET) * mat3(TANGENT * heightmap_flip.x, -BINORMAL * heightmap_flip.y, NORMAL));
 )";
-		if (heightmap_self_shadow) {
+		if (mk.heightmap_self_shadow) {
 			code += R"(
 		vec2 hm_dx = dFdx(base_uv);
 		vec2 hm_dy = dFdy(base_uv);
@@ -1730,35 +1736,47 @@ void fragment() {)";
 			code += "		vec2 ofs = base_uv - view_dir.xy * depth * heightmap_scale * 0.01;\n";
 		}
 
-		if (heightmap_self_shadow) {
+		if (mk.heightmap_self_shadow) {
 			// Godot-Noa: March from the hit point towards the first directional light through the height map (soft, depth based),
 			// and darken only that light with SUN_SHADOW. SUN_DIRECTION is zero when there is no directional light.
 			// The ray starts from the depth of the surface at the final coordinates (not from the interpolated hit of the search),
 			// so that it starts exactly on the surface that is drawn.
-			if (flags[FLAG_INVERT_HEIGHTMAP]) {
-				code += "		float hit_depth = textureGrad(texture_heightmap, ofs, hm_dx, hm_dy).r;\n";
-			} else {
-				code += "		float hit_depth = 1.0 - textureGrad(texture_heightmap, ofs, hm_dx, hm_dy).r;\n";
-			}
 			code += R"(
 		// Height Self Shadow: Enabled
 		float self_shadow_visibility = 1.0;
 		if (dot(SUN_DIRECTION, SUN_DIRECTION) > 0.5) {
 			vec3 sun_ts = normalize(SUN_DIRECTION * mat3(TANGENT * heightmap_flip.x, -BINORMAL * heightmap_flip.y, NORMAL));
-			if (sun_ts.z > 0.0) {
+			// Early out: a surface that faces away from the sun gets no direct light, so there is nothing to darken.
+			if (sun_ts.z > 0.02) {
 				vec2 sun_step_uv = sun_ts.xy / max(sun_ts.z, 0.2) * heightmap_scale * 0.01;
-				float start_depth = max(hit_depth - 0.01, 0.0);
-				for (int i = 1; i <= heightmap_self_shadow_steps; i++) {
-					float rise = start_depth * float(i) / float(heightmap_self_shadow_steps);
-					float ray_depth = start_depth - rise;
+				// Early out: at the top of the height map (start depth 0) nothing can shade the point.
 )";
 			if (flags[FLAG_INVERT_HEIGHTMAP]) {
-				code += "					float surface_depth = textureGrad(texture_heightmap, ofs + sun_step_uv * rise, hm_dx, hm_dy).r;\n";
+				code += "				float hit_depth = textureGrad(texture_heightmap, ofs, hm_dx, hm_dy).r;\n";
 			} else {
-				code += "					float surface_depth = 1.0 - textureGrad(texture_heightmap, ofs + sun_step_uv * rise, hm_dx, hm_dy).r;\n";
+				code += "				float hit_depth = 1.0 - textureGrad(texture_heightmap, ofs, hm_dx, hm_dy).r;\n";
 			}
 			code += R"(
-					self_shadow_visibility = min(self_shadow_visibility, 1.0 - clamp((ray_depth - surface_depth) / max(0.25 * rise, 0.0001), 0.0, 1.0));
+				float start_depth = max(hit_depth - 0.01, 0.0);
+				// Length of the whole march in pixels. Shadows that are smaller than a pixel are not worth a march: they fade out
+				// between 0.5 and 2 pixels, and the march never uses more steps than pixels it covers.
+				float march_px = length(sun_step_uv) * start_depth / max(max(length(hm_dx), length(hm_dy)), 0.00000001);
+				if (march_px > 0.5) {
+					int self_shadow_steps = min(heightmap_self_shadow_steps, int(ceil(march_px)));
+					float march_visibility = 1.0;
+					for (int i = 1; i <= self_shadow_steps; i++) {
+						float rise = start_depth * float(i) / float(self_shadow_steps);
+						float ray_depth = start_depth - rise;
+)";
+			if (flags[FLAG_INVERT_HEIGHTMAP]) {
+				code += "						float surface_depth = textureGrad(texture_heightmap, ofs + sun_step_uv * rise, hm_dx, hm_dy).r;\n";
+			} else {
+				code += "						float surface_depth = 1.0 - textureGrad(texture_heightmap, ofs + sun_step_uv * rise, hm_dx, hm_dy).r;\n";
+			}
+			code += R"(
+						march_visibility = min(march_visibility, 1.0 - clamp((ray_depth - surface_depth) / max(0.25 * rise, 0.0001), 0.0, 1.0));
+					}
+					self_shadow_visibility = mix(1.0, march_visibility, smoothstep(0.5, 2.0, march_px));
 				}
 			}
 		}
@@ -2365,6 +2383,8 @@ void BaseMaterial3D::_check_material_rid() {
 }
 
 void BaseMaterial3D::flush_changes() {
+	_update_heightmap_self_shadow_allowed();
+
 	SelfList<BaseMaterial3D>::List copy;
 	{
 		MutexLock lock(material_mutex);
@@ -3124,8 +3144,42 @@ void BaseMaterial3D::set_heightmap_self_shadow(bool p_enable) {
 		return;
 	}
 	heightmap_self_shadow = p_enable;
+	{
+		MutexLock lock(material_mutex);
+		if (p_enable && !self_shadow_element.in_list()) {
+			self_shadow_materials.add(&self_shadow_element);
+		} else if (!p_enable && self_shadow_element.in_list()) {
+			self_shadow_materials.remove(&self_shadow_element);
+		}
+	}
 	notify_property_list_changed();
 	_queue_shader_change();
+}
+
+// Godot-Noa: The global switch for height map self shadow. Two things can turn it off for all materials: the project setting
+// rendering/textures/height_map/self_shadow_allowed (also at runtime) and set_heightmap_self_shadow_allowed(), which the quality
+// level of RenderQuality uses. With it off, no material compiles the march (the key bit is false, so they share the shader of
+// the materials that never asked for it) and the cost is the one of "off". A change rebuilds the shaders of the materials that use
+// the effect, at the next flush (start of the next frame).
+void BaseMaterial3D::set_heightmap_self_shadow_allowed(bool p_allowed) {
+	heightmap_self_shadow_api_allowed = p_allowed;
+	_update_heightmap_self_shadow_allowed();
+}
+
+void BaseMaterial3D::_update_heightmap_self_shadow_allowed() {
+	const bool allowed = heightmap_self_shadow_api_allowed && GLOBAL_GET_CACHED(bool, "rendering/textures/height_map/self_shadow_allowed");
+	MutexLock lock(material_mutex);
+	if (heightmap_self_shadow_allowed == allowed) {
+		return;
+	}
+	heightmap_self_shadow_allowed = allowed;
+	for (SelfList<BaseMaterial3D> *E = self_shadow_materials.first(); E; E = E->next()) {
+		E->self()->_queue_shader_change();
+	}
+}
+
+bool BaseMaterial3D::is_heightmap_self_shadow_allowed() {
+	return heightmap_self_shadow_allowed;
 }
 
 bool BaseMaterial3D::is_heightmap_self_shadow_enabled() const {
@@ -3791,6 +3845,9 @@ void BaseMaterial3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_heightmap_self_shadow", "enable"), &BaseMaterial3D::set_heightmap_self_shadow);
 	ClassDB::bind_method(D_METHOD("is_heightmap_self_shadow_enabled"), &BaseMaterial3D::is_heightmap_self_shadow_enabled);
 
+	ClassDB::bind_static_method("BaseMaterial3D", D_METHOD("set_heightmap_self_shadow_allowed", "allowed"), &BaseMaterial3D::set_heightmap_self_shadow_allowed);
+	ClassDB::bind_static_method("BaseMaterial3D", D_METHOD("is_heightmap_self_shadow_allowed"), &BaseMaterial3D::is_heightmap_self_shadow_allowed);
+
 	ClassDB::bind_method(D_METHOD("set_heightmap_self_shadow_steps", "steps"), &BaseMaterial3D::set_heightmap_self_shadow_steps);
 	ClassDB::bind_method(D_METHOD("get_heightmap_self_shadow_steps"), &BaseMaterial3D::get_heightmap_self_shadow_steps);
 
@@ -4243,7 +4300,7 @@ void BaseMaterial3D::_bind_methods() {
 }
 
 BaseMaterial3D::BaseMaterial3D(bool p_orm) :
-		element(this) {
+		element(this), self_shadow_element(this) {
 	orm = p_orm;
 	// Initialize to the same values as the shader
 	set_albedo(Color(1.0, 1.0, 1.0, 1.0));
@@ -4319,6 +4376,13 @@ BaseMaterial3D::BaseMaterial3D(bool p_orm) :
 }
 
 BaseMaterial3D::~BaseMaterial3D() {
+	{
+		MutexLock lock(material_mutex);
+		if (self_shadow_element.in_list()) {
+			self_shadow_materials.remove(&self_shadow_element);
+		}
+	}
+
 	ERR_FAIL_NULL(RS::get_singleton());
 
 	{

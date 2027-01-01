@@ -1,0 +1,14 @@
+; GodotN test project for the height map self-shadow of BaseMaterial3D, see docs/godot-noa/PARALLAX.md
+config_version=5
+
+[application]
+
+config/name="parallax_self_shadow"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=800
+window/size/viewport_height=600
+
+[rendering]

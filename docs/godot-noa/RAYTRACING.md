@@ -362,6 +362,10 @@ Path tracing finds occlusion from geometry, but an AO texture holds cavities and
 
 Where the mesh already has the cavity that the texture also bakes, the surface darkens twice (traced occlusion plus texture); the same is true in raster with SSAO, and the texture's AO strength is the control. Specular occlusion and multi-bounce AO are not applied. Before this the AO texture only showed in debug views, so `raytracing_map_check.gd`'s `ao` row read about 1.6 times raster.
 
+## `SUN_DIRECTION` and `SUN_SHADOW` (self-shadow of a height map)
+
+These two spatial built-ins (see `PARALLAX.md`) exist in custom shaders of the ray and path tracer as `vec3(0.0)` and a write-only float: the tracer lights with real rays, so the sun self-shadow of a height map (`BaseMaterial3D.heightmap_self_shadow`) does nothing there.
+
 ## A TLAS for other passes without path tracing (BBLight probes, light baker)
 
 Answers to the questions of the BBLight probe plan, read from the code (nothing here was measured; there is no GPU in the cloud).

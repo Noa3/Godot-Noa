@@ -62,6 +62,9 @@ vec3 normal_map = vec3(0.5, 0.5, 1.0);
 float normal_map_depth = 1.0;
 float ao = 1.0;
 float ao_light_affect = 0.0;
+// SUN_DIRECTION and SUN_SHADOW: ray tracing lights with real rays, so a sun self-shadow of a height map has no role here.
+vec3 sun_direction = vec3(0.0);
+float sun_shadow = 1.0;
 vec3 backlight = vec3(0.0);
 float sss_strength = 0.0;
 float rim = 0.0;

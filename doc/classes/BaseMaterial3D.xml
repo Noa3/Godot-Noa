@@ -273,6 +273,16 @@
 			The heightmap scale to use for the parallax effect (see [member heightmap_enabled]). The default value is tuned so that the highest point (value = 255) appears to be 5 cm higher than the lowest point (value = 0). Higher values result in a deeper appearance, but may result in artifacts appearing when looking at the material from oblique angles, especially when the camera moves. Negative values can be used to invert the parallax effect, but this is different from inverting the texture using [member heightmap_flip_texture] as the material will also appear to be "closer" to the camera. In most cases, [member heightmap_scale] should be kept to a positive value.
 			[b]Note:[/b] If the height map effect looks strange regardless of this value, try adjusting [member heightmap_flip_binormal] and [member heightmap_flip_tangent]. See also [member heightmap_texture] for recommendations on authoring heightmap textures, as the way the heightmap texture is authored affects how [member heightmap_scale] behaves.
 		</member>
+		<member name="heightmap_self_shadow" type="bool" setter="set_heightmap_self_shadow" getter="is_heightmap_self_shadow_enabled" default="false">
+			If [code]true[/code], the height map shades itself with the first directional light (the sun): from every pixel a short ray is marched towards the light through the height map, and where a raised part is in the way the light is darkened softly, so grooves and the foot of ridges are in shadow. Ambient light and all other lights are not changed. Costs [member heightmap_self_shadow_steps] more height map reads per pixel, and nothing for materials that leave it off.
+			[b]Note:[/b] Only has an effect with [member heightmap_enabled], and only for a [DirectionalLight3D]. It does not depend on the light's shadow settings. In the Compatibility renderer a directional light that casts shadows is lit in a pass of its own, and each pass shades itself with its own light. The ray tracer and path tracer light with real rays and ignore it.
+		</member>
+		<member name="heightmap_self_shadow_steps" type="int" setter="set_heightmap_self_shadow_steps" getter="get_heightmap_self_shadow_steps" default="8">
+			The number of steps of the ray towards the sun (see [member heightmap_self_shadow]). More steps give cleaner edges and find thin ridges, but cost more.
+		</member>
+		<member name="heightmap_self_shadow_strength" type="float" setter="set_heightmap_self_shadow_strength" getter="get_heightmap_self_shadow_strength" default="1.0">
+			How much of the sun light the height map shadow removes (see [member heightmap_self_shadow]). [code]0.0[/code] is no shadow, [code]1.0[/code] is full shadow.
+		</member>
 		<member name="heightmap_texture" type="Texture2D" setter="set_texture" getter="get_texture">
 			The texture to use as a height map. See also [member heightmap_enabled].
 			For best results, the texture should be normalized (with [member heightmap_scale] reduced to compensate). In [url=https://gimp.org]GIMP[/url], this can be done using [b]Colors &gt; Auto &gt; Equalize[/b]. If the texture only uses a small part of its available range, the parallax effect may look strange, especially when the camera moves.

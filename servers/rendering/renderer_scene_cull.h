@@ -40,6 +40,7 @@
 #include "core/templates/rid_owner.h"
 #include "core/templates/self_list.h"
 #include "servers/rendering/instance_uniforms.h"
+#include "servers/rendering/renderer_culling_debug.h"
 #include "servers/rendering/renderer_scene_occlusion_cull.h"
 #include "servers/rendering/renderer_scene_render.h"
 #include "servers/rendering/rendering_method.h"
@@ -684,6 +685,8 @@ public:
 		SelfList<InstanceReflectionProbeData> update_list;
 
 		int render_step;
+		// Godot-Noa: the frame in which the probe was last rendered, for the realtime update budget.
+		uint64_t last_render_frame = 0;
 
 		InstanceReflectionProbeData() :
 				update_list(this) {
@@ -703,6 +706,11 @@ public:
 	};
 
 	SelfList<InstanceReflectionProbeData>::List reflection_probe_render_list;
+	// Godot-Noa: realtime probe update budget. The camera of the last normal render (probes are ranked by their distance to it)
+	// and whether that render was path traced (realtime probes are not used there).
+	Vector3 probe_budget_camera_position;
+	bool probe_budget_pathtraced = false;
+	uint64_t probe_budget_frame = 0;
 
 	struct InstanceParticlesCollisionData : public InstanceBaseData {
 		RID instance;
@@ -1154,6 +1162,8 @@ public:
 	virtual void instance_geometry_set_transparency(RID p_instance, float p_transparency);
 
 	virtual void instance_teleport(RID p_instance);
+	virtual void instance_reflection_probe_request_capture(RID p_instance, int p_atlas_size);
+	virtual Dictionary instance_reflection_probe_get_capture(RID p_instance);
 
 	virtual void instance_set_custom_aabb(RID p_instance, AABB p_aabb);
 
@@ -1304,7 +1314,22 @@ public:
 		bool small_object_ortho = false;
 		bool small_object_shadows = false;
 		Vector3 cam_forward;
+
+#ifdef DEBUG_ENABLED
+		// Godot-Noa: culling view of the Frame Debugger (CullingDebug). Only set while it watches this viewport.
+		bool debug_record = false;
+		uint32_t debug_box_mask = 0;
+#endif
 	};
+
+#ifdef DEBUG_ENABLED
+	// Godot-Noa: notes why one geometry instance was (not) drawn for the culling view. Only called while the view is on.
+	static void _culling_debug_record(const CullData &p_cull_data, CullingDebug::Batch &r_batch, const InstanceData &p_idata, const InstanceBounds &p_bounds, bool p_passed, CullingDebug::Reason p_reason);
+
+	CullingDebug *culling_debug = nullptr;
+	// Set by render_camera() around _render_scene() for the watched viewport, inactive otherwise (reflection probes, other viewports).
+	CullingDebug::Pass culling_debug_pass;
+#endif
 
 	// Godot-Noa: small object culling, see _scene_cull.
 	static bool _is_small_object_culled(const CullData &p_cull_data, InstanceData &r_idata, const InstanceBounds &p_bounds);
@@ -1328,6 +1353,7 @@ public:
 	void update_dirty_instances() const;
 
 	void render_particle_colliders();
+	void _render_realtime_probes_budgeted(float p_budget_ms, int p_max_count, bool p_skip_all, Vector<SelfList<InstanceReflectionProbeData> *> &r_done_list);
 	virtual void render_probes();
 
 	TypedArray<Image> bake_render_uv2(RID p_base, const TypedArray<RID> &p_material_overrides, const Size2i &p_image_size);

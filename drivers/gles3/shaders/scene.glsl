@@ -2443,6 +2443,27 @@ void main() {
 	float ao = 1.0;
 	float ao_light_affect = 0.0;
 
+#if defined(SUN_SHADOW_USED) || defined(SUN_DIRECTION_USED)
+	// The first directional light of this pass, in view space, pointing to the light: light 0 of the base pass (lights without
+	// shadows) if there is one, else the shadowed light of the pass. SUN_SHADOW darkens that light only.
+	float sun_shadow = 1.0;
+	vec3 sun_direction = vec3(0.0);
+	bool sun_in_light_loop = false;
+#if !defined(MODE_RENDER_DEPTH) && !defined(ADDITIVE_OMNI) && !defined(ADDITIVE_SPOT)
+#ifdef BASE_PASS
+	if (scene_data_block.data.directional_light_count > uint(0)) {
+		sun_direction = directional_lights[0].direction;
+		sun_in_light_loop = true;
+	}
+#endif
+#ifdef USE_ADDITIVE_LIGHTING
+	if (!sun_in_light_loop) {
+		sun_direction = directional_lights[directional_shadow_index].direction;
+	}
+#endif
+#endif // !defined(MODE_RENDER_DEPTH) && !defined(ADDITIVE_OMNI) && !defined(ADDITIVE_SPOT)
+#endif // defined(SUN_SHADOW_USED) || defined(SUN_DIRECTION_USED)
+
 	float alpha = 1.0;
 
 #if defined(TANGENT_USED) || defined(NORMAL_MAP_USED) || defined(BENT_NORMAL_MAP_USED) || defined(LIGHT_ANISOTROPY_USED)
@@ -3078,7 +3099,13 @@ void main() {
 			continue;
 		}
 #endif
-		light_compute(normal, normalize(directional_lights[i].direction), normalize(view), directional_lights[i].size, directional_lights[i].color * directional_lights[i].energy, true, 1.0, f0, roughness, metallic, directional_lights[i].specular, albedo, alpha, screen_uv,
+		light_compute(normal, normalize(directional_lights[i].direction), normalize(view), directional_lights[i].size, directional_lights[i].color * directional_lights[i].energy, true,
+#ifdef SUN_SHADOW_USED
+				(i == uint(0) ? clamp(sun_shadow, 0.0, 1.0) : 1.0),
+#else
+				1.0,
+#endif
+				f0, roughness, metallic, directional_lights[i].specular, albedo, alpha, screen_uv,
 #ifdef LIGHT_BACKLIGHT_USED
 				backlight,
 #endif
@@ -3420,6 +3447,12 @@ void main() {
 #else
 	float directional_shadow = 1.0f;
 #endif // SHADOWS_DISABLED
+
+#ifdef SUN_SHADOW_USED
+	if (!sun_in_light_loop) {
+		directional_shadow *= clamp(sun_shadow, 0.0, 1.0);
+	}
+#endif
 
 #ifndef USE_VERTEX_LIGHTING
 	if (bool(directional_lights[directional_shadow_index].mask & layer_mask)) {

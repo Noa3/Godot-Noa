@@ -1,0 +1,14 @@
+; Godot-Noa test project for baked reflection probes (ReflectionProbe.UPDATE_BAKED), see docs/godot-noa/PROBE_BAKED.md
+config_version=5
+
+[application]
+
+config/name="probe_baked"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]

@@ -1175,6 +1175,14 @@ void main() {
 	float ao_highp = 1.0;
 	float ao_light_affect_highp = 0.0;
 
+#ifdef SUN_SHADOW_USED
+	float sun_shadow = 1.0;
+#endif
+#ifdef SUN_DIRECTION_USED
+	// The first directional light, in view space, pointing to the light.
+	vec3 sun_direction = sc_directional_lights(scene_data.directional_light_count) > 0u ? directional_lights.data[0].direction : vec3(0.0);
+#endif
+
 	float alpha_highp = 1.0;
 
 #if defined(TANGENT_USED) || defined(NORMAL_MAP_USED) || defined(LIGHT_ANISOTROPY_USED) || defined(BENT_NORMAL_MAP_USED)
@@ -2315,6 +2323,12 @@ void main() {
 			shadow = mix(half(1.0), shadows[i], half(directional_lights.data[i].shadow_opacity));
 #endif
 			blur_shadow(shadow);
+
+#ifdef SUN_SHADOW_USED
+			if (i == 0u) {
+				shadow *= half(clamp(sun_shadow, 0.0, 1.0));
+			}
+#endif
 
 			vec3 tint = vec3(1.0);
 #ifdef DEBUG_DRAW_PSSM_SPLITS

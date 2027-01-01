@@ -6666,6 +6666,10 @@ RenderForwardClustered::RenderForwardClustered() {
 			defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
 		}
 
+		if (bool(GLOBAL_GET("rendering/reflections/reflection_probe/match_local_light"))) {
+			defines += "\n#define PROBE_LIGHT_MATCH\n";
+		}
+
 		if (bool(GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving"))) {
 			defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
 		}

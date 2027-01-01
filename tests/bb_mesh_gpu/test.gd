@@ -57,10 +57,11 @@ func _init() -> void:
 	print("random cameras on a terrain mesh: ", total - mismatches, " of ", total, " identical")
 	ok = ok and mismatches == 0
 	print("PASS" if ok else "FAIL")
-	# Free the GPU objects explicitly while the local device is alive, instead of leaving it to the process exit
-	# (the order there is unspecified; suspected cause of a crash in the NVIDIA driver at shutdown).
+	# Free every BBMeshGPU first and then the local device: the objects free their RIDs through the device, so none may
+	# outlive it (a crash at exit in the NVIDIA driver, and on lavapipe if only one of them was released before the device).
 	gpu = null
 	tgpu = null
+	rd.free()
 	quit(0 if ok else 1)
 
 

@@ -1440,6 +1440,9 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 #ifdef LIGHT_CLEARCOAT_USED
 		hvec3 cc_ref_vec, half cc_roughness, inout hvec4 cc_reflection_accum,
 #endif
+#ifdef PROBE_LIGHT_MATCH
+		inout vec2 light_reference_accum, // Godot-Noa: sum of reference * weight, sum of weight
+#endif
 		inout hvec4 ambient_accum, inout hvec4 reflection_accum) {
 	vec3 box_extents = reflections.data[ref_index].box_extents;
 	vec3 local_pos = (reflections.data[ref_index].local_matrix * vec4(vertex, 1.0)).xyz;
@@ -1486,6 +1489,11 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		reflection.rgb = hvec3(textureLod(sampler2DArray(reflection_atlas, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(reflection_uv, reflections.data[ref_index].index), roughness_lod).rgb) * REFLECTION_MULTIPLIER;
 		reflection.rgb *= half(reflections.data[ref_index].exposure_normalization);
 		reflection.a = reflection_blend * half(reflections.data[ref_index].intensity);
+#ifdef PROBE_LIGHT_MATCH
+		if (reflections.data[ref_index].light_reference > 0.0) {
+			light_reference_accum += vec2(reflections.data[ref_index].light_reference, 1.0) * float(reflection.a);
+		}
+#endif
 
 		reflection.rgb *= reflection.a;
 

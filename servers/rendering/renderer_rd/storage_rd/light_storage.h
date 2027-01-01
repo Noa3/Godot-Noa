@@ -34,6 +34,7 @@
 #include "core/templates/paged_array.h"
 #include "core/templates/rid_owner.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
+#include "servers/rendering/renderer_rd/effects/probe_light_meter.h"
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/storage_rd/forward_id_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h"
@@ -287,6 +288,15 @@ private:
 		float mesh_lod_threshold = 0.01;
 		float baked_exposure = 1.0;
 
+		// Godot-Noa: baked capture (RSE::REFLECTION_PROBE_UPDATE_BAKED), one image per level of the atlas layer.
+		struct BakedVariant {
+			int atlas_size = 0;
+			Vector<Ref<Image>> mips;
+			float light_reference = 0.0;
+			float exposure_normalization = 1.0;
+		};
+		Vector<BakedVariant> baked_variants; // One per reflection atlas size the probe was baked for.
+
 		Dependency dependency;
 	};
 	mutable RID_Owner<ReflectionProbe, true> reflection_probe_owner;
@@ -316,10 +326,18 @@ private:
 
 		Ref<RenderSceneBuffersRD> render_buffers; // Further render buffers used.
 
+		// Godot-Noa: reference ambient light per layer, measured while the probes are captured (see ProbeLightMeter).
+		RID light_meter_buffer;
+		uint32_t light_meter_layers = 0;
+
 		ClusterBuilderRD *cluster_builder = nullptr; // only used if cluster builder is supported by the renderer.
 	};
 
 	mutable RID_Owner<ReflectionAtlas> reflection_atlas_owner;
+
+	// Godot-Noa: reference light of reflection probes, see rendering/reflections/reflection_probe/match_local_light.
+	ProbeLightMeter *probe_light_meter = nullptr;
+	bool probe_light_match = false;
 
 	void _reflection_atlas_clear(ReflectionAtlas *p_reflection_atlas);
 
@@ -336,6 +354,11 @@ private:
 
 		uint64_t last_pass = 0;
 		uint32_t cull_mask = 0;
+
+		// Godot-Noa: baked reflection probes. force_capture ignores the baked data, capture_done says that the capture was filtered completely.
+		bool force_capture = false;
+		bool capture_done = false;
+		int restore_atlas_size = 0; // The atlas is set back to this size when the capture was made with another one (0 = no).
 
 		RendererRD::ForwardID forward_id = -1;
 
@@ -364,7 +387,7 @@ private:
 		uint32_t box_project;
 		uint32_t ambient_mode;
 		float exposure_normalization;
-		uint32_t pad0;
+		float light_reference; // Godot-Noa: ambient light around the probe when it was captured, patched in on the GPU (0 = unknown).
 		uint32_t pad1;
 		uint32_t pad2;
 		float local_matrix[16]; // up to here for spot and omni, rest is for directional
@@ -985,6 +1008,10 @@ public:
 	virtual void reflection_probe_set_mesh_lod_threshold(RID p_probe, float p_ratio) override;
 
 	void reflection_probe_set_baked_exposure(RID p_probe, float p_exposure);
+	virtual void reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) override;
+	virtual bool reflection_probe_instance_load_baked(RID p_instance, RID p_reflection_atlas) override;
+	virtual void reflection_probe_instance_request_capture(RID p_instance, int p_restore_atlas_size) override;
+	virtual Dictionary reflection_probe_instance_get_capture(RID p_instance) override;
 
 	virtual AABB reflection_probe_get_aabb(RID p_probe) const override;
 	virtual RSE::ReflectionProbeUpdateMode reflection_probe_get_update_mode(RID p_probe) const override;

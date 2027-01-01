@@ -99,6 +99,8 @@ public:
 	virtual void instance_geometry_set_transparency(RID p_instance, float p_transparency) = 0;
 
 	virtual void instance_teleport(RID p_instance) = 0;
+	virtual void instance_reflection_probe_request_capture(RID p_instance, int p_atlas_size) = 0;
+	virtual Dictionary instance_reflection_probe_get_capture(RID p_instance) = 0;
 
 	virtual void instance_set_custom_aabb(RID p_instance, AABB p_aabb) = 0;
 

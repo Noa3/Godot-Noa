@@ -35,6 +35,7 @@
 #include "modules/post_process/post_process.glsl.gen.h"
 #include "modules/post_process/post_process_exposure.glsl.gen.h"
 #include "modules/post_process/post_process_god_rays.glsl.gen.h"
+#include "modules/post_process/post_process_god_rays_shadow.glsl.gen.h"
 
 // The compiled compute shader and pipelines of the built-in effects. Created on first use on the render
 // thread, freed (also on the render thread) when the module shuts down.
@@ -62,6 +63,13 @@ public:
 		GOD_RAYS_MAX
 	};
 
+	// The passes of the light shafts that follow the shadow map of the sun (post_process_god_rays_shadow.glsl).
+	enum GodRaysShadowMode {
+		GOD_RAYS_SHADOW_SHAFTS,
+		GOD_RAYS_SHADOW_APPLY,
+		GOD_RAYS_SHADOW_MAX
+	};
+
 private:
 	PostProcessShaderRD shader;
 	RID version;
@@ -72,6 +80,10 @@ private:
 	PostProcessGodRaysShaderRD god_rays_shader;
 	RID god_rays_version;
 	RID god_rays_pipelines[GOD_RAYS_MAX];
+	PostProcessGodRaysShadowShaderRD god_rays_shadow_shader;
+	RID god_rays_shadow_version;
+	RID god_rays_shadow_pipelines[GOD_RAYS_SHADOW_MAX];
+	RID shadow_sampler; // Compares the depth of a point with a shadow map, as the renderers do.
 
 	static PostProcessShaderState *singleton;
 
@@ -92,4 +104,7 @@ public:
 	RID get_exposure_pipeline(ExposureMode p_mode) const { return exposure_pipelines[p_mode]; }
 	RID get_god_rays_shader(GodRaysMode p_mode) { return god_rays_shader.version_get_shader(god_rays_version, p_mode); }
 	RID get_god_rays_pipeline(GodRaysMode p_mode) const { return god_rays_pipelines[p_mode]; }
+	RID get_god_rays_shadow_shader(GodRaysShadowMode p_mode) { return god_rays_shadow_shader.version_get_shader(god_rays_shadow_version, p_mode); }
+	RID get_god_rays_shadow_pipeline(GodRaysShadowMode p_mode) const { return god_rays_shadow_pipelines[p_mode]; }
+	RID get_shadow_sampler() const { return shadow_sampler; }
 };

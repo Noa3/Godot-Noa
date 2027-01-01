@@ -174,6 +174,7 @@ HashMap<String, String> TextShaderPreview::builtin_spatial_types = {
 	{ "SSS_TRANSMITTANCE_BOOST", "float" },
 	{ "AO", "float" },
 	{ "AO_LIGHT_AFFECT", "float" },
+	{ "SUN_SHADOW", "float" },
 
 	{ "ALPHA_TEXTURE_COORDINATE", "vec2" },
 	{ "ANISOTROPY_FLOW", "vec2" },
@@ -181,6 +182,7 @@ HashMap<String, String> TextShaderPreview::builtin_spatial_types = {
 	{ "NORMAL", "vec3" },
 	{ "NORMAL_MAP", "vec3" },
 	{ "LIGHT_VERTEX", "vec3" },
+	{ "SUN_DIRECTION", "vec3" },
 	{ "TANGENT", "vec3" },
 	{ "BINORMAL", "vec3" },
 	{ "ALBEDO", "vec3" },

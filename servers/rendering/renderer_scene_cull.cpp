@@ -1145,6 +1145,38 @@ void RendererSceneCull::instance_teleport(RID p_instance) {
 	instance->teleported = true;
 }
 
+// Godot-Noa: baked reflection probes, see ReflectionProbeData.
+void RendererSceneCull::instance_reflection_probe_request_capture(RID p_instance, int p_atlas_size) {
+	Instance *instance = instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(instance);
+	ERR_FAIL_COND(instance->base_type != RSE::INSTANCE_REFLECTION_PROBE);
+	InstanceReflectionProbeData *reflection_probe = static_cast<InstanceReflectionProbeData *>(instance->base_data);
+	ERR_FAIL_NULL(reflection_probe);
+	ERR_FAIL_NULL_MSG(instance->scenario, "The reflection probe must be inside a scenario (the scene tree) to capture.");
+	RID atlas = instance->scenario->reflection_atlas;
+	int restore_size = 0;
+	if (p_atlas_size > 0 && p_atlas_size != RSG::light_storage->reflection_atlas_get_size(atlas)) {
+		// A bake for another atlas size (phones use a smaller one): the atlas is resized for the capture, which makes every probe capture again, and is set back when the result is read.
+		restore_size = RSG::light_storage->reflection_atlas_get_size(atlas);
+		RSG::light_storage->reflection_atlas_set_size(atlas, p_atlas_size, int(GLOBAL_GET("rendering/reflections/reflection_atlas/reflection_count")));
+	}
+	RSG::light_storage->reflection_probe_instance_request_capture(reflection_probe->instance, restore_size);
+	// Queue it directly: the normal path only queues probes that a camera sees, and a bake must not depend on where the editor camera looks.
+	if (!reflection_probe->update_list.in_list()) {
+		reflection_probe->render_step = 0;
+		reflection_probe_render_list.add_last(&reflection_probe->update_list);
+	}
+}
+
+Dictionary RendererSceneCull::instance_reflection_probe_get_capture(RID p_instance) {
+	Instance *instance = instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL_V(instance, Dictionary());
+	ERR_FAIL_COND_V(instance->base_type != RSE::INSTANCE_REFLECTION_PROBE, Dictionary());
+	InstanceReflectionProbeData *reflection_probe = static_cast<InstanceReflectionProbeData *>(instance->base_data);
+	ERR_FAIL_NULL_V(reflection_probe, Dictionary());
+	return RSG::light_storage->reflection_probe_instance_get_capture(reflection_probe->instance);
+}
+
 void RendererSceneCull::instance_set_custom_aabb(RID p_instance, AABB p_aabb) {
 	Instance *instance = instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(instance);
@@ -3128,20 +3160,36 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers> &p_render_bu
 
 	RENDER_TIMESTAMP("Update Occlusion Buffer")
 
+#ifdef DEBUG_ENABLED
+	// Godot-Noa: culling view. While the culling camera is frozen, the scene is culled (and the occluders are rasterized) from the
+	// frozen camera while the picture is still rendered from the live one. Inactive unless the Frame Debugger watches this viewport.
+	culling_debug_pass = culling_debug->begin_pass(p_viewport, camera_data.main_transform, camera_data.main_projection);
+	const Transform3D &occlusion_transform = culling_debug_pass.frozen ? culling_debug_pass.cull_transform : camera_data.main_transform;
+	const Projection &occlusion_projection = culling_debug_pass.frozen ? culling_debug_pass.cull_projection : camera_data.main_projection;
+#else
+	const Transform3D &occlusion_transform = camera_data.main_transform;
+	const Projection &occlusion_projection = camera_data.main_projection;
+#endif
+
 	// For now just cull on the first camera
 	{
 		RendererSceneOcclusionCull *occlusion_cull = RendererSceneOcclusionCull::get_singleton();
 		RendererSceneOcclusionCull::HZBuffer *hz_buffer = occlusion_cull->buffer_get_ptr(p_viewport);
 		if (hz_buffer == nullptr) {
-			occlusion_cull->buffer_update(p_viewport, camera_data.main_transform, camera_data.main_projection, camera_data.is_orthogonal);
+			occlusion_cull->buffer_update(p_viewport, occlusion_transform, occlusion_projection, camera_data.is_orthogonal);
 		} else if (hz_buffer->guard.begin_frame(OcclusionCullGuard::Settings::load(), OS::get_singleton()->get_ticks_msec())) {
 			const uint64_t update_start = OS::get_singleton()->get_ticks_usec();
-			occlusion_cull->buffer_update(p_viewport, camera_data.main_transform, camera_data.main_projection, camera_data.is_orthogonal);
+			occlusion_cull->buffer_update(p_viewport, occlusion_transform, occlusion_projection, camera_data.is_orthogonal);
 			hz_buffer->guard.end_update(OS::get_singleton()->get_ticks_usec() - update_start);
 		}
 	}
 
 	_render_scene(&camera_data, p_render_buffers, environment, camera->attributes, compositor, camera->visible_layers, p_scenario, p_viewport, p_shadow_atlas, RID(), -1, p_screen_mesh_lod_threshold, p_window_output_max_value, true, r_render_info, p_small_object_pixels, p_viewport_size, p_small_object_shadows);
+
+#ifdef DEBUG_ENABLED
+	culling_debug->end_pass(culling_debug_pass, RSG::rasterizer->get_frame_number());
+	culling_debug_pass = CullingDebug::Pass();
+#endif
 #endif
 }
 
@@ -3320,6 +3368,11 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 	uint32_t occlusion_tested = 0;
 	uint32_t occlusion_culled = 0;
 
+#ifdef DEBUG_ENABLED
+	// Godot-Noa: what this batch found for the culling view, merged into the frame at the end.
+	CullingDebug::Batch debug_batch;
+#endif
+
 	for (uint64_t i = p_from; i < p_to; i++) {
 		bool mesh_visible = false;
 		bool in_frustum = false;
@@ -3328,6 +3381,14 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 		InstanceData &idata = cull_data.scenario->instance_data[i];
 		uint32_t visibility_flags = idata.flags & (InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE | InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN | InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN);
 		int32_t visibility_check = -1;
+
+#ifdef DEBUG_ENABLED
+		// Set by CULL_TEST to the first test that fails. Only read while the culling view is on.
+		CullingDebug::Reason cull_reason = CullingDebug::REASON_MAX;
+#define CULL_TEST(m_test, m_reason) ((m_test) || ((cull_reason = (m_reason)), false))
+#else
+#define CULL_TEST(m_test, m_reason) (m_test)
+#endif
 
 #define HIDDEN_BY_VISIBILITY_CHECKS (visibility_flags == InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE || visibility_flags == InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN)
 #define LAYER_CHECK (cull_data.visible_layers & idata.layer_mask)
@@ -3342,8 +3403,18 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 #define SMALL_OBJECT_CULLED (cull_data.small_object_pixels > 0.0f && _is_small_object_culled(cull_data, idata, cull_data.scenario->instance_aabbs[i]))
 #define OCCLUSION_CULLED (cull_data.occlusion_buffer != nullptr && (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_OCCLUSION_CULLING) == 0 && (++occlusion_tested, cull_data.occlusion_buffer->is_occluded(cull_data.scenario->instance_aabbs[i].bounds, cull_data.cam_transform.origin, inv_cam_transform, *cull_data.camera_matrix, z_near, is_orthogonal, cull_data.scenario->instance_data[i].occlusion_timeout)) && (++occlusion_culled, true))
 
+#define CULLING_PASSED ((CULL_TEST(LAYER_CHECK, CullingDebug::REASON_LAYER) && CULL_TEST(!CULL_HIDDEN, CullingDebug::REASON_ROOM) && CULL_TEST(IN_FRUSTUM(cull_data.cull->frustum), CullingDebug::REASON_FRUSTUM) && CULL_TEST(VIS_CHECK, CullingDebug::REASON_VISIBILITY_RANGE) && CULL_TEST(!SMALL_OBJECT_CULLED, CullingDebug::REASON_SMALL) && CULL_TEST(!OCCLUSION_CULLED, CullingDebug::REASON_OCCLUSION)) || (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_ALL_CULLING))
+
 		if (!HIDDEN_BY_VISIBILITY_CHECKS) {
-			if ((LAYER_CHECK && !CULL_HIDDEN && IN_FRUSTUM(cull_data.cull->frustum) && VIS_CHECK && !SMALL_OBJECT_CULLED && !OCCLUSION_CULLED) || (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_ALL_CULLING)) {
+#ifdef DEBUG_ENABLED
+			const bool culling_passed = CULLING_PASSED;
+			if (cull_data.debug_record) {
+				_culling_debug_record(cull_data, debug_batch, idata, cull_data.scenario->instance_aabbs[i], culling_passed, cull_reason);
+			}
+			if (culling_passed) {
+#else
+			if (CULLING_PASSED) {
+#endif
 				in_frustum = true;
 				uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
 				if (base_type == RSE::INSTANCE_LIGHT) {
@@ -3735,7 +3806,15 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 				}
 			}
 		}
+#ifdef DEBUG_ENABLED
+		else if (cull_data.debug_record) {
+			// Hidden before the tests above by a visibility range that was settled for the whole scenario.
+			_culling_debug_record(cull_data, debug_batch, idata, cull_data.scenario->instance_aabbs[i], false, CullingDebug::REASON_VISIBILITY_RANGE);
+		}
+#endif
 
+#undef CULLING_PASSED
+#undef CULL_TEST
 #undef HIDDEN_BY_VISIBILITY_CHECKS
 #undef LAYER_CHECK
 #undef CULL_HIDDEN
@@ -3776,7 +3855,63 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 	if (occlusion_tested > 0) {
 		cull_data.occlusion_buffer->guard.add_cull_result(occlusion_tested, occlusion_culled);
 	}
+
+#ifdef DEBUG_ENABLED
+	if (cull_data.debug_record) {
+		culling_debug->merge_batch(debug_batch);
+	}
+#endif
 }
+
+#ifdef DEBUG_ENABLED
+void RendererSceneCull::_culling_debug_record(const CullData &p_cull_data, CullingDebug::Batch &r_batch, const InstanceData &p_idata, const InstanceBounds &p_bounds, bool p_passed, CullingDebug::Reason p_reason) {
+	// Only what can be seen as an object: meshes, multimeshes, particles and the like. Lights, probes, decals and objects that
+	// only cast shadows are not counted, they would only blur the numbers.
+	const uint32_t base_type = p_idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
+	if (!((1 << base_type) & RSE::INSTANCE_GEOMETRY_MASK) || (p_idata.flags & InstanceData::FLAG_CAST_SHADOWS_ONLY)) {
+		return;
+	}
+	if (p_idata.instance != nullptr && CullingDebug::get_singleton()->is_overlay_instance(p_idata.instance->self)) {
+		return; // The boxes and the frustum of the view itself.
+	}
+	r_batch.counters.geometry++;
+	if (p_passed) {
+		r_batch.counters.drawn++;
+		return;
+	}
+	if (p_reason == CullingDebug::REASON_MAX) {
+		return; // Not drawn for a reason that is not one of the tests (should not happen).
+	}
+	if (p_reason == CullingDebug::REASON_FRUSTUM) {
+		// The frustum test says "outside" for all six planes at once. Find out whether the far plane is among them,
+		// so that "too far away" is told apart from "not in the picture".
+		const Frustum &frustum = p_cull_data.cull->frustum;
+		if ((uint32_t)Projection::PLANE_FAR < frustum.plane_count) {
+			const uint32_t f = Projection::PLANE_FAR;
+			const Vector3 min(
+					p_bounds.bounds[frustum.plane_signs_ptr[f].signs[0]],
+					p_bounds.bounds[frustum.plane_signs_ptr[f].signs[1]],
+					p_bounds.bounds[frustum.plane_signs_ptr[f].signs[2]]);
+			if (frustum.planes_ptr[f].distance_to(min) >= 0.0) {
+				p_reason = CullingDebug::REASON_FAR_PLANE;
+			}
+		}
+	}
+	r_batch.counters.hidden[p_reason]++;
+	if (p_cull_data.debug_box_mask & (1u << p_reason)) {
+		if (r_batch.boxes.size() < CullingDebug::MAX_BOXES) {
+			CullingDebug::Box box;
+			for (int k = 0; k < 6; k++) {
+				box.bounds[k] = p_bounds.bounds[k];
+			}
+			box.reason = p_reason;
+			r_batch.boxes.push_back(box);
+		} else {
+			r_batch.boxes_dropped++;
+		}
+	}
+}
+#endif
 
 bool RendererSceneCull::_scene_particles_request_process(CullData &p_cull_data, RID p_particles, const AABB &p_aabb) {
 	if (RSG::particles_storage->particles_is_inactive(p_particles)) {
@@ -3801,8 +3936,18 @@ void RendererSceneCull::_scene_particles_set_view_axis(RID p_particles, const Ve
 void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_camera_data, const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, RID p_force_camera_attributes, RID p_compositor, uint32_t p_visible_layers, RID p_scenario, RID p_viewport, RID p_shadow_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, float p_window_output_max_value, bool p_using_shadows, RenderingServerTypes::RenderInfo *r_render_info, float p_small_object_pixels, Size2 p_render_size, bool p_small_object_shadows) {
 	Instance *render_reflection_probe = instance_owner.get_or_null(p_reflection_probe); //if null, not rendering to it
 
+#ifdef DEBUG_ENABLED
+	// Godot-Noa: the camera that decides what is culled. The same as the rendering camera unless the culling view froze it.
+	const bool culling_debug_active = culling_debug_pass.active && p_reflection_probe.is_null();
+	const Transform3D &cull_camera_transform = (culling_debug_active && culling_debug_pass.frozen) ? culling_debug_pass.cull_transform : p_camera_data->main_transform;
+	const Projection &cull_camera_projection = (culling_debug_active && culling_debug_pass.frozen) ? culling_debug_pass.cull_projection : p_camera_data->main_projection;
+#else
+	const Transform3D &cull_camera_transform = p_camera_data->main_transform;
+	const Projection &cull_camera_projection = p_camera_data->main_projection;
+#endif
+
 	// Prepare the light - camera volume culling system.
-	light_culler->prepare_camera(p_camera_data->main_transform, p_camera_data->main_projection);
+	light_culler->prepare_camera(cull_camera_transform, cull_camera_projection);
 
 	Scenario *scenario = scenario_owner.get_or_null(p_scenario);
 	Vector3 camera_position = p_camera_data->main_transform.origin;
@@ -3828,7 +3973,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		VisibilityCullData visibility_cull_data;
 		visibility_cull_data.scenario = scenario;
 		visibility_cull_data.viewport_mask = scenario->viewport_visibility_masks[p_viewport];
-		visibility_cull_data.camera_position = camera_position;
+		visibility_cull_data.camera_position = cull_camera_transform.origin;
 
 		for (int i = scenario->instance_visibility.get_bin_count() - 1; i > 0; i--) { // We skip bin 0
 			visibility_cull_data.cull_offset = scenario->instance_visibility.get_bin_start(i);
@@ -3853,11 +3998,15 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 
 	/* STEP 2 - CULL */
 
-	Vector<Plane> planes = p_camera_data->main_projection.get_projection_planes(p_camera_data->main_transform);
+	Vector<Plane> planes = cull_camera_projection.get_projection_planes(cull_camera_transform);
 	cull.frustum = Frustum(planes);
 
 	// RT: build wider AABB cull volume for TLAS and light gathering.
 	cull.rt_enabled = p_reflection_probe.is_null() && scene_render->pathtracing_is_used(p_environment, p_viewport);
+	if (p_reflection_probe.is_null()) {
+		probe_budget_camera_position = camera_position;
+		probe_budget_pathtraced = cull.rt_enabled;
+	}
 	// Another pass asked for the scene acceleration structure (see rt_scene_request.h): gather the same instances,
 	// but leave the shadow atlas bookkeeping of the raster path alone.
 	cull.rt_gather = cull.rt_enabled || (p_reflection_probe.is_null() && scene_render->rt_scene_requested(p_viewport));
@@ -3950,7 +4099,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		cull_data.cull = &cull;
 		cull_data.scenario = scenario;
 		cull_data.shadow_atlas = p_shadow_atlas;
-		cull_data.cam_transform = p_camera_data->main_transform;
+		cull_data.cam_transform = cull_camera_transform;
 		cull_data.visible_layers = p_visible_layers;
 		cull_data.render_reflection_probe = render_reflection_probe;
 		cull_data.occlusion_buffer = RendererSceneOcclusionCull::get_singleton()->buffer_get_ptr(p_viewport);
@@ -3958,16 +4107,22 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 			// Paused by the occlusion culling guard, or no occluders in the scene: nothing to test.
 			cull_data.occlusion_buffer = nullptr;
 		}
-		cull_data.camera_matrix = &p_camera_data->main_projection;
+		cull_data.camera_matrix = &cull_camera_projection;
 		cull_data.visibility_viewport_mask = scenario->viewport_visibility_masks.has(p_viewport) ? scenario->viewport_visibility_masks[p_viewport] : 0;
 		if (p_small_object_pixels > 0.0f && p_render_size.height > 0.0f && render_reflection_probe == nullptr && p_camera_data->view_count == 1) {
 			// Pixels per unit at depth 1 (perspective) or per unit (orthogonal), counted in render pixels.
 			cull_data.small_object_pixels = p_small_object_pixels;
-			cull_data.small_object_scale = Math::abs(p_camera_data->main_projection.columns[1][1]) * p_render_size.height;
+			cull_data.small_object_scale = Math::abs(cull_camera_projection.columns[1][1]) * p_render_size.height;
 			cull_data.small_object_ortho = p_camera_data->is_orthogonal;
 			cull_data.small_object_shadows = p_small_object_shadows;
-			cull_data.cam_forward = -p_camera_data->main_transform.basis.get_column(2).normalized();
+			cull_data.cam_forward = -cull_camera_transform.basis.get_column(2).normalized();
 		}
+#ifdef DEBUG_ENABLED
+		if (culling_debug_active) {
+			cull_data.debug_record = true;
+			cull_data.debug_box_mask = culling_debug_pass.box_reason_mask;
+		}
+#endif
 #ifdef DEBUG_CULL_TIME
 		uint64_t time_from = OS::get_singleton()->get_ticks_usec();
 #endif
@@ -4005,6 +4160,18 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 			RSG::mesh_storage->update_mesh_instances();
 		}
 	}
+
+#ifdef DEBUG_ENABLED
+	if (culling_debug_active && culling_debug_pass.depth_mip >= 0) {
+		// A picture of the CPU occlusion buffer, for the culling view.
+		const RendererSceneOcclusionCull::HZBuffer *hz_buffer = RendererSceneOcclusionCull::get_singleton()->buffer_get_ptr(p_viewport);
+		if (hz_buffer != nullptr && !hz_buffer->is_empty()) {
+			const int mip_count = hz_buffer->get_mip_count();
+			const int mip = MIN(culling_debug_pass.depth_mip, mip_count - 1);
+			culling_debug->set_depth_image(hz_buffer->make_debug_image(mip, cull_camera_projection.get_z_far()), mip, mip_count);
+		}
+	}
+#endif
 
 	//render shadows
 
@@ -4422,6 +4589,11 @@ bool RendererSceneCull::_render_reflection_probe_step(Instance *p_instance, int 
 		return true;
 	}
 
+	if (p_step == 0 && RSG::light_storage->reflection_probe_get_update_mode(p_instance->base) == RSE::REFLECTION_PROBE_UPDATE_BAKED &&
+			RSG::light_storage->reflection_probe_instance_load_baked(reflection_probe->instance, scenario->reflection_atlas)) {
+		return true; // Godot-Noa: the baked, already filtered data is in the atlas, nothing to render.
+	}
+
 	if (p_step == 0) {
 		static const Vector3 view_normals[6] = {
 			Vector3(+1, 0, 0),
@@ -4480,6 +4652,66 @@ bool RendererSceneCull::_render_reflection_probe_step(Instance *p_instance, int 
 	return false;
 }
 
+// Godot-Noa: renders the realtime reflection probes that wait in the list, the most important first, until the time budget
+// is used up or the maximum count is reached (each 0 = no limit of that kind). The time is the one the engine needs to set up
+// the six faces and the filter of a probe (milliseconds on the render thread): it follows the number of draw calls seen from
+// the probe, which is also what costs on the graphics card, but it is not GPU time. At least one probe is done per frame,
+// so every probe gets its turn. What is not done stays in the list and is older
+// (and so ranks higher) in the next frame. A probe ranks by its distance to the camera relative to its own size (a probe
+// around the camera first) and by the frames it has waited. With path tracing the probes are not used and are skipped.
+void RendererSceneCull::_render_realtime_probes_budgeted(float p_budget_ms, int p_max_count, bool p_skip_all, Vector<SelfList<InstanceReflectionProbeData> *> &r_done_list) {
+	struct Ranked {
+		SelfList<InstanceReflectionProbeData> *entry;
+		float score;
+		bool operator<(const Ranked &p_other) const { return score < p_other.score; }
+	};
+	LocalVector<Ranked> ranked;
+
+	for (SelfList<InstanceReflectionProbeData> *it = reflection_probe_render_list.first(); it; it = it->next()) {
+		Instance *owner = it->self()->owner;
+		if (RSG::light_storage->reflection_probe_get_update_mode(owner->base) != RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
+			continue;
+		}
+		if (p_skip_all && RSG::light_storage->reflection_probe_instance_has_reflection(it->self()->instance)) {
+			r_done_list.push_back(it); // Nothing to see: the probe is marked as done and comes back when a frame shows it again.
+			continue;
+		}
+		const Vector3 size = RSG::light_storage->reflection_probe_get_size(owner->base);
+		const float half_extent = MAX(0.1f, MAX(size.x, MAX(size.y, size.z)) * 0.5f);
+		const float distance = owner->transform.origin.distance_to(probe_budget_camera_position);
+		const float waited = float(probe_budget_frame - it->self()->last_render_frame);
+		Ranked r;
+		r.entry = it;
+		r.score = (distance / half_extent) / (1.0f + 0.5f * waited);
+		ranked.push_back(r);
+	}
+
+	if (ranked.is_empty()) {
+		return;
+	}
+	ranked.sort();
+
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	const uint64_t budget_us = p_budget_ms > 0.0f ? uint64_t(p_budget_ms * 1000.0f) : UINT64_MAX;
+	for (uint32_t i = 0; i < ranked.size(); i++) {
+		if (i > 0 && p_max_count > 0 && int(i) >= p_max_count) {
+			break;
+		}
+		if (i > 0 && OS::get_singleton()->get_ticks_usec() - start >= budget_us) {
+			break;
+		}
+		InstanceReflectionProbeData *data = ranked[i].entry->self();
+		int step = 0;
+		bool done = false;
+		while (!done) {
+			done = _render_reflection_probe_step(data->owner, step);
+			step++;
+		}
+		data->last_render_frame = probe_budget_frame;
+		r_done_list.push_back(ranked[i].entry);
+	}
+}
+
 void RendererSceneCull::render_probes() {
 	/* REFLECTION PROBES */
 
@@ -4487,6 +4719,13 @@ void RendererSceneCull::render_probes() {
 	Vector<SelfList<InstanceReflectionProbeData> *> done_list;
 
 	bool busy = false;
+
+	// Godot-Noa: realtime probes under a time budget (0 = off: every realtime probe is redone in every frame, like Godot).
+	const float budget_ms = GLOBAL_GET_CACHED(float, "rendering/reflections/reflection_probe/realtime_budget_ms");
+	const int max_per_frame = GLOBAL_GET_CACHED(int, "rendering/reflections/reflection_probe/realtime_max_per_frame");
+	const bool budget_enabled = budget_ms > 0.0f || max_per_frame > 0;
+	const bool pause_in_pathtracing = GLOBAL_GET_CACHED(bool, "rendering/reflections/reflection_probe/pause_in_path_tracing");
+	probe_budget_frame++;
 
 	if (ref_probe) {
 		RENDER_TIMESTAMP("Render ReflectionProbes");
@@ -4496,7 +4735,8 @@ void RendererSceneCull::render_probes() {
 			RID base = ref_probe->self()->owner->base;
 
 			switch (RSG::light_storage->reflection_probe_get_update_mode(base)) {
-				case RSE::REFLECTION_PROBE_UPDATE_ONCE: {
+				case RSE::REFLECTION_PROBE_UPDATE_ONCE:
+				case RSE::REFLECTION_PROBE_UPDATE_BAKED: { // A baked probe loads its data in step 0 (see _render_reflection_probe_step) and captures like ONCE if it cannot.
 					if (busy) { // Already rendering something.
 						break;
 					}
@@ -4511,6 +4751,9 @@ void RendererSceneCull::render_probes() {
 					busy = true; // Do not render another one of this kind.
 				} break;
 				case RSE::REFLECTION_PROBE_UPDATE_ALWAYS: {
+					if (budget_enabled || (pause_in_pathtracing && probe_budget_pathtraced)) {
+						break; // Handled below, ranked and within the budget.
+					}
 					int step = 0;
 					bool done = false;
 					while (!done) {
@@ -4523,6 +4766,10 @@ void RendererSceneCull::render_probes() {
 			}
 
 			ref_probe = next;
+		}
+
+		if (budget_enabled || (pause_in_pathtracing && probe_budget_pathtraced)) {
+			_render_realtime_probes_budgeted(budget_ms, max_per_frame, pause_in_pathtracing && probe_budget_pathtraced, done_list);
 		}
 
 		// Now remove from our list
@@ -5153,6 +5400,10 @@ RendererSceneCull::RendererSceneCull() {
 
 	dummy_occlusion_culling = memnew(RendererSceneOcclusionCull);
 
+#ifdef DEBUG_ENABLED
+	culling_debug = memnew(CullingDebug);
+#endif
+
 	light_culler = memnew(RenderingLightCuller);
 
 	bool tighter_caster_culling = GLOBAL_DEF("rendering/lights_and_shadows/tighter_shadow_caster_culling", true);
@@ -5178,6 +5429,11 @@ RendererSceneCull::~RendererSceneCull() {
 	scene_cull_result_threads.clear();
 
 	memdelete(dummy_occlusion_culling);
+
+#ifdef DEBUG_ENABLED
+	memdelete(culling_debug);
+	culling_debug = nullptr;
+#endif
 
 	if (light_culler) {
 		memdelete(light_culler);

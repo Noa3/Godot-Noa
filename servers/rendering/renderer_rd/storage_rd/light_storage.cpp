@@ -51,6 +51,9 @@ LightStorage::LightStorage() {
 
 	TextureStorage *texture_storage = TextureStorage::get_singleton();
 
+	// Only with a float colour format: the measurement travels in the alpha channel of the capture (not the 2 bit alpha of Mobile).
+	probe_light_match = GLOBAL_GET("rendering/reflections/reflection_probe/match_local_light");
+
 	directional_shadow.size = GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/size");
 	directional_shadow.use_16_bits = GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/16_bits");
 
@@ -85,6 +88,11 @@ LightStorage::LightStorage() {
 LightStorage::~LightStorage() {
 	free_reflection_data();
 	free_light_data();
+
+	if (probe_light_meter) {
+		memdelete(probe_light_meter);
+		probe_light_meter = nullptr;
+	}
 
 	for (const KeyValue<int, ShadowCubemap> &E : shadow_cubemaps) {
 		RD::get_singleton()->free_rid(E.value.cubemap);
@@ -1753,6 +1761,12 @@ void LightStorage::_reflection_atlas_clear(ReflectionAtlas *p_reflection_atlas) 
 	RD::get_singleton()->free_rid(p_reflection_atlas->depth_buffer);
 	p_reflection_atlas->depth_buffer = RID();
 
+	if (p_reflection_atlas->light_meter_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(p_reflection_atlas->light_meter_buffer);
+		p_reflection_atlas->light_meter_buffer = RID();
+		p_reflection_atlas->light_meter_layers = 0;
+	}
+
 	for (int i = 0; i < p_reflection_atlas->reflections.size(); i++) {
 		p_reflection_atlas->reflections.write[i].data.clear_reflection_data();
 		if (p_reflection_atlas->reflections[i].owner.is_null()) {
@@ -1941,7 +1955,8 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 			tf.mipmaps = mipmaps;
 			tf.width = atlas->reflection_texture_size;
 			tf.height = atlas->reflection_texture_size;
-			tf.usage_bits = get_reflection_probe_color_usage_bits(use_storage);
+			// Godot-Noa: baked probes are written (load) and read (bake in the editor) as a whole layer.
+			tf.usage_bits = get_reflection_probe_color_usage_bits(use_storage) | RD::TEXTURE_USAGE_CAN_UPDATE_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
 			atlas->reflection = RD::get_singleton()->texture_create(tf, RD::TextureView());
 		}
 		{
@@ -2016,6 +2031,217 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 	return true;
 }
 
+// Godot-Noa: baked reflection probes (RSE::REFLECTION_PROBE_UPDATE_BAKED, see ReflectionProbeData).
+
+void LightStorage::reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) {
+	ReflectionProbe *reflection_probe = reflection_probe_owner.get_or_null(p_probe);
+	ERR_FAIL_NULL(reflection_probe);
+
+	reflection_probe->baked_variants.clear();
+	for (int v = 0; v < p_variants.size(); v++) {
+		Dictionary variant = p_variants[v];
+		Array mips = variant.get("mips", Array());
+		ReflectionProbe::BakedVariant baked;
+		baked.atlas_size = variant.get("atlas_size", 0);
+		baked.light_reference = variant.get("light_reference", 0.0);
+		baked.exposure_normalization = variant.get("exposure", 1.0);
+		for (int i = 0; i < mips.size(); i++) {
+			Ref<Image> image = mips[i];
+			if (image.is_null() || image->is_empty()) {
+				baked.mips.clear();
+				break;
+			}
+			baked.mips.push_back(image);
+		}
+		if (!baked.mips.is_empty()) {
+			reflection_probe->baked_variants.push_back(baked);
+		}
+	}
+	// Instances start over with the new data.
+	reflection_probe->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_REFLECTION_PROBE);
+}
+
+// Turns the baked levels into the raw bytes of one atlas layer (all levels one after the other) in the format of the atlas.
+static bool _reflection_bake_decode(const Vector<Ref<Image>> &p_mips, RD::DataFormat p_format, Vector<uint8_t> &r_data) {
+	const bool packed = p_format == RD::DATA_FORMAT_A2B10G10R10_UNORM_PACK32;
+	ERR_FAIL_COND_V(!packed && p_format != RD::DATA_FORMAT_R16G16B16A16_SFLOAT, false);
+	const uint32_t bytes_per_pixel = packed ? 4 : 8;
+
+	// The level sizes follow from the first one (the atlas halves them), not from the images: the encoder may pad a small level to whole blocks.
+	const int base_size = p_mips[0]->get_width();
+	uint32_t total = 0;
+	for (int i = 0; i < p_mips.size(); i++) {
+		const uint32_t size = MAX(1, base_size >> i);
+		total += size * size * bytes_per_pixel;
+	}
+	r_data.resize(total);
+	uint8_t *out = r_data.ptrw();
+
+	for (int mip_index = 0; mip_index < p_mips.size(); mip_index++) {
+		const int size = MAX(1, base_size >> mip_index);
+		Ref<Image> image = p_mips[mip_index];
+		if (image->is_compressed()) {
+			image = image->duplicate();
+			if (image->decompress() != OK) {
+				return false;
+			}
+		}
+		if (image->get_width() < size || image->get_height() < size) {
+			return false;
+		}
+		if (image->get_width() != size || image->get_height() != size) {
+			image = image->get_region(Rect2i(0, 0, size, size));
+		}
+		const uint32_t pixels = size * size;
+		const Image::Format format = image->get_format();
+		uint32_t channels;
+		if (format == Image::FORMAT_RGBH) {
+			channels = 3;
+		} else if (format == Image::FORMAT_RGBAH) {
+			channels = 4;
+		} else {
+			return false;
+		}
+		const uint16_t *in = reinterpret_cast<const uint16_t *>(image->ptr());
+		if (packed) {
+			uint32_t *out32 = reinterpret_cast<uint32_t *>(out);
+			for (uint32_t i = 0; i < pixels; i++) {
+				const uint32_t r = uint32_t(CLAMP(Math::half_to_float(in[i * channels + 0]), 0.0f, 1.0f) * 1023.0f + 0.5f);
+				const uint32_t g = uint32_t(CLAMP(Math::half_to_float(in[i * channels + 1]), 0.0f, 1.0f) * 1023.0f + 0.5f);
+				const uint32_t b = uint32_t(CLAMP(Math::half_to_float(in[i * channels + 2]), 0.0f, 1.0f) * 1023.0f + 0.5f);
+				out32[i] = r | (g << 10) | (b << 20) | (3u << 30); // A2B10G10R10: red in the lowest bits.
+			}
+			out += pixels * 4;
+		} else {
+			uint16_t *out16 = reinterpret_cast<uint16_t *>(out);
+			for (uint32_t i = 0; i < pixels; i++) {
+				out16[i * 4 + 0] = in[i * channels + 0];
+				out16[i * 4 + 1] = in[i * channels + 1];
+				out16[i * 4 + 2] = in[i * channels + 2];
+				out16[i * 4 + 3] = 0x3C00; // 1.0 as half float, the filters of the atlas keep alpha at 1.
+			}
+			out += pixels * 8;
+		}
+	}
+	return true;
+}
+
+bool LightStorage::reflection_probe_instance_load_baked(RID p_instance, RID p_reflection_atlas) {
+	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL_V(rpi, false);
+	ReflectionAtlas *atlas = reflection_atlas_owner.get_or_null(p_reflection_atlas);
+	ERR_FAIL_NULL_V(atlas, false);
+	ReflectionProbe *probe = reflection_probe_owner.get_or_null(rpi->probe);
+	ERR_FAIL_NULL_V(probe, false);
+
+	if (rpi->force_capture || probe->baked_variants.is_empty() || rpi->atlas_index < 0 || atlas->reflection.is_null() || atlas->update_always) {
+		return false;
+	}
+
+	const uint32_t mip_count = atlas->reflections[rpi->atlas_index].data.layers[0].mipmaps.size();
+	const ReflectionProbe::BakedVariant *variant = nullptr;
+	for (const ReflectionProbe::BakedVariant &candidate : probe->baked_variants) {
+		if (candidate.atlas_size == atlas->size && candidate.mips.size() == (int)mip_count && candidate.mips[0]->get_width() == atlas->reflection_texture_size) {
+			variant = &candidate;
+			break;
+		}
+	}
+	if (!variant) {
+		WARN_PRINT_ONCE(vformat("Baked reflection probe data has nothing for the reflection atlas size %d (%d levels). The probe captures itself. Bake it again; a bake covers the sizes of the Reflection Size setting and its mobile override.", atlas->size, mip_count));
+		return false;
+	}
+
+	Vector<uint8_t> data;
+	if (!_reflection_bake_decode(variant->mips, get_reflection_probe_color_format(), data)) {
+		WARN_PRINT_ONCE("Baked reflection probe data could not be decoded. The probe captures itself.");
+		return false;
+	}
+
+	RD::get_singleton()->draw_command_begin_label("Load baked reflection probe");
+	Error err = RD::get_singleton()->texture_update(atlas->reflection, rpi->atlas_index, data);
+	if (err != OK) {
+		RD::get_singleton()->draw_command_end_label();
+		return false;
+	}
+
+	if (probe_light_match && get_reflection_probe_color_format() == RD::DATA_FORMAT_R16G16B16A16_SFLOAT) {
+		// The light reference measured when the probe was baked takes the place of the measurement of a capture.
+		if (!probe_light_meter) {
+			probe_light_meter = memnew(ProbeLightMeter);
+		}
+		if (atlas->light_meter_buffer.is_null() || atlas->light_meter_layers != (uint32_t)atlas->count) {
+			if (atlas->light_meter_buffer.is_valid()) {
+				RD::get_singleton()->free_rid(atlas->light_meter_buffer);
+			}
+			atlas->light_meter_layers = atlas->count;
+			atlas->light_meter_buffer = ProbeLightMeter::create_buffer(atlas->light_meter_layers);
+		}
+		const float reference = variant->light_reference;
+		RD::get_singleton()->buffer_update(atlas->light_meter_buffer, rpi->atlas_index * sizeof(float), sizeof(float), &reference);
+	}
+	probe->baked_exposure = variant->exposure_normalization;
+	RD::get_singleton()->draw_command_end_label();
+
+	rpi->rendering = false;
+	rpi->dirty = false;
+	rpi->processing_layer = 1;
+	return true;
+}
+
+void LightStorage::reflection_probe_instance_request_capture(RID p_instance, int p_restore_atlas_size) {
+	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(rpi);
+	rpi->force_capture = true;
+	rpi->restore_atlas_size = p_restore_atlas_size;
+	rpi->capture_done = false;
+	rpi->dirty = true;
+	rpi->rendering = false; // A capture that is running is started again; its result would not be the request's.
+	rpi->processing_layer = 1;
+}
+
+Dictionary LightStorage::reflection_probe_instance_get_capture(RID p_instance) {
+	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL_V(rpi, Dictionary());
+	if (!rpi->force_capture || !rpi->capture_done || rpi->rendering || rpi->atlas_index < 0) {
+		return Dictionary();
+	}
+	ReflectionAtlas *atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
+	ERR_FAIL_NULL_V(atlas, Dictionary());
+	ReflectionProbe *probe = reflection_probe_owner.get_or_null(rpi->probe);
+	ERR_FAIL_NULL_V(probe, Dictionary());
+
+	const RD::DataFormat format = get_reflection_probe_color_format();
+	ERR_FAIL_COND_V_MSG(format != RD::DATA_FORMAT_R16G16B16A16_SFLOAT && format != RD::DATA_FORMAT_A2B10G10R10_UNORM_PACK32, Dictionary(), "Baking a reflection probe does not support this atlas format.");
+
+	Dictionary result;
+	result["atlas_size"] = atlas->size;
+	result["mipmaps"] = (int)atlas->reflections[rpi->atlas_index].data.layers[0].mipmaps.size();
+	result["texture_size"] = atlas->reflection_texture_size;
+	result["format"] = format == RD::DATA_FORMAT_R16G16B16A16_SFLOAT ? 0 : 1;
+	result["data"] = RD::get_singleton()->texture_get_data(atlas->reflection, rpi->atlas_index);
+	float reference = 0.0;
+	if (probe_light_match && atlas->light_meter_buffer.is_valid() && format == RD::DATA_FORMAT_R16G16B16A16_SFLOAT) {
+		Vector<uint8_t> value = RD::get_singleton()->buffer_get_data(atlas->light_meter_buffer, rpi->atlas_index * sizeof(float), sizeof(float));
+		if (value.size() == sizeof(float)) {
+			memcpy(&reference, value.ptr(), sizeof(float));
+		}
+	}
+	result["light_reference"] = reference;
+	result["exposure"] = probe->baked_exposure;
+
+	// The request is answered; a baked probe shows its (new) data again.
+	rpi->force_capture = false;
+	rpi->capture_done = false;
+	rpi->dirty = true;
+	if (rpi->restore_atlas_size > 0) {
+		// The capture was made with another atlas size: set the atlas back (every probe captures again).
+		const int restore = rpi->restore_atlas_size;
+		rpi->restore_atlas_size = 0;
+		reflection_atlas_set_size(rpi->atlas, restore, atlas->count);
+	}
+	return result;
+}
+
 bool LightStorage::reflection_probe_instance_end_render(RID p_instance, RID p_reflection_atlas) {
 	RendererRD::CopyEffects *copy_effects = RendererRD::CopyEffects::get_singleton();
 	ERR_FAIL_NULL_V_MSG(copy_effects, false, "Effects haven't been initialized");
@@ -2029,6 +2255,21 @@ bool LightStorage::reflection_probe_instance_end_render(RID p_instance, RID p_re
 	RD::get_singleton()->draw_command_begin_label("Convert reflection probe to octahedral");
 	copy_effects->copy_cubemap_to_octmap(atlas->color_buffer, atlas->reflections.write[rpi->atlas_index].data.layers[0].mipmaps[0].framebuffer, atlas->uv_border_size);
 	RD::get_singleton()->draw_command_end_label();
+
+	if (probe_light_match && rpi->atlas_index >= 0 && get_reflection_probe_color_format() == RD::DATA_FORMAT_R16G16B16A16_SFLOAT) {
+		// The scene shader wrote the ambient light of every surface into the alpha of the faces; average it for this layer.
+		if (!probe_light_meter) {
+			probe_light_meter = memnew(ProbeLightMeter);
+		}
+		if (atlas->light_meter_buffer.is_null() || atlas->light_meter_layers != (uint32_t)atlas->count) {
+			if (atlas->light_meter_buffer.is_valid()) {
+				RD::get_singleton()->free_rid(atlas->light_meter_buffer);
+			}
+			atlas->light_meter_layers = atlas->count;
+			atlas->light_meter_buffer = ProbeLightMeter::create_buffer(atlas->light_meter_layers);
+		}
+		probe_light_meter->measure(atlas->color_buffer, atlas->light_meter_buffer, rpi->atlas_index, atlas->light_meter_layers);
+	}
 
 	return true;
 }
@@ -2066,6 +2307,7 @@ bool LightStorage::reflection_probe_instance_postprocess_step(RID p_instance) {
 	if (rpi->processing_layer == (int)atlas->reflections[rpi->atlas_index].data.layers[0].mipmaps.size()) {
 		rpi->rendering = false;
 		rpi->processing_layer = 1;
+		rpi->capture_done = true;
 		return true;
 	}
 
@@ -2232,6 +2474,14 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 
 	if (reflection_count) {
 		RD::get_singleton()->buffer_update(reflection_buffer, 0, reflection_count * sizeof(ReflectionData), reflections);
+
+		if (probe_light_match && probe_light_meter && get_reflection_probe_color_format() == RD::DATA_FORMAT_R16G16B16A16_SFLOAT) {
+			// All probes of a view belong to one scenario and so to one atlas.
+			ReflectionAtlas *atlas = reflection_atlas_owner.get_or_null(reflection_sort[0].probe_instance->atlas);
+			if (atlas && atlas->light_meter_buffer.is_valid()) {
+				probe_light_meter->patch(atlas->light_meter_buffer, atlas->light_meter_layers, reflection_buffer, reflection_count, sizeof(ReflectionData), offsetof(ReflectionData, index), offsetof(ReflectionData, light_reference));
+			}
+		}
 	}
 }
 

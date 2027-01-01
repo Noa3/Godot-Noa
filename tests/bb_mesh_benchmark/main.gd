@@ -228,8 +228,8 @@ func _finish() -> void:
 		if b.is_gpu_active():
 			gpu_active += 1
 			if tri_count_has_set_arg:
-				tris_a += b.get_gpu_triangle_count(0)
-				tris_b += b.get_gpu_triangle_count(2)
+				tris_a += int(b.call("get_gpu_triangle_count", 0)) # Dynamic call: heads without the set argument must still parse.
+				tris_b += int(b.call("get_gpu_triangle_count", 2))
 			gpu_draws += b.get_gpu_cluster_count() # Indirect draws of the last frame (runs of neighboring clusters count once).
 			gpu_triangles += b.get_gpu_triangle_count() # Last frame's selection (stalls the GPU, once).
 	var result := {

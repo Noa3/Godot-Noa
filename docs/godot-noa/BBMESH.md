@@ -45,6 +45,16 @@ against 3.1 ms without Hi-Z, and heavy 600 on the iGPU about 7.6 against 7.8 ms.
 gains (about 0.4 ms). Decision: keep the normal GPU culling (frustum, normal cones), drop Hi-Z. A fallback for frames
 without a depth pyramid (MSAA etc.) would have cost 0.2 to 0.7 ms more.
 
+## GPU path: when to use it (measured, PC)
+
+After merging neighboring clusters into one indirect draw (`bb_mesh_gpu.cpp`, select shader), the RTX 5090 numbers for
+the GPU path with culling, before -> now (BBMesh CPU path for reference): GPU ms heavy 600 0.66 -> 0.44 (0.22), open 120
+0.35 -> 0.19 (0.17), occluded 120 0.18 -> 0.13 (0.08); CPU ms heavy 600 1.52 -> 0.99 (0.48), heavy 3000 9.62 -> 5.22
+(1.38). Draws with culling: 6683 / 32773 / 2295 / 997. On the AMD iGPU the GPU time is unchanged within noise (heavy 600:
+7.68 ms against 8.58 ms for the CPU path). The draw count explained the GPU time, but the CPU path still wins on a
+strong GPU. Advice: `rendering/bb_mesh/gpu` stays off by default; use the GPU path on weak GPUs, the CPU path on strong
+ones. No further tuning planned.
+
 ## Ray tracing and path tracing
 
 Index updates of a mesh surface invalidate its acceleration structure (BLAS), and the path tracer reads the surface buffers directly. A camera dependent selection would therefore rebuild the BLAS whenever it changes.

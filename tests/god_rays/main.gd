@@ -10,6 +10,12 @@ extends Node3D
 #   --reach=<0.1..1>      reach of the shafts (default 0.8)
 #   --samples=<n>         samples per pixel (default 48)
 #   --fade=<m>            fade distance (default 20)
+#   --shadow              follow the shadow map of the sun (Forward+ and Mobile) instead of the screen
+#   --sdist=<m>           longest march of the shadow version (default 100)
+#   --ssamples=<n>        steps per pixel of the shadow version (default 24)
+#   --down=<1..4>         pixels per shaft pixel of the shadow version (default 2)
+#   --aniso=<0..0.95>     how much the light scatters toward the sun in the shadow version (default 0.6)
+#   --slats               a fence of upright slats in front of the camera, for the light to fall through
 #   --manual              do not use the light, use a direction of the override instead
 #   --disabled            turn the PostProcess singleton off
 #   --scale=<0.5..1>      render scale of the 3D view (default 1)
@@ -27,6 +33,12 @@ func _ready() -> void:
 	var reach := 0.8
 	var samples := 48
 	var fade := 20.0
+	var shadow := false
+	var slats := false
+	var sdist := 100.0
+	var ssamples := 24
+	var down := 2
+	var aniso := 0.6
 	var manual := false
 	var disabled := false
 	var night := false
@@ -51,6 +63,18 @@ func _ready() -> void:
 			samples = int(a.substr(10))
 		elif a.begins_with("--fade="):
 			fade = float(a.substr(7))
+		elif a == "--slats":
+			slats = true
+		elif a == "--shadow":
+			shadow = true
+		elif a.begins_with("--sdist="):
+			sdist = float(a.substr(8))
+		elif a.begins_with("--ssamples="):
+			ssamples = int(a.substr(11))
+		elif a.begins_with("--down="):
+			down = int(a.substr(7))
+		elif a.begins_with("--aniso="):
+			aniso = float(a.substr(8))
 		elif a == "--manual":
 			manual = true
 		elif a == "--disabled":
@@ -119,6 +143,15 @@ func _ready() -> void:
 	wall.material_override = dark
 	wall.position = Vector3(8.0, 4.0, -40.0)
 	add_child(wall)
+	if slats:
+		for i in 25:
+			var slat := MeshInstance3D.new()
+			var sm := BoxMesh.new()
+			sm.size = Vector3(0.3, 7.0, 0.3)
+			slat.mesh = sm
+			slat.material_override = dark
+			slat.position = Vector3(-12.0 + i * 1.0, 3.5, -7.0)
+			add_child(slat)
 	var near := MeshInstance3D.new()
 	var nm := BoxMesh.new()
 	nm.size = Vector3(1, 1, 1)
@@ -141,6 +174,11 @@ func _ready() -> void:
 		god.reach = reach
 		god.samples = samples
 		god.fade_distance = fade
+		god.use_shadow_map = shadow
+		god.shadow_distance = sdist
+		god.shadow_samples = ssamples
+		god.shadow_downscale = down
+		god.shadow_anisotropy = aniso
 		if manual:
 			god.use_directional_light = false
 			god.sun_direction = to_sun

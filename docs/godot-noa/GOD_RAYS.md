@@ -47,7 +47,7 @@ volume.profile = profile
 add_child(volume)
 ```
 
-Test: `tests/god_rays` (sun low in front of the camera, pillars, floor). Arguments after `--`: `--rays=<strength>`, `--elevation=`, `--azimuth=`, `--yaw=`, `--spread=`, `--reach=`, `--samples=`, `--fade=`, `--manual`, `--night`, `--scale=`, `--time=<n>` (prints the frame time), `--out=`.
+Test: `tests/god_rays` (sun low in front of the camera, pillars, floor). Arguments after `--`: `--rays=<strength>`, `--elevation=`, `--azimuth=`, `--yaw=`, `--spread=`, `--reach=`, `--samples=`, `--fade=`, `--manual`, `--night`, `--scale=`, `--time=<n>` (prints the frame time), `--out=`, and for the shadow-map version `--shadow`, `--sdist=`, `--ssamples=`, `--down=`, `--aniso=`.
 
 ### Limits
 
@@ -58,6 +58,19 @@ Test: `tests/god_rays` (sun low in front of the camera, pillars, floor). Argumen
 - Orthogonal cameras: the effect assumes a perspective camera.
 - Compatibility renderer: not yet (stage 2).
 - Clouds: the rays only see whether there is sky, not how bright it is. Rays through gaps in the clouds will follow with the cloud topic.
+
+### Shadow-map version (`use_shadow_map`, off by default)
+
+The picture-based rays only see sky and objects on the screen. With `use_shadow_map = true` the shafts follow the real shadow of the sun (Forward+ and Mobile):
+
+1. **March** (reduced size, `shadow_downscale` pixels per side, default 2): for every block the shader marches from the camera to the surface in the middle of the block (in front of the sky: to `shadow_distance`, default 100 m) with `shadow_samples` (default 24) equal steps. Every step asks the shadow map of the sun (the same cascades, bias and fade the scene shaders use) whether the point is lit, and adds the light scattered in that step, multiplied by the transmittance of the air in front of it (Beer-Lambert per step, so the sum stays correct for any step size: it is `1 - exp(-distance / fade_distance)` when nothing is in shadow). Every pixel starts at a different offset within its step (interleaved gradient noise, static, so no flicker). Writes the light and the depth the ray ended at.
+2. **Apply** (full size): the four nearest march results are weighted by distance and by how close their depth is to the depth of this pixel (bilateral upsample, so shafts do not bleed over silhouettes), multiplied by the Henyey-Greenstein phase function of the angle between the view and the sun (`shadow_anisotropy`, default 0.6, divided by its value toward the sun so that `strength` keeps its meaning), tinted and added.
+
+Data: the list of directional lights and the directional shadow atlas that the renderer uploaded for this render (`LightStorage`), bound by the module's compute pass; no engine change, no copy of the shadow maps. The shader finds the light that points at the sun by direction. Every step is one shadow lookup per pixel of the reduced image: on weak devices use `shadow_downscale = 4` and fewer samples (24 samples at quarter size are 1.5 lookups per screen pixel).
+
+Falls back to the picture-based rays when: the setting is off, the sun is not a light that casts shadows, the scene has no directional shadow this frame, or the view is stereo (VR). With a manual `sun_direction` the light with that direction is used; without one the air is lit everywhere (haze without shafts).
+
+Compatibility renderer and Web: not possible at a sensible cost. Compatibility has no compositor effects, and spatial shaders cannot read the shadow map of a directional light there. The web export uses the Compatibility renderer, and the module is not built without the RenderingDevice.
 
 ### Measurements (cloud, software Vulkan lavapipe, 960×540)
 

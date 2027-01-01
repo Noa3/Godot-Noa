@@ -39,6 +39,7 @@
 #include "core/os/os.h"
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
+#include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_data_rd.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
@@ -70,6 +71,11 @@ bool PostProcessCompositorEffect::set_profile(const Ref<PostProcessProfile> &p_p
 			rays.reach = god_rays->get_reach();
 			rays.fade_distance = god_rays->get_fade_distance();
 			rays.samples = god_rays->get_samples();
+			rays.use_shadow_map = god_rays->get_use_shadow_map();
+			rays.shadow_anisotropy = god_rays->get_shadow_anisotropy();
+			rays.shadow_distance = god_rays->get_shadow_distance();
+			rays.shadow_samples = god_rays->get_shadow_samples();
+			rays.shadow_downscale = god_rays->get_shadow_downscale();
 		}
 
 		Ref<PostProcessLocalExposure> local = p_profile->get_override(SNAME("PostProcessLocalExposure"));
@@ -115,15 +121,17 @@ bool PostProcessCompositorEffect::set_profile(const Ref<PostProcessProfile> &p_p
 	local_exposure = exposure;
 	// The sun is set separately, keep it.
 	rays.sun_valid = god_rays.sun_valid;
+	rays.sun_shadow = god_rays.sun_shadow;
 	rays.sun_direction = god_rays.sun_direction;
 	rays.sun_color = god_rays.sun_color;
 	god_rays = rays;
 	return p.flags != 0 || exposure.enabled || rays.enabled;
 }
 
-void PostProcessCompositorEffect::set_sun(bool p_valid, const Vector3 &p_direction, const Color &p_color) {
+void PostProcessCompositorEffect::set_sun(bool p_valid, const Vector3 &p_direction, const Color &p_color, bool p_casts_shadow) {
 	MutexLock lock(mutex);
 	god_rays.sun_valid = p_valid;
+	god_rays.sun_shadow = p_casts_shadow;
 	god_rays.sun_direction = p_direction;
 	god_rays.sun_color = p_color;
 }
@@ -183,6 +191,93 @@ void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state,
 	run(PostProcessShaderState::EXPOSURE_BLUR, Vector<RID>({ p_map_b }), p_map_a, map_size, map_size, 0.0f, 1.0f, spread, edge);
 	run(PostProcessShaderState::EXPOSURE_REFERENCE, Vector<RID>({ p_map_a }), p_reference, Size2i(1, 1), map_size, 0, 0, 0, 0);
 	run(PostProcessShaderState::EXPOSURE_APPLY, Vector<RID>({ p_source, p_map_a, p_reference, p_map_raw }), p_dest, p_size, p_size, p_exposure.shadows, p_exposure.highlights, p_exposure.max_stops, p_exposure.intensity);
+}
+
+// Adds light shafts that follow the shadow map of the sun: p_source is read, the result goes to p_dest.
+bool PostProcessCompositorEffect::_run_god_rays_shadow(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_shafts, RID p_depth, const Size2i &p_size, const GodRays &p_rays, const RenderSceneData *p_scene_data, uint32_t p_view, uint32_t p_light_count, float p_luminance_multiplier) {
+	RD *rd = RD::get_singleton();
+	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
+	const RID atlas = light_storage->directional_shadow_get_texture();
+	const RID lights = light_storage->get_directional_light_buffer();
+	ERR_FAIL_COND_V(!atlas.is_valid() || !lights.is_valid(), false);
+	const Size2i shaft_size = rd->texture_size(p_shafts);
+
+	// Where the sun is, as seen from this view: the same space the lights were uploaded in.
+	const Transform3D camera = p_scene_data->get_cam_transform();
+	const Vector3 sun_view = camera.basis.xform_inv(p_rays.sun_direction).normalized();
+	const Projection projection = p_scene_data->get_view_projection(p_view);
+	const Projection inv_projection = projection.inverse();
+	if (projection.columns[0][0] == 0.0f || projection.columns[1][1] == 0.0f) {
+		return false;
+	}
+
+	GodRaysShadowParams gp;
+	gp.full_size[0] = p_size.x;
+	gp.full_size[1] = p_size.y;
+	gp.ray[0] = 1.0f / projection.columns[0][0];
+	gp.ray[1] = projection.columns[2][0] / projection.columns[0][0];
+	gp.ray[2] = 1.0f / projection.columns[1][1];
+	gp.ray[3] = projection.columns[2][1] / projection.columns[1][1];
+	gp.sun_view[0] = sun_view.x;
+	gp.sun_view[1] = sun_view.y;
+	gp.sun_view[2] = sun_view.z;
+	gp.sun_view[3] = float(p_light_count);
+	// The air scatters and absorbs: after the fade distance 63% of the light is gone (without it, over half the march).
+	const float scale_length = p_rays.fade_distance > 0.0f ? p_rays.fade_distance : p_rays.shadow_distance * 0.5f;
+	gp.shape[0] = float(p_rays.shadow_samples);
+	gp.shape[1] = p_rays.strength;
+	gp.shape[2] = 1.0f / MAX(scale_length, 0.01f);
+	gp.shape[3] = p_rays.shadow_distance;
+	gp.phase[0] = p_rays.shadow_anisotropy;
+	gp.tint[0] = p_rays.tint.r * p_rays.sun_color.r;
+	gp.tint[1] = p_rays.tint.g * p_rays.sun_color.g;
+	gp.tint[2] = p_rays.tint.b * p_rays.sun_color.b;
+	gp.depth[0] = inv_projection.columns[2][2];
+	gp.depth[1] = inv_projection.columns[3][2];
+	gp.depth[2] = inv_projection.columns[2][3];
+	gp.depth[3] = inv_projection.columns[3][3];
+	gp.scale[0] = p_luminance_multiplier;
+	gp.scale[1] = 1.0f / p_luminance_multiplier;
+	gp.phase[1] = float(p_rays.shadow_downscale); // Colour pixels per shaft pixel.
+
+	// Pass 1: the shafts, at reduced size.
+	{
+		RID shader = p_state->get_god_rays_shadow_shader(PostProcessShaderState::GOD_RAYS_SHADOW_SHAFTS);
+		RD::Uniform u_depth(RD::UNIFORM_TYPE_TEXTURE, 0, p_depth);
+		RD::Uniform u_atlas(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, Vector<RID>({ p_state->get_shadow_sampler(), atlas }));
+		RD::Uniform u_lights(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 2, lights);
+		RD::Uniform u_out(RD::UNIFORM_TYPE_IMAGE, 0, p_shafts);
+		gp.size[0] = shaft_size.x;
+		gp.size[1] = shaft_size.y;
+
+		RD::ComputeListID list = rd->compute_list_begin();
+		rd->compute_list_bind_compute_pipeline(list, p_state->get_god_rays_shadow_pipeline(PostProcessShaderState::GOD_RAYS_SHADOW_SHAFTS));
+		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 0, u_depth, u_atlas, u_lights), 0);
+		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 1, u_out), 1);
+		rd->compute_list_set_push_constant(list, &gp, sizeof(GodRaysShadowParams));
+		rd->compute_list_dispatch(list, (shaft_size.x + 7) / 8, (shaft_size.y + 7) / 8, 1);
+		rd->compute_list_end();
+	}
+
+	// Pass 2: add them to the image.
+	{
+		RID shader = p_state->get_god_rays_shadow_shader(PostProcessShaderState::GOD_RAYS_SHADOW_APPLY);
+		RD::Uniform u_color(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ p_sampler, p_source }));
+		RD::Uniform u_shafts(RD::UNIFORM_TYPE_TEXTURE, 1, p_shafts);
+		RD::Uniform u_depth(RD::UNIFORM_TYPE_TEXTURE, 2, p_depth);
+		RD::Uniform u_out(RD::UNIFORM_TYPE_IMAGE, 0, p_dest);
+		gp.size[0] = p_size.x;
+		gp.size[1] = p_size.y;
+
+		RD::ComputeListID list = rd->compute_list_begin();
+		rd->compute_list_bind_compute_pipeline(list, p_state->get_god_rays_shadow_pipeline(PostProcessShaderState::GOD_RAYS_SHADOW_APPLY));
+		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 0, u_color, u_shafts, u_depth), 0);
+		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 1, u_out), 1);
+		rd->compute_list_set_push_constant(list, &gp, sizeof(GodRaysShadowParams));
+		rd->compute_list_dispatch(list, (p_size.x + 7) / 8, (p_size.y + 7) / 8, 1);
+		rd->compute_list_end();
+	}
+	return true;
 }
 
 // Adds light shafts: p_source is read, the result goes to p_dest.
@@ -342,7 +437,20 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 		rb->create_texture(SNAME("PostProcess"), SNAME("exposure_reference"), RD::DATA_FORMAT_R16_SFLOAT, usage, RD::TEXTURE_SAMPLES_1, Size2i(1, 1), 0, 1, true, true);
 	}
 
-	if (rays.enabled) {
+	// The shadow map of the sun is used when it is asked for, the sun casts shadows, and the renderer made the shadow data for
+	// this render. Otherwise the shafts come from what the screen shows.
+	bool rays_from_shadow = false;
+	if (rays.enabled && rays.use_shadow_map && rays.sun_shadow && view_count == 1 && render_data->directional_light_count > 0) {
+		RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
+		rays_from_shadow = light_storage != nullptr && light_storage->directional_shadow_get_texture().is_valid();
+	}
+
+	if (rays.enabled && rays_from_shadow) {
+		// One red value (the light) and one green value (the depth the ray ended at) for every block of pixels.
+		const int block = CLAMP(rays.shadow_downscale, 1, 4);
+		const Size2i shaft_size(MAX((size.x + block - 1) / block, 1), MAX((size.y + block - 1) / block, 1));
+		rb->create_texture(SNAME("PostProcess"), SNAME("god_rays_shadow"), RD::DATA_FORMAT_R16G16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, shaft_size, 0, 1, true, true);
+	} else if (rays.enabled) {
 		// The shafts are drawn at half size: they are smooth anyway.
 		const Size2i shaft_size(MAX((size.x + 1) / 2, 1), MAX((size.y + 1) / 2, 1));
 		rb->create_texture(SNAME("PostProcess"), SNAME("god_rays"), RD::DATA_FORMAT_R16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, shaft_size, 0, 1, true, true);
@@ -434,10 +542,17 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 
 		if (rays.enabled) {
 			RID dest = next_image();
-			RID shafts = rb->get_texture_slice(SNAME("PostProcess"), SNAME("god_rays"), view, 0);
-			// Nothing is drawn when the sun is behind the camera: the image stays where it was.
-			if (_run_god_rays(state, uniform_set_cache, sampler, current, dest, shafts, depth, size, rays, scene_data, view, luminance_multiplier)) {
-				current = dest;
+			if (rays_from_shadow) {
+				RID shafts = rb->get_texture_slice(SNAME("PostProcess"), SNAME("god_rays_shadow"), view, 0);
+				if (_run_god_rays_shadow(state, uniform_set_cache, sampler, current, dest, shafts, depth, size, rays, scene_data, view, render_data->directional_light_count, luminance_multiplier)) {
+					current = dest;
+				}
+			} else {
+				RID shafts = rb->get_texture_slice(SNAME("PostProcess"), SNAME("god_rays"), view, 0);
+				// Nothing is drawn when the sun is behind the camera: the image stays where it was.
+				if (_run_god_rays(state, uniform_set_cache, sampler, current, dest, shafts, depth, size, rays, scene_data, view, luminance_multiplier)) {
+					current = dest;
+				}
 			}
 		}
 

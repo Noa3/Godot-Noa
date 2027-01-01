@@ -9,6 +9,7 @@
 		What counts as a camera: by default every [Camera3D] that renders this world, that is the current camera of the main window and of every [SubViewport] (split screen, minimap, mirror) that draws now, and a room is shown if any of them can see it. [member cameras] narrows this to the cameras in the list. If a camera is orthogonal, nothing is hidden, so give such a camera (a minimap) up by listing the cameras that matter.
 		[b]Cost:[/b] The work depends on the number of rooms and portals that can be seen, not on the number of objects, and is usually a few microseconds. Switching a room costs one call per object in the room, so a room is hidden only after it has been out of sight for [member hide_delay_frames] frames (shown at once), and rooms that keep coming back wait longer. If the work becomes expensive, it runs less often, see [member max_update_ms].
 		[b]Moving objects:[/b] Nodes that are in the group [member dynamic_group] are assigned to the room that they are in, every [member dynamic_interval] seconds. Use this for characters and vehicles that walk from room to room. [method assign_object] pins an object to a room by hand.
+			With the project setting [member ProjectSettings.rendering/reflections/reflection_probe/room_isolation], a [ReflectionProbe] below a [Room3D] also lights only the objects of that room.
 	</description>
 	<tutorials>
 	</tutorials>

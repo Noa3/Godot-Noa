@@ -122,6 +122,12 @@ private:
 	LocalVector<bool> last_visible;
 	uint64_t last_dynamic_msec = 0;
 
+	// Room isolation of reflection probes (project setting rendering/reflections/reflection_probe/room_isolation).
+	bool isolation_active = false;
+	bool isolation_dirty = false;
+	LocalVector<int> room_colors; // Bit number of every room (index 0, the outside, is unused).
+	LocalVector<AABB> room_world_boxes;
+
 	// Load check.
 	float update_ema_us = 0.0f;
 	int update_interval = 1;
@@ -145,6 +151,9 @@ private:
 	int _room_index_at(const Vector3 &p_point, int p_hint) const;
 	void _find_start_rooms(const Vector3 &p_eye, LocalVector<int> &r_rooms) const;
 	void _update_dynamic();
+	void _apply_isolation();
+	void _apply_dynamic_bits(Node *p_node, int p_room);
+	void _clear_isolation();
 
 	void _update();
 	void _collect_viewports(Node *p_node);

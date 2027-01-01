@@ -1022,6 +1022,7 @@ void RenderForwardClustered::_fill_instance_data_range(FillInstanceDataTask &t, 
 		instance_data.flags = inst->flags_cache;
 		instance_data.gi_offset = inst->gi_offset_cache;
 		instance_data.layer_mask = inst->layer_mask;
+		instance_data.room_bits = inst->room_bits;
 		instance_data.instance_uniforms_ofs = uint32_t(inst->shader_uniforms_offset);
 		instance_data.set_lightmap_uv_scale(inst->lightmap_uv_scale);
 
@@ -1606,6 +1607,47 @@ void RenderForwardClustered::_setup_lightmaps(const RenderDataRD *p_render_data,
 	}
 	if (scene_state.lightmaps_used > 0) {
 		RD::get_singleton()->buffer_update(scene_state.lightmap_buffer, 0, sizeof(LightmapData) * scene_state.lightmaps_used, scene_state.lightmaps);
+	}
+
+	// Godot-Noa: the probe grids of the nearest lightmaps, for the per pixel light of moving objects.
+	scene_state.lightmap_grids_used = 0;
+	memset(scene_state.lightmap_grids, 0, sizeof(scene_state.lightmap_grids));
+	if (RendererRD::LightStorage::probe_grids_enabled()) {
+		for (uint32_t i = 0; i < selected_lightmaps.size() && scene_state.lightmap_grids_used < MAX_LIGHTMAP_GRIDS; i++) {
+			RID lightmap = light_storage->lightmap_instance_get_lightmap(selected_lightmaps[i]);
+			Vector3i grid_size;
+			RID grid = light_storage->lightmap_get_probe_grid(lightmap, grid_size);
+			if (grid.is_null()) {
+				continue;
+			}
+			const Transform3D transform = light_storage->lightmap_instance_get_transform(selected_lightmaps[i]);
+			const Transform3D inverse = transform.affine_inverse();
+			const AABB bounds = light_storage->lightmap_get_aabb(lightmap);
+			LightmapGridData &entry = scene_state.lightmap_grids[scene_state.lightmap_grids_used];
+			const Vector3 inv_size = Vector3(1.0 / bounds.size.x, 1.0 / bounds.size.y, 1.0 / bounds.size.z);
+			for (int row = 0; row < 3; row++) {
+				for (int col = 0; col < 3; col++) {
+					entry.world_to_unit[row * 4 + col] = inverse.basis[row][col] * inv_size[row];
+				}
+				entry.world_to_unit[row * 4 + 3] = (inverse.origin[row] - bounds.position[row]) * inv_size[row];
+			}
+			const Basis to_local = transform.basis.orthonormalized().transposed();
+			for (int row = 0; row < 3; row++) {
+				for (int col = 0; col < 3; col++) {
+					entry.normal_xform[row * 4 + col] = to_local[row][col];
+				}
+			}
+			entry.size_and_valid[0] = grid_size.x;
+			entry.size_and_valid[1] = grid_size.y;
+			entry.size_and_valid[2] = grid_size.z;
+			entry.size_and_valid[3] = 1.0f;
+			scene_state.lightmap_grid_textures[scene_state.lightmap_grids_used] = grid;
+			scene_state.lightmap_grids_used++;
+		}
+	}
+	if (scene_state.lightmap_grids_used > 0 || scene_state.lightmap_grids_uploaded) {
+		RD::get_singleton()->buffer_update(scene_state.lightmap_grid_buffer, 0, sizeof(scene_state.lightmap_grids), scene_state.lightmap_grids);
+		scene_state.lightmap_grids_uploaded = scene_state.lightmap_grids_used > 0;
 	}
 }
 
@@ -4630,6 +4672,24 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 		uniforms.push_back(u);
 	}
 	{
+		// Godot-Noa: probe grids of the nearest lightmaps (per pixel light of moving objects), defaults for unused entries.
+		RD::Uniform u;
+		u.binding = 43;
+		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+		RID default_grid = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
+		for (uint32_t i = 0; i < MAX_LIGHTMAP_GRIDS; i++) {
+			u.append_id((p_render_data && i < scene_state.lightmap_grids_used) ? scene_state.lightmap_grid_textures[i] : default_grid);
+		}
+		uniforms.push_back(u);
+	}
+	{
+		RD::Uniform u;
+		u.binding = 44;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.append_id(scene_state.lightmap_grid_buffer);
+		uniforms.push_back(u);
+	}
+	{
 		// Godot-Noa: shapes of moving objects for the far shadows.
 		RD::Uniform u;
 		u.binding = 40;
@@ -6719,6 +6779,13 @@ RenderForwardClustered::RenderForwardClustered() {
 			defines += "\n#define MAX_LIGHTMAPS " + itos(scene_state.max_lightmaps) + "\n";
 
 			scene_state.lightmap_buffer = RD::get_singleton()->storage_buffer_create(sizeof(LightmapData) * scene_state.max_lightmaps);
+
+			// Godot-Noa: probe grids for moving objects (zero filled: no entry is used).
+			defines += "\n#define MAX_LIGHTMAP_GRIDS " + itos(MAX_LIGHTMAP_GRIDS) + "\n";
+			Vector<uint8_t> no_grids;
+			no_grids.resize(sizeof(scene_state.lightmap_grids));
+			no_grids.fill(0);
+			scene_state.lightmap_grid_buffer = RD::get_singleton()->storage_buffer_create(sizeof(scene_state.lightmap_grids), no_grids);
 		}
 		{
 			//captures
@@ -6952,6 +7019,7 @@ RenderForwardClustered::~RenderForwardClustered() {
 		}
 		RD::get_singleton()->free_rid(scene_state.lightmap_buffer);
 		RD::get_singleton()->free_rid(scene_state.lightmap_capture_buffer);
+		RD::get_singleton()->free_rid(scene_state.lightmap_grid_buffer);
 		for (uint32_t i = 0; i < RENDER_LIST_MAX; i++) {
 			scene_state.instance_buffer[i].uninit();
 		}

@@ -167,6 +167,7 @@ public:
 	virtual void reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) {}
 	virtual bool reflection_probe_instance_load_baked(RID p_instance, RID p_reflection_atlas) { return false; }
 	virtual void reflection_probe_instance_request_capture(RID p_instance, int p_atlas_size) {}
+	virtual void reflection_probe_instance_set_room_bits(RID p_instance, uint32_t p_bits) {}
 	virtual Dictionary reflection_probe_instance_get_capture(RID p_instance) { return Dictionary(); }
 
 	virtual AABB reflection_probe_get_aabb(RID p_probe) const = 0;

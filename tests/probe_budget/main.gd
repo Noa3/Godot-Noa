@@ -125,7 +125,7 @@ func _ready() -> void:
 	if "--pt" in args:
 		# Needs `rendering/raytracing/enabled=true` in project.godot and a GPU with ray tracing pipelines. Path tracing draws the
 		# whole picture itself, so realtime probes are not read: with pause_in_path_tracing they must not cost anything.
-		# Prints the mean frame time with the pause off and on, then switches back to rasterising and checks that all probes follow.
+		# Prints the mean frame time with the pause off and on, then switches back to rasterizing and checks that all probes follow.
 		for pause in [false, true]:
 			ProjectSettings.set_setting("rendering/reflections/reflection_probe/pause_in_path_tracing", pause)
 			RenderingServer.set_raytracing_mode(RenderingServer.RAYTRACING_MODE_PATHTRACED)
@@ -161,6 +161,7 @@ func _ready() -> void:
 	panel_material.albedo_color = Color(0, 0, 1)
 	var seen := []
 	var per_frame := []
+	var first_set := [] # The probes of the first frame in which any probe followed.
 	for f in COUNT + 6:
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
@@ -168,13 +169,23 @@ func _ready() -> void:
 		for k in now:
 			if not seen.has(k):
 				seen.append(k)
+		if first_set.is_empty() and not now.is_empty():
+			first_set = now.duplicate()
 		per_frame.append(now.size())
 		print("PROBEBUDGET budget=%s frame=%d updated=%d order=%s" % [str(budget), f, now.size(), str(seen)])
-	# When the budget lets every probe through in the first frame there is no order or stepping to judge.
-	var all_at_once: bool = per_frame[0] == COUNT
-	var first_ok: bool = all_at_once or (seen.size() > 0 and seen[0] == (COUNT - 1) / 2)
-	var stepwise: bool = all_at_once or (per_frame[0] <= maxi(max_count, 1) + 1 and per_frame[per_frame.size() - 1] == COUNT)
-	print("PROBEBUDGET nearest first %s, stepwise %s" % ["ok" if first_ok else "FAIL", "ok" if stepwise else "FAIL"])
+	# The probe in the middle is the nearest one to the camera, so it has to be among the first to follow.
+	var first_ok: bool = first_set.has((COUNT - 1) / 2)
+	# What a budget may do depends on what it is. The count limit (--max) is exact: at most that many probes in the first frame (plus
+	# one that was still on its way). A time limit alone (--max=0) lets through as many probes as fit into it on this machine,
+	# which is anything from one to all seven (a fast GPU with --budget=0.1 lets 2 or 3 through), so only the end result counts then.
+	var nondecreasing := true
+	for i in range(1, per_frame.size()):
+		if per_frame[i] < per_frame[i - 1]:
+			nondecreasing = false
+	var stepwise: bool = nondecreasing and per_frame[per_frame.size() - 1] == COUNT
+	if max_count > 0:
+		stepwise = stepwise and per_frame[0] <= max_count + 1
+	print("PROBEBUDGET nearest first %s, %s %s" % ["ok" if first_ok else "FAIL", "stepwise (count limit obeyed)" if max_count > 0 else "complete (time limit only, any pace is fine)", "ok" if stepwise else "FAIL"])
 	failed = failed or not first_ok or not stepwise
 	print("PROBEBUDGET done %s" % ("FAIL" if failed else "ok"))
 	get_tree().quit()

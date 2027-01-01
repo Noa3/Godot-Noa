@@ -9023,6 +9023,9 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["rendering/reflections/reflection_probe/realtime_budget_ms"] = 2.0;
 	settings["rendering/reflections/reflection_probe/realtime_max_per_frame"] = 2;
 	settings["rendering/reflections/reflection_probe/pause_in_path_tracing"] = true;
+	settings["rendering/reflections/reflection_probe/room_isolation"] = true;
+	settings["rendering/lightmapping/lightmap_gi/per_pixel_probes"] = true;
+	settings["rendering/lightmapping/lightmap_gi/adaptive_probe_placement"] = true;
 	settings["rendering/reflections/specular_dfg/height_correlated"] = true;
 	settings["rendering/shading/burley_diffuse/energy_conserving"] = true;
 	settings["rendering/lights_and_shadows/area_light/accurate_texture"] = true;

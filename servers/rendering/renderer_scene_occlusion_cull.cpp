@@ -313,3 +313,22 @@ RID RendererSceneOcclusionCull::HZBuffer::get_debug_texture() {
 
 	return debug_texture;
 }
+
+#ifdef DEBUG_ENABLED
+Ref<Image> RendererSceneOcclusionCull::HZBuffer::make_debug_image(int p_mip, float p_range) const {
+	if (p_mip < 0 || p_mip >= (int)mips.size() || sizes[p_mip].x <= 0 || sizes[p_mip].y <= 0) {
+		return Ref<Image>();
+	}
+	const Size2i size = sizes[p_mip];
+	const float scale = 1.0f / Math::log(1.0f + MAX(p_range, 1.0f));
+	Vector<uint8_t> pixels;
+	pixels.resize(size.x * size.y);
+	uint8_t *ptrw = pixels.ptrw();
+	for (int i = 0; i < size.x * size.y; i++) {
+		const float distance = mips[p_mip][i];
+		// Empty texels (nothing was drawn there) keep the largest value and come out white.
+		ptrw[i] = distance >= FLT_MAX * 0.5f ? 255 : (uint8_t)(CLAMP(Math::log(1.0f + MAX(distance, 0.0f)) * scale, 0.0f, 1.0f) * 255.0f);
+	}
+	return Image::create_from_data(size.x, size.y, false, Image::FORMAT_L8, pixels);
+}
+#endif

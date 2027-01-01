@@ -76,6 +76,21 @@ bool PostProcessCompositorEffect::set_profile(const Ref<PostProcessProfile> &p_p
 			rays.shadow_distance = god_rays->get_shadow_distance();
 			rays.shadow_samples = god_rays->get_shadow_samples();
 			rays.shadow_downscale = god_rays->get_shadow_downscale();
+
+			// The quality level keeps weak devices cheap: Low switches the shafts off, Medium uses the cheap setting. The
+			// levels are those of RenderQuality (1 = Low, 2 = Medium); Custom (0) and the high ones change nothing. Asked
+			// through the engine's singletons, so the module works without the render_quality module too.
+			Object *quality = Engine::get_singleton()->has_singleton("RenderQuality") ? Engine::get_singleton()->get_singleton_object("RenderQuality") : nullptr;
+			if (quality) {
+				const int level = quality->call("get_level");
+				if (level == 1) {
+					rays.enabled = false;
+				} else if (level == 2) {
+					rays.samples = MIN(rays.samples, 24);
+					rays.shadow_samples = MIN(rays.shadow_samples, 12);
+					rays.shadow_downscale = MAX(rays.shadow_downscale, 4);
+				}
+			}
 		}
 
 		Ref<PostProcessLocalExposure> local = p_profile->get_override(SNAME("PostProcessLocalExposure"));
@@ -193,8 +208,9 @@ void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state,
 	run(PostProcessShaderState::EXPOSURE_APPLY, Vector<RID>({ p_source, p_map_a, p_reference, p_map_raw }), p_dest, p_size, p_size, p_exposure.shadows, p_exposure.highlights, p_exposure.max_stops, p_exposure.intensity);
 }
 
-// Adds light shafts that follow the shadow map of the sun: p_source is read, the result goes to p_dest.
-bool PostProcessCompositorEffect::_run_god_rays_shadow(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_shafts, RID p_depth, const Size2i &p_size, const GodRays &p_rays, const RenderSceneData *p_scene_data, uint32_t p_view, uint32_t p_light_count, float p_luminance_multiplier, bool p_temporal, uint32_t p_frame) {
+// Adds light shafts that follow the shadow map of the sun to p_target, by blending (the image is not read). p_shafts and
+// p_blurred are the two images of the reduced size.
+bool PostProcessCompositorEffect::_run_god_rays_shadow(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_target, RID p_shafts, RID p_blurred, RID p_depth, const Size2i &p_size, const GodRays &p_rays, const RenderSceneData *p_scene_data, uint32_t p_view, uint32_t p_light_count, float p_luminance_multiplier, bool p_temporal, uint32_t p_frame) {
 	RD *rd = RD::get_singleton();
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 	const RID atlas = light_storage->directional_shadow_get_texture();
@@ -244,6 +260,7 @@ bool PostProcessCompositorEffect::_run_god_rays_shadow(PostProcessShaderState *p
 
 	// Pass 1: the shafts, at reduced size.
 	{
+		rd->capture_timestamp("God rays: march");
 		RID shader = p_state->get_god_rays_shadow_shader(PostProcessShaderState::GOD_RAYS_SHADOW_SHAFTS);
 		RD::Uniform u_depth(RD::UNIFORM_TYPE_TEXTURE, 0, p_depth);
 		RD::Uniform u_atlas(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, Vector<RID>({ p_state->get_shadow_sampler(), atlas }));
@@ -261,29 +278,47 @@ bool PostProcessCompositorEffect::_run_god_rays_shadow(PostProcessShaderState *p
 		rd->compute_list_end();
 	}
 
-	// Pass 2: add them to the image.
+	// Pass 2: smooth them over the pattern of the noise, at the reduced size.
 	{
-		RID shader = p_state->get_god_rays_shadow_shader(PostProcessShaderState::GOD_RAYS_SHADOW_APPLY);
-		RD::Uniform u_color(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ p_sampler, p_source }));
-		RD::Uniform u_shafts(RD::UNIFORM_TYPE_TEXTURE, 1, p_shafts);
-		RD::Uniform u_depth(RD::UNIFORM_TYPE_TEXTURE, 2, p_depth);
-		RD::Uniform u_out(RD::UNIFORM_TYPE_IMAGE, 0, p_dest);
+		rd->capture_timestamp("God rays: smooth");
+		RID shader = p_state->get_god_rays_shadow_shader(PostProcessShaderState::GOD_RAYS_SHADOW_BLUR);
+		RD::Uniform u_in(RD::UNIFORM_TYPE_TEXTURE, 0, p_shafts);
+		RD::Uniform u_out(RD::UNIFORM_TYPE_IMAGE, 0, p_blurred);
+		gp.size[0] = shaft_size.x;
+		gp.size[1] = shaft_size.y;
+
+		RD::ComputeListID list = rd->compute_list_begin();
+		rd->compute_list_bind_compute_pipeline(list, p_state->get_god_rays_shadow_pipeline(PostProcessShaderState::GOD_RAYS_SHADOW_BLUR));
+		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 0, u_in), 0);
+		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 1, u_out), 1);
+		rd->compute_list_set_push_constant(list, &gp, sizeof(GodRaysShadowParams));
+		rd->compute_list_dispatch(list, (shaft_size.x + 7) / 8, (shaft_size.y + 7) / 8, 1);
+		rd->compute_list_end();
+	}
+
+	// Pass 3: add them to the image, by blending.
+	{
+		rd->capture_timestamp("God rays: blend");
+		RID shader = p_state->get_god_rays_blend_shader(PostProcessShaderState::GOD_RAYS_BLEND_SHADOW);
+		RD::Uniform u_shafts(RD::UNIFORM_TYPE_TEXTURE, 0, p_blurred);
+		RD::Uniform u_depth(RD::UNIFORM_TYPE_TEXTURE, 1, p_depth);
 		gp.size[0] = p_size.x;
 		gp.size[1] = p_size.y;
 
-		RD::ComputeListID list = rd->compute_list_begin();
-		rd->compute_list_bind_compute_pipeline(list, p_state->get_god_rays_shadow_pipeline(PostProcessShaderState::GOD_RAYS_SHADOW_APPLY));
-		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 0, u_color, u_shafts, u_depth), 0);
-		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 1, u_out), 1);
-		rd->compute_list_set_push_constant(list, &gp, sizeof(GodRaysShadowParams));
-		rd->compute_list_dispatch(list, (p_size.x + 7) / 8, (p_size.y + 7) / 8, 1);
-		rd->compute_list_end();
+		RID framebuffer = FramebufferCacheRD::get_singleton()->get_cache(p_target);
+		RD::DrawListID draw = rd->draw_list_begin(framebuffer);
+		rd->draw_list_bind_render_pipeline(draw, p_state->get_god_rays_blend_pipeline(PostProcessShaderState::GOD_RAYS_BLEND_SHADOW, rd->framebuffer_get_format(framebuffer)));
+		rd->draw_list_bind_uniform_set(draw, p_cache->get_cache(shader, 0, u_shafts, u_depth), 0);
+		rd->draw_list_set_push_constant(draw, &gp, sizeof(GodRaysShadowParams));
+		rd->draw_list_draw(draw, false, 1u, 3u);
+		rd->draw_list_end();
+		rd->capture_timestamp("God rays: end");
 	}
 	return true;
 }
 
-// Adds light shafts: p_source is read, the result goes to p_dest.
-bool PostProcessCompositorEffect::_run_god_rays(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_shafts, RID p_depth, const Size2i &p_size, const GodRays &p_rays, const RenderSceneData *p_scene_data, uint32_t p_view, float p_luminance_multiplier) {
+// Adds light shafts to p_target, by blending (the image is not read).
+bool PostProcessCompositorEffect::_run_god_rays(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_target, RID p_shafts, RID p_depth, const Size2i &p_size, const GodRays &p_rays, const RenderSceneData *p_scene_data, uint32_t p_view, float p_luminance_multiplier) {
 	RD *rd = RD::get_singleton();
 	const Size2i shaft_size = rd->texture_size(p_shafts);
 
@@ -332,6 +367,7 @@ bool PostProcessCompositorEffect::_run_god_rays(PostProcessShaderState *p_state,
 
 	// Pass 1: the shafts, at half size.
 	{
+		rd->capture_timestamp("God rays: march");
 		RID shader = p_state->get_god_rays_shader(PostProcessShaderState::GOD_RAYS_SHAFTS);
 		RD::Uniform u_depth(RD::UNIFORM_TYPE_TEXTURE, 0, p_depth);
 		RD::Uniform u_out(RD::UNIFORM_TYPE_IMAGE, 0, p_shafts);
@@ -347,23 +383,23 @@ bool PostProcessCompositorEffect::_run_god_rays(PostProcessShaderState *p_state,
 		rd->compute_list_end();
 	}
 
-	// Pass 2: add them to the image.
+	// Pass 2: add them to the image, by blending.
 	{
-		RID shader = p_state->get_god_rays_shader(PostProcessShaderState::GOD_RAYS_APPLY);
-		RD::Uniform u_color(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ p_sampler, p_source }));
-		RD::Uniform u_shafts(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, Vector<RID>({ p_sampler, p_shafts }));
-		RD::Uniform u_depth(RD::UNIFORM_TYPE_TEXTURE, 2, p_depth);
-		RD::Uniform u_out(RD::UNIFORM_TYPE_IMAGE, 0, p_dest);
+		rd->capture_timestamp("God rays: blend");
+		RID shader = p_state->get_god_rays_blend_shader(PostProcessShaderState::GOD_RAYS_BLEND_SCREEN);
+		RD::Uniform u_shafts(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ p_sampler, p_shafts }));
+		RD::Uniform u_depth(RD::UNIFORM_TYPE_TEXTURE, 1, p_depth);
 		gp.size[0] = p_size.x;
 		gp.size[1] = p_size.y;
 
-		RD::ComputeListID list = rd->compute_list_begin();
-		rd->compute_list_bind_compute_pipeline(list, p_state->get_god_rays_pipeline(PostProcessShaderState::GOD_RAYS_APPLY));
-		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 0, u_color, u_shafts, u_depth), 0);
-		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 1, u_out), 1);
-		rd->compute_list_set_push_constant(list, &gp, sizeof(GodRaysParams));
-		rd->compute_list_dispatch(list, (p_size.x + 7) / 8, (p_size.y + 7) / 8, 1);
-		rd->compute_list_end();
+		RID framebuffer = FramebufferCacheRD::get_singleton()->get_cache(p_target);
+		RD::DrawListID draw = rd->draw_list_begin(framebuffer);
+		rd->draw_list_bind_render_pipeline(draw, p_state->get_god_rays_blend_pipeline(PostProcessShaderState::GOD_RAYS_BLEND_SCREEN, rd->framebuffer_get_format(framebuffer)));
+		rd->draw_list_bind_uniform_set(draw, p_cache->get_cache(shader, 0, u_shafts, u_depth), 0);
+		rd->draw_list_set_push_constant(draw, &gp, sizeof(GodRaysParams));
+		rd->draw_list_draw(draw, false, 1u, 3u);
+		rd->draw_list_end();
+		rd->capture_timestamp("God rays: end");
 	}
 	return true;
 }
@@ -424,9 +460,9 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 	p.frame = uint32_t(Engine::get_singleton()->get_frames_drawn());
 
 	// The effects read neighboring pixels, so the result always goes into a second texture; the two take turns.
-	rb->create_texture(SNAME("PostProcess"), SNAME("scratch"), RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, Size2i(), 0, 1, true, true);
+	rb->create_texture(SNAME("PostProcess"), SNAME("scratch"), RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT, RD::TEXTURE_SAMPLES_1, Size2i(), 0, 1, true, true);
 	if (write_back) {
-		rb->create_texture(SNAME("PostProcess"), SNAME("scratch2"), RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, Size2i(), 0, 1, true, true);
+		rb->create_texture(SNAME("PostProcess"), SNAME("scratch2"), RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT, RD::TEXTURE_SAMPLES_1, Size2i(), 0, 1, true, true);
 	}
 
 	if (exposure.enabled) {
@@ -452,6 +488,7 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 		const int block = CLAMP(rays.shadow_downscale, 1, 4);
 		const Size2i shaft_size(MAX((size.x + block - 1) / block, 1), MAX((size.y + block - 1) / block, 1));
 		rb->create_texture(SNAME("PostProcess"), SNAME("god_rays_shadow"), RD::DATA_FORMAT_R16G16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, shaft_size, 0, 1, true, true);
+		rb->create_texture(SNAME("PostProcess"), SNAME("god_rays_shadow_b"), RD::DATA_FORMAT_R16G16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, shaft_size, 0, 1, true, true);
 	} else if (rays.enabled) {
 		// The shafts are drawn at half size: they are smooth anyway.
 		const Size2i shaft_size(MAX((size.x + 1) / 2, 1), MAX((size.y + 1) / 2, 1));
@@ -543,18 +580,15 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 		}
 
 		if (rays.enabled) {
-			RID dest = next_image();
+			// The shafts are blended into the image where it is now, so the stage costs no copy of the image.
 			if (rays_from_shadow) {
 				RID shafts = rb->get_texture_slice(SNAME("PostProcess"), SNAME("god_rays_shadow"), view, 0);
-				if (_run_god_rays_shadow(state, uniform_set_cache, sampler, current, dest, shafts, depth, size, rays, scene_data, view, render_data->directional_light_count, luminance_multiplier, rb->get_use_taa(), p.frame)) {
-					current = dest;
-				}
+				RID blurred = rb->get_texture_slice(SNAME("PostProcess"), SNAME("god_rays_shadow_b"), view, 0);
+				_run_god_rays_shadow(state, uniform_set_cache, current, shafts, blurred, depth, size, rays, scene_data, view, render_data->directional_light_count, luminance_multiplier, rb->get_use_taa(), p.frame);
 			} else {
 				RID shafts = rb->get_texture_slice(SNAME("PostProcess"), SNAME("god_rays"), view, 0);
-				// Nothing is drawn when the sun is behind the camera: the image stays where it was.
-				if (_run_god_rays(state, uniform_set_cache, sampler, current, dest, shafts, depth, size, rays, scene_data, view, luminance_multiplier)) {
-					current = dest;
-				}
+				// Nothing is drawn when the sun is behind the camera: the image stays as it was.
+				_run_god_rays(state, uniform_set_cache, sampler, current, shafts, depth, size, rays, scene_data, view, luminance_multiplier);
 			}
 		}
 

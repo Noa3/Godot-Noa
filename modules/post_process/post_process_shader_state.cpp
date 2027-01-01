@@ -59,7 +59,6 @@ PostProcessShaderState::PostProcessShaderState() {
 
 	Vector<String> god_rays_modes;
 	god_rays_modes.push_back("\n#define MODE_SHAFTS\n");
-	god_rays_modes.push_back("\n#define MODE_APPLY\n");
 	god_rays_shader.initialize(god_rays_modes);
 	god_rays_version = god_rays_shader.version_create();
 	for (int i = 0; i < GOD_RAYS_MAX; i++) {
@@ -68,11 +67,27 @@ PostProcessShaderState::PostProcessShaderState() {
 
 	Vector<String> god_rays_shadow_modes;
 	god_rays_shadow_modes.push_back("\n#define MODE_SHAFTS\n");
-	god_rays_shadow_modes.push_back("\n#define MODE_APPLY\n");
+	god_rays_shadow_modes.push_back("\n#define MODE_BLUR\n");
 	god_rays_shadow_shader.initialize(god_rays_shadow_modes);
 	god_rays_shadow_version = god_rays_shadow_shader.version_create();
 	for (int i = 0; i < GOD_RAYS_SHADOW_MAX; i++) {
 		god_rays_shadow_pipelines[i] = RD::get_singleton()->compute_pipeline_create(god_rays_shadow_shader.version_get_shader(god_rays_shadow_version, i));
+	}
+
+	// The raster pass that adds the shafts: additive blending of the colour, the alpha stays as it is.
+	Vector<String> god_rays_blend_modes;
+	god_rays_blend_modes.push_back("\n#define MODE_SCREEN\n");
+	god_rays_blend_modes.push_back("\n#define MODE_SHADOW\n");
+	god_rays_blend_shader.initialize(god_rays_blend_modes);
+	god_rays_blend_version = god_rays_blend_shader.version_create();
+	RD::PipelineColorBlendState additive = RD::PipelineColorBlendState::create_disabled();
+	additive.attachments.write[0].enable_blend = true;
+	additive.attachments.write[0].src_color_blend_factor = RD::BLEND_FACTOR_ONE;
+	additive.attachments.write[0].dst_color_blend_factor = RD::BLEND_FACTOR_ONE;
+	additive.attachments.write[0].src_alpha_blend_factor = RD::BLEND_FACTOR_ZERO;
+	additive.attachments.write[0].dst_alpha_blend_factor = RD::BLEND_FACTOR_ONE;
+	for (int i = 0; i < GOD_RAYS_BLEND_MAX; i++) {
+		god_rays_blend_pipelines[i].setup(god_rays_blend_shader.version_get_shader(god_rays_blend_version, i), RD::RENDER_PRIMITIVE_TRIANGLES, RD::PipelineRasterizationState(), RD::PipelineMultisampleState(), RD::PipelineDepthStencilState(), additive, 0);
 	}
 
 	// The same settings as the sampler of the scene shaders for the directional shadow atlas.
@@ -89,6 +104,7 @@ PostProcessShaderState::~PostProcessShaderState() {
 	exposure_shader.version_free(exposure_version);
 	god_rays_shader.version_free(god_rays_version);
 	god_rays_shadow_shader.version_free(god_rays_shadow_version);
+	god_rays_blend_shader.version_free(god_rays_blend_version);
 	RD::get_singleton()->free_rid(shadow_sampler);
 }
 

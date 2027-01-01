@@ -12,3 +12,8 @@ window/size/viewport_width=960
 window/size/viewport_height=540
 
 [rendering]
+
+[debug]
+
+; Seven probes record more than the default 256 GPU timestamps in Forward+ (see docs/godot-noa/PROBE_BUDGET.md); without this --gpu-profile undercounts.
+settings/profiler/max_timestamp_query_elements=4096

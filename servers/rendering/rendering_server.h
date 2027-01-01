@@ -384,6 +384,14 @@ public:
 	virtual void reflection_probe_set_reflection_mask(RID p_probe, uint32_t p_layers) = 0;
 	virtual void reflection_probe_set_resolution(RID p_probe, int p_resolution) = 0;
 	virtual void reflection_probe_set_mesh_lod_threshold(RID p_probe, float p_pixels) = 0;
+	// Godot-Noa: baked reflection probes. The mips are the already filtered roughness levels of the atlas layer (one Image per mip, RGBH or a compressed HDR format).
+	// One dictionary per reflection atlas size the data was baked for: atlas_size, mips (one Image per level), light_reference, exposure.
+	virtual void reflection_probe_set_baked_data(RID p_probe, const Array &p_variants) = 0;
+	// Asks the probe instance to capture and filter once, ignoring baked data, with a reflection atlas of the given size (0 = the current one;
+	// the atlas is reset to the current size when the result is read). The result is read with instance_reflection_probe_get_capture().
+	virtual void instance_reflection_probe_request_capture(RID p_instance, int p_atlas_size = 0) = 0;
+	// Empty while the capture runs; then the raw atlas layer (all mips) with the keys atlas_size, mipmaps, texture_size, format (0 = RGBA16F, 1 = A2B10G10R10), data, light_reference, exposure.
+	virtual Dictionary instance_reflection_probe_get_capture(RID p_instance) = 0;
 
 	/* DECAL API */
 

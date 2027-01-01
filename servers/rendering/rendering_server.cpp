@@ -2647,9 +2647,11 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("reflection_probe_set_reflection_mask", "probe", "layers"), &RenderingServer::reflection_probe_set_reflection_mask);
 	ClassDB::bind_method(D_METHOD("reflection_probe_set_resolution", "probe", "resolution"), &RenderingServer::reflection_probe_set_resolution);
 	ClassDB::bind_method(D_METHOD("reflection_probe_set_mesh_lod_threshold", "probe", "pixels"), &RenderingServer::reflection_probe_set_mesh_lod_threshold);
+	ClassDB::bind_method(D_METHOD("reflection_probe_set_baked_data", "probe", "variants"), &RenderingServer::reflection_probe_set_baked_data);
 
 	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_UPDATE_ONCE);
 	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_UPDATE_ALWAYS);
+	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_UPDATE_BAKED);
 
 	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_AMBIENT_DISABLED);
 	BIND_ENUM_CONSTANT(RSE::REFLECTION_PROBE_AMBIENT_ENVIRONMENT);
@@ -3309,6 +3311,8 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_transparency", "instance", "transparency"), &RenderingServer::instance_geometry_set_transparency);
 
 	ClassDB::bind_method(D_METHOD("instance_teleport", "instance"), &RenderingServer::instance_teleport);
+	ClassDB::bind_method(D_METHOD("instance_reflection_probe_request_capture", "instance", "atlas_size"), &RenderingServer::instance_reflection_probe_request_capture, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("instance_reflection_probe_get_capture", "instance"), &RenderingServer::instance_reflection_probe_get_capture);
 
 	ClassDB::bind_method(D_METHOD("instance_set_custom_aabb", "instance", "aabb"), &RenderingServer::instance_set_custom_aabb);
 
@@ -3921,6 +3925,16 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/reflection_atlas/reflection_size.mobile", PROPERTY_HINT_RANGE, "4,2048,1"), 128);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/reflection_atlas/reflection_count", PROPERTY_HINT_RANGE, "1,256,1"), 64);
 	GLOBAL_DEF_RST("rendering/reflections/specular_occlusion/enabled", true);
+	// Godot-Noa: realtime reflection probes (update mode Always) are redone in every frame by default. With a budget the engine
+	// renders the most important ones (near the camera, long waiting) until this many milliseconds of setup time are used up;
+	// at least one probe per frame. 0 = off (all probes every frame, like Godot).
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/reflections/reflection_probe/realtime_budget_ms", PROPERTY_HINT_RANGE, "0,50,0.1,or_greater,suffix:ms"), 0.0);
+	// Godot-Noa: the most realtime probes redone in one frame (0 = no limit). Works together with the time budget: the lower one wins.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/reflection_probe/realtime_max_per_frame", PROPERTY_HINT_RANGE, "0,64,1,or_greater"), 0);
+	// Godot-Noa: with path tracing the rasterized probes are not used, so realtime probes are not updated while it is on.
+	GLOBAL_DEF("rendering/reflections/reflection_probe/pause_in_path_tracing", false);
+	// Godot-Noa: a probe measures the ambient light around it and dims its reflection where a surface gets much less light (Forward+). Read when the renderer starts.
+	GLOBAL_DEF_RST("rendering/reflections/reflection_probe/match_local_light", false);
 
 	GLOBAL_DEF("rendering/global_illumination/gi/use_half_resolution", false);
 

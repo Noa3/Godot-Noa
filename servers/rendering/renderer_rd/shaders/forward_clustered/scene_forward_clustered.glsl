@@ -1837,6 +1837,12 @@ void fragment_shader(in SceneData scene_data) {
 #ifdef SPECULAR_OCCLUSION_RELATIVE
 	float environment_ambient_luminance = 0.0; // Godot-Noa: ambient light of the environment before GI and occlusion.
 #endif
+#ifdef PROBE_LIGHT_MATCH
+	vec2 probe_light_reference = vec2(0.0); // Godot-Noa: reference ambient light of the probes that reflect here (sum, weight).
+	float probe_ambient_luminance = 0.0; // Godot-Noa: ambient light of the surface before a probe replaces it.
+	float probe_meter_luminance = 0.0; // Godot-Noa: ambient light with occlusion, written to the alpha of a probe capture.
+	bool probe_gi_realtime = false; // Godot-Noa: SDFGI, BBLight or VoxelGI lights this pixel. A probe capture holds no such light, so the match is skipped.
+#endif
 #ifndef MODE_UNSHADED
 	// Used in regular draw pass and when drawing SDFs for SDFGI and materials for VoxelGI.
 	emission *= scene_data.emissive_exposure_normalization;
@@ -2222,6 +2228,9 @@ void fragment_shader(in SceneData scene_data) {
 			if (use_specular) {
 				indirect_specular_light = specular;
 			}
+#ifdef PROBE_LIGHT_MATCH
+			probe_gi_realtime = true;
+#endif
 		}
 	}
 
@@ -2278,6 +2287,9 @@ void fragment_shader(in SceneData scene_data) {
 
 		indirect_specular_light = spec_accum.rgb;
 		ambient_light = amb_accum.rgb;
+#ifdef PROBE_LIGHT_MATCH
+		probe_gi_realtime = true;
+#endif
 	}
 
 	if (!sc_use_forward_gi() && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_GI_BUFFERS)) { //use GI buffers
@@ -2322,6 +2334,10 @@ void fragment_shader(in SceneData scene_data) {
 #endif // USE_MULTIVIEW
 
 		ambient_light = mix(ambient_light, buffer_ambient.rgb, buffer_ambient.a);
+#ifdef PROBE_LIGHT_MATCH
+		// Godot-Noa: the GI buffers come from SDFGI or VoxelGI (or BBLight), so a covered pixel is lit by realtime GI.
+		probe_gi_realtime = probe_gi_realtime || buffer_ambient.a > 0.0;
+#endif
 #ifdef TRANSLUCENT_AMBIENT_USED
 		// Godot-Noa: the GI pass also looked the light up for the flipped normal (gi.glsl). Where the GI covers the pixel, that stands in for the back, so that the sky does not shine into rooms.
 #ifdef USE_MULTIVIEW
@@ -2348,6 +2364,9 @@ void fragment_shader(in SceneData scene_data) {
 	{ // process reflections
 
 		vec4 reflection_accum = vec4(0.0, 0.0, 0.0, 0.0);
+#ifdef PROBE_LIGHT_MATCH
+		probe_ambient_luminance = dot(ambient_light, vec3(0.3, 0.59, 0.11)); // Before a probe replaces the ambient light.
+#endif
 		vec4 ambient_accum = vec4(0.0, 0.0, 0.0, 0.0);
 #ifdef LIGHT_CLEARCOAT_USED
 		vec4 cc_reflection_accum = vec4(0.0, 0.0, 0.0, 0.0);
@@ -2411,6 +2430,9 @@ void fragment_shader(in SceneData scene_data) {
 #ifdef LIGHT_CLEARCOAT_USED
 						cc_ref_vec, mix(0.001, 0.1, clearcoat_roughness), cc_reflection_accum,
 #endif
+#ifdef PROBE_LIGHT_MATCH
+						probe_light_reference,
+#endif
 						ambient_accum, reflection_accum);
 			}
 		}
@@ -2465,6 +2487,10 @@ void fragment_shader(in SceneData scene_data) {
 #else // MULTI_BOUNCE_OCCLUSION_ENABLED
 		ambient_light *= ao;
 #endif // MULTI_BOUNCE_OCCLUSION_ENABLED
+#ifdef PROBE_LIGHT_MATCH
+		// What a probe capture measures is the ambient light the surface is lit with, including occlusion.
+		probe_meter_luminance = dot(ambient_light, vec3(0.3, 0.59, 0.11));
+#endif
 #ifndef SPECULAR_OCCLUSION_DISABLED
 #ifdef BENT_NORMAL_MAP_USED
 		// Apply cone to cone intersection with cosine weighted assumption:
@@ -2511,6 +2537,20 @@ void fragment_shader(in SceneData scene_data) {
 		// 10.0 is a magic number, it gives the intended effect in most scenarios.
 		// Low enough for occlusion, high enough for reaction to lights and shadows.
 		specular_occlusion = max(min(reflective_f * specular_occlusion * 10.0, 1.0), specular_occlusion);
+#ifdef PROBE_LIGHT_MATCH
+		if (probe_light_reference.y > 0.0 && !probe_gi_realtime) {
+			// Godot-Noa: the light here against the light around the probe when it was captured. The probe shows the room as it is lit
+			// around its center, so a surface that gets only a fraction of that light (a dark corner) should not shine with all of it.
+			// The ratio acts like ambient occlusion in the roughness aware specular occlusion of Lagarde and Rousiers
+			// (Moving Frostbite to PBR, 2014): mirrors keep more of the reflection, rough surfaces lose it.
+			float reference_light = probe_light_reference.x / probe_light_reference.y;
+			float light_ratio = clamp(probe_ambient_luminance * ao / max(reference_light, 0.001), 0.0, 1.0);
+			float n_dot_v = clamp(dot(normal, view), 0.0, 1.0);
+			float matched = clamp(pow(n_dot_v + light_ratio, exp2(-16.0 * roughness - 1.0)) - 1.0 + light_ratio, 0.0, 1.0);
+			// A reference of 0 means no measurement; the weights of all probes that contribute are below 1 at the edge of a probe.
+			specular_occlusion = mix(specular_occlusion, matched, min(probe_light_reference.y, 1.0));
+		}
+#endif
 		indirect_specular_light *= specular_occlusion;
 #endif // BENT_NORMAL_MAP_USED
 #endif // SPECULAR_OCCLUSION_DISABLED
@@ -3734,6 +3774,12 @@ void fragment_shader(in SceneData scene_data) {
 	frag_color = vec4(albedo, alpha);
 #else
 	frag_color = vec4(emission + ambient_light + diffuse_light + direct_specular_light + indirect_specular_light, alpha);
+#ifdef PROBE_LIGHT_MATCH
+	if (bool(scene_data.flags & SCENE_DATA_FLAGS_IN_REFLECTION_PROBE) && alpha >= 1.0) {
+		// Godot-Noa: the light meter of the probe reads this back (probe_light_meter.glsl); 0.004 to 0.99 is the range of a measured surface.
+		frag_color.a = 0.005 + min(probe_meter_luminance, 2.0) * 0.49;
+	}
+#endif
 //frag_color = vec4(1.0);
 #endif //USE_NO_SHADING
 

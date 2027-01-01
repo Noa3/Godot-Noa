@@ -61,13 +61,14 @@ class BBMeshInstance : public MeshInstance3D {
 	float last_global_threshold = 0.0f;
 	uint64_t last_update_frame = 0;
 
+	int cone_culling = 0; // 0 = automatic (from the material), 1 = on, 2 = off.
+
 #ifdef RD_ENABLED
 	// GPU path (rendering/bb_mesh/gpu, Forward+): the surface holds the indices of all clusters and a compute shader
 	// writes the draw commands every frame; see BBMeshGPU and the cluster draw hook in RenderForwardClustered.
 	Ref<BBMeshGPU> gpu;
 	bool gpu_active = false;
 	bool gpu_plain_set = false; // The renderer has the plain command set (occlusion culling on).
-	int cone_culling = 0; // 0 = automatic (from the material), 1 = on, 2 = off.
 	bool _gpu_wanted() const;
 	void _gpu_setup();
 	void _gpu_teardown();

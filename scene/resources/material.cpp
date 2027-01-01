@@ -674,6 +674,69 @@ void BaseMaterial3D::finish_shaders() {
 	shader_names = nullptr;
 }
 
+// Godot-Noa: The height map loop moves base_uv per pixel, so the implicit derivatives of every texture read
+// after it (and the reads inside the loop, whose iteration count differs between the pixels of a quad) jump
+// wherever the offset jumps: ragged edges and mip seams at steps of the height map. With the setting, every
+// read of a height mapped material takes the derivatives of the UV before the offset (textureGrad), see
+// rendering/textures/height_map/explicit_derivatives. Materials without a height map are left as they are.
+static String _height_map_explicit_derivatives(const String &p_code) {
+	const String uv_decl = "\tvec2 base_uv = UV;\n";
+	int decl_at = p_code.find(uv_decl);
+	if (decl_at < 0 || p_code.find("// Height: Enabled") < 0) {
+		return p_code;
+	}
+	decl_at += uv_decl.length();
+	String out = p_code.substr(0, decl_at);
+	out += "\tvec2 base_uv_dx = dFdx(base_uv);\n\tvec2 base_uv_dy = dFdy(base_uv);\n";
+
+	const String rest = p_code.substr(decl_at);
+	const int len = rest.length();
+	int i = 0;
+	while (i < len) {
+		int at = rest.find("texture(", i);
+		if (at < 0) {
+			break;
+		}
+		if (at > 0 && (is_ascii_alphanumeric_char(rest[at - 1]) || rest[at - 1] == '_')) {
+			// Part of another name, such as triplanar_texture().
+			out += rest.substr(i, at + 8 - i);
+			i = at + 8;
+			continue;
+		}
+		// Find the closing parenthesis and the first top level comma.
+		int depth = 1;
+		int comma = -1;
+		int j = at + 8;
+		for (; j < len && depth > 0; j++) {
+			const char32_t c = rest[j];
+			if (c == '(') {
+				depth++;
+			} else if (c == ')') {
+				depth--;
+			} else if (c == ',' && depth == 1 && comma < 0) {
+				comma = j;
+			}
+		}
+		if (depth != 0 || comma < 0) {
+			out += rest.substr(i, at + 8 - i);
+			i = at + 8;
+			continue;
+		}
+		const String sampler = rest.substr(at + 8, comma - (at + 8)).strip_edges();
+		const String uv = rest.substr(comma + 1, (j - 1) - (comma + 1)).strip_edges();
+		if (sampler.begins_with("texture_") && (uv == "base_uv" || uv == "ofs" || uv == "prev_ofs")) {
+			out += rest.substr(i, at - i);
+			out += "textureGrad(" + sampler + ", " + uv + ", base_uv_dx, base_uv_dy)";
+			i = j;
+		} else {
+			out += rest.substr(i, at + 8 - i);
+			i = at + 8;
+		}
+	}
+	out += rest.substr(i);
+	return out.replace("fwidth(base_uv)", "(abs(base_uv_dx) + abs(base_uv_dy))");
+}
+
 void BaseMaterial3D::_update_shader() {
 	if (!_is_initialized()) {
 		_mark_ready();
@@ -2205,6 +2268,9 @@ void fragment() {)";
 	// We must create the shader outside the shader_map_mutex to avoid potential deadlocks with
 	// other tasks in the WorkerThreadPool simultaneously creating materials, which
 	// may also hold the shared shader_map_mutex lock.
+	if (GLOBAL_GET_CACHED(bool, "rendering/textures/height_map/explicit_derivatives")) {
+		code = _height_map_explicit_derivatives(code);
+	}
 	RID new_shader = RS::get_singleton()->shader_create_from_code(code);
 
 	MutexLock lock(shader_map_mutex);

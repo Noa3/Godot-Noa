@@ -170,8 +170,10 @@ func _ready() -> void:
 				seen.append(k)
 		per_frame.append(now.size())
 		print("PROBEBUDGET budget=%s frame=%d updated=%d order=%s" % [str(budget), f, now.size(), str(seen)])
-	var first_ok: bool = seen.size() > 0 and seen[0] == (COUNT - 1) / 2
-	var stepwise: bool = per_frame[0] <= maxi(max_count, 1) + 1 and per_frame[per_frame.size() - 1] == COUNT
+	# When the budget lets every probe through in the first frame there is no order or stepping to judge.
+	var all_at_once: bool = per_frame[0] == COUNT
+	var first_ok: bool = all_at_once or (seen.size() > 0 and seen[0] == (COUNT - 1) / 2)
+	var stepwise: bool = all_at_once or (per_frame[0] <= maxi(max_count, 1) + 1 and per_frame[per_frame.size() - 1] == COUNT)
 	print("PROBEBUDGET nearest first %s, stepwise %s" % ["ok" if first_ok else "FAIL", "ok" if stepwise else "FAIL"])
 	failed = failed or not first_ok or not stepwise
 	print("PROBEBUDGET done %s" % ("FAIL" if failed else "ok"))

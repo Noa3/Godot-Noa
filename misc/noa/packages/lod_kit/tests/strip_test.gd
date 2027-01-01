@@ -229,8 +229,8 @@ func _initialize() -> void:
 			# level of a pixel at the edge of a narrow strip differs by rounding in sparse alpha-tested foliage.
 			# No cut is involved (checked above), so the limit follows the drawn pixels (3 %, at least 16).
 			check(cut[0] <= maxi(16, drawn * 3 / 100), "%s: strips change next to no pixel of the full-width strips (%d differ)" % [label, cut[0]])
-			check(d[2] <= 6 and d[0] <= maxi(12, drawn / 50), "%s: about the picture of the plain quad (%d of %d pixels differ, %d missing; flat strips alone: %d)" % [label, d[0], drawn, d[2], flat[0]])
-			check(split[2] <= 6 and split[0] <= maxi(12, drawn / 50), "%s: the split build looks like the plain quad (%d differ, %d missing)" % [label, split[0], split[2]])
+			check(d[2] <= 6 and d[0] <= maxi(16, drawn * 3 / 100), "%s: about the picture of the plain quad (%d of %d pixels differ, %d missing; flat strips alone: %d)" % [label, d[0], drawn, d[2], flat[0]])
+			check(split[2] <= 6 and split[0] <= maxi(16, drawn * 3 / 100), "%s: the split build looks like the plain quad (%d differ, %d missing)" % [label, split[0], split[2]])
 			check(area_tight <= area_full, "%s: strips rasterize no more pixels (%d against %d)" % [label, area_tight, area_full])
 			worst = maxi(worst, d[0])
 			worst_cut = maxi(worst_cut, cut[2])

@@ -163,6 +163,11 @@ public:
 	virtual void reflection_probe_set_cull_mask(RID p_probe, uint32_t p_layers) = 0;
 	virtual void reflection_probe_set_reflection_mask(RID p_probe, uint32_t p_layers) = 0;
 	virtual void reflection_probe_set_mesh_lod_threshold(RID p_probe, float p_ratio) = 0;
+	// Godot-Noa: baked reflection probes. Renderers that cannot use the data keep these defaults and capture instead.
+	virtual void reflection_probe_set_baked_data(RID p_probe, const Array &p_mips, int p_atlas_size, float p_light_reference, float p_exposure_normalization) {}
+	virtual bool reflection_probe_instance_load_baked(RID p_instance, RID p_reflection_atlas) { return false; }
+	virtual void reflection_probe_instance_request_capture(RID p_instance) {}
+	virtual Dictionary reflection_probe_instance_get_capture(RID p_instance) { return Dictionary(); }
 
 	virtual AABB reflection_probe_get_aabb(RID p_probe) const = 0;
 	virtual RSE::ReflectionProbeUpdateMode reflection_probe_get_update_mode(RID p_probe) const = 0;

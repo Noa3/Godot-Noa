@@ -2049,6 +2049,20 @@
 				Sets the visibility range values for the given geometry instance. Equivalent to [member GeometryInstance3D.visibility_range_begin] and related properties.
 			</description>
 		</method>
+		<method name="instance_reflection_probe_get_capture">
+			<return type="Dictionary" />
+			<param index="0" name="instance" type="RID" />
+			<description>
+				Returns the result of [method instance_reflection_probe_request_capture], or an empty dictionary while the capture is still running. The dictionary has the keys [code]atlas_size[/code], [code]mipmaps[/code], [code]texture_size[/code], [code]format[/code] ([code]0[/code] for 16 bit float, [code]1[/code] for 10 bit packed), [code]data[/code] (the raw levels of the atlas layer, one after the other), [code]light_reference[/code] and [code]exposure[/code]. Reading it consumes the result. Used by [method ReflectionProbe.bake]; it stalls the renderer once.
+			</description>
+		</method>
+		<method name="instance_reflection_probe_request_capture">
+			<return type="void" />
+			<param index="0" name="instance" type="RID" />
+			<description>
+				Asks a reflection probe instance to capture and filter once, even if baked data is set. Read the result with [method instance_reflection_probe_get_capture].
+			</description>
+		</method>
 		<method name="instance_set_base">
 			<return type="void" />
 			<param index="0" name="instance" type="RID" />
@@ -3637,6 +3651,17 @@
 			<param index="1" name="enable" type="bool" />
 			<description>
 				If [code]true[/code], reflections will ignore sky contribution. Equivalent to [member ReflectionProbe.interior].
+			</description>
+		</method>
+		<method name="reflection_probe_set_baked_data">
+			<return type="void" />
+			<param index="0" name="probe" type="RID" />
+			<param index="1" name="mips" type="Array" />
+			<param index="2" name="atlas_size" type="int" />
+			<param index="3" name="light_reference" type="float" />
+			<param index="4" name="exposure_normalization" type="float" />
+			<description>
+				Sets the baked capture that a probe in [constant REFLECTION_PROBE_UPDATE_BAKED] mode shows. [param mips] holds one [Image] per level of the reflection atlas layer, already filtered for every roughness ([code]RGBH[/code] or a compressed HDR format such as [constant Image.FORMAT_BPTC_RGBFU]). [param atlas_size] is the reflection atlas size the data was captured with; it must equal the atlas size used at run time ([member ProjectSettings.rendering/reflections/reflection_atlas/reflection_size]), otherwise the probe captures itself. [param light_reference] is the ambient light around the probe measured at capture time (see [member ProjectSettings.rendering/reflections/reflection_probe/match_local_light]), and [param exposure_normalization] the exposure of the capture. An empty array removes the data. See [ReflectionProbeData].
 			</description>
 		</method>
 		<method name="reflection_probe_set_blend_distance">
@@ -5439,6 +5464,9 @@
 		</constant>
 		<constant name="REFLECTION_PROBE_UPDATE_ALWAYS" value="1" enum="ReflectionProbeUpdateMode">
 			Reflection probe will update each frame. This mode is necessary to capture moving objects.
+		</constant>
+		<constant name="REFLECTION_PROBE_UPDATE_BAKED" value="2" enum="ReflectionProbeUpdateMode">
+			Reflection probe shows a capture that was baked in advance (see [method reflection_probe_set_baked_data]). Without baked data, or when the data does not fit the reflection atlas, the probe captures once like [constant REFLECTION_PROBE_UPDATE_ONCE].
 		</constant>
 		<constant name="REFLECTION_PROBE_AMBIENT_DISABLED" value="0" enum="ReflectionProbeAmbientMode">
 			Do not apply any ambient lighting inside the reflection probe's box defined by its size.

@@ -13,6 +13,40 @@
 	<tutorials>
 		<link title="Reflection probes">$DOCS_URL/tutorials/3d/global_illumination/reflection_probes.html</link>
 	</tutorials>
+	<methods>
+		<method name="bake">
+			<return type="int" enum="Error" />
+			<param index="0" name="compression" type="int" enum="ReflectionProbeData.Compression" default="1" />
+			<description>
+				Captures the probe once, filters it for every roughness and stores the result in a new [ReflectionProbeData], which is also set as [member baked_data]. It takes a few frames; [signal bake_finished] is emitted with the data, or with [code]null[/code] if baking failed. The probe must be inside the scene tree and must not be in [constant UPDATE_ALWAYS] mode. Returns [constant ERR_BUSY] while a bake is running. Baking needs the Forward+ or Mobile renderer.
+				The editor button [b]Bake Reflection Probe[/b] calls this and saves the data as a file next to the scene.
+			</description>
+		</method>
+		<method name="get_bake_scene_hash" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns a hash of the meshes and lights that the probe sees (those that touch its box and match [member cull_mask]): their position, rotation, size, and for lights energy and color. Changes when such an object is moved, added, hidden or removed. A changed material is not noticed.
+			</description>
+		</method>
+		<method name="get_bake_settings_hash" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns a hash of the settings that a bake depends on: the probe's transform, [member size], [member origin_offset], [member max_distance], [member mesh_lod_threshold], [member cull_mask], [member interior] and [member enable_shadows].
+			</description>
+		</method>
+		<method name="is_baked_data_outdated" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if [member baked_data] was made with other settings (see [method get_bake_settings_hash]) or another scene content (see [method get_bake_scene_hash]) than the probe has now. The editor shows a warning on the node then.
+			</description>
+		</method>
+		<method name="is_baking" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while [method bake] is running.
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="ambient_color" type="Color" setter="set_ambient_color" getter="get_ambient_color" default="Color(0, 0, 0, 1)">
 			The custom ambient color to use within the [ReflectionProbe]'s box defined by its [member size]. Only effective if [member ambient_mode] is [constant AMBIENT_COLOR].
@@ -22,6 +56,9 @@
 		</member>
 		<member name="ambient_mode" type="int" setter="set_ambient_mode" getter="get_ambient_mode" enum="ReflectionProbe.AmbientMode" default="1">
 			The ambient color to use within the [ReflectionProbe]'s box defined by its [member size]. The ambient color will smoothly blend with other [ReflectionProbe]s and the rest of the scene (outside the [ReflectionProbe]'s box defined by its [member size]).
+		</member>
+		<member name="baked_data" type="ReflectionProbeData" setter="set_baked_data" getter="get_baked_data">
+			The baked capture that the probe shows in [constant UPDATE_BAKED] mode. Without data such a probe captures itself once, like [constant UPDATE_ONCE]. Set by [method bake]; the data is meant to be stored as its own file.
 		</member>
 		<member name="blend_distance" type="float" setter="set_blend_distance" getter="get_blend_distance" default="1.0">
 			Defines the distance in meters over which a probe blends into the scene.
@@ -62,15 +99,26 @@
 			[b]Note:[/b] To better fit areas that are not aligned to the grid, you can rotate the [ReflectionProbe] node.
 		</member>
 		<member name="update_mode" type="int" setter="set_update_mode" getter="get_update_mode" enum="ReflectionProbe.UpdateMode" default="0">
-			Sets how frequently the [ReflectionProbe] is updated. Can be [constant UPDATE_ONCE] or [constant UPDATE_ALWAYS].
+			Sets how frequently the [ReflectionProbe] is updated. Can be [constant UPDATE_ONCE], [constant UPDATE_ALWAYS] or [constant UPDATE_BAKED].
 		</member>
 	</members>
+	<signals>
+		<signal name="bake_finished">
+			<param index="0" name="data" type="ReflectionProbeData" />
+			<description>
+				Emitted when [method bake] has finished, with the new data or [code]null[/code] if it failed.
+			</description>
+		</signal>
+	</signals>
 	<constants>
 		<constant name="UPDATE_ONCE" value="0" enum="UpdateMode">
 			Update the probe once on the next frame (recommended for most objects). The corresponding radiance map will be generated over the following six frames. This takes more time to update than [constant UPDATE_ALWAYS], but it has a lower performance cost and can result in higher-quality reflections. The ReflectionProbe is updated when its transform changes, but not when nearby geometry changes. You can force a [ReflectionProbe] update by moving the [ReflectionProbe] slightly in any direction.
 		</constant>
 		<constant name="UPDATE_ALWAYS" value="1" enum="UpdateMode">
 			Update the probe every frame. This provides better results for fast-moving dynamic objects (such as cars). However, it has a significant performance cost. Due to the cost, it's recommended to only use one ReflectionProbe with [constant UPDATE_ALWAYS] at most per scene. For all other use cases, use [constant UPDATE_ONCE].
+		</constant>
+		<constant name="UPDATE_BAKED" value="2" enum="UpdateMode">
+			The probe shows a capture that was baked in the editor (see [member baked_data] and [method bake]) and captures and filters nothing when the scene loads. Without baked data, or when the data does not fit the reflection atlas size, the probe captures itself once like [constant UPDATE_ONCE].
 		</constant>
 		<constant name="AMBIENT_DISABLED" value="0" enum="AmbientMode">
 			Do not apply any ambient lighting inside the [ReflectionProbe]'s box defined by its [member size].

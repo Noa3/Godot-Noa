@@ -338,6 +338,7 @@ enum LightProjectorFilter {
 enum ReflectionProbeUpdateMode {
 	REFLECTION_PROBE_UPDATE_ONCE,
 	REFLECTION_PROBE_UPDATE_ALWAYS,
+	REFLECTION_PROBE_UPDATE_BAKED, // Godot-Noa: shows a capture that was baked in the editor, see ReflectionProbeData.
 };
 
 enum ReflectionProbeAmbientMode {

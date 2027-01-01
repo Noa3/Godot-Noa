@@ -1145,6 +1145,31 @@ void RendererSceneCull::instance_teleport(RID p_instance) {
 	instance->teleported = true;
 }
 
+// Godot-Noa: baked reflection probes, see ReflectionProbeData.
+void RendererSceneCull::instance_reflection_probe_request_capture(RID p_instance) {
+	Instance *instance = instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(instance);
+	ERR_FAIL_COND(instance->base_type != RSE::INSTANCE_REFLECTION_PROBE);
+	InstanceReflectionProbeData *reflection_probe = static_cast<InstanceReflectionProbeData *>(instance->base_data);
+	ERR_FAIL_NULL(reflection_probe);
+	ERR_FAIL_NULL_MSG(instance->scenario, "The reflection probe must be inside a scenario (the scene tree) to capture.");
+	RSG::light_storage->reflection_probe_instance_request_capture(reflection_probe->instance);
+	// Queue it directly: the normal path only queues probes that a camera sees, and a bake must not depend on where the editor camera looks.
+	if (!reflection_probe->update_list.in_list()) {
+		reflection_probe->render_step = 0;
+		reflection_probe_render_list.add_last(&reflection_probe->update_list);
+	}
+}
+
+Dictionary RendererSceneCull::instance_reflection_probe_get_capture(RID p_instance) {
+	Instance *instance = instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL_V(instance, Dictionary());
+	ERR_FAIL_COND_V(instance->base_type != RSE::INSTANCE_REFLECTION_PROBE, Dictionary());
+	InstanceReflectionProbeData *reflection_probe = static_cast<InstanceReflectionProbeData *>(instance->base_data);
+	ERR_FAIL_NULL_V(reflection_probe, Dictionary());
+	return RSG::light_storage->reflection_probe_instance_get_capture(reflection_probe->instance);
+}
+
 void RendererSceneCull::instance_set_custom_aabb(RID p_instance, AABB p_aabb) {
 	Instance *instance = instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(instance);
@@ -4426,6 +4451,11 @@ bool RendererSceneCull::_render_reflection_probe_step(Instance *p_instance, int 
 		return true;
 	}
 
+	if (p_step == 0 && RSG::light_storage->reflection_probe_get_update_mode(p_instance->base) == RSE::REFLECTION_PROBE_UPDATE_BAKED &&
+			RSG::light_storage->reflection_probe_instance_load_baked(reflection_probe->instance, scenario->reflection_atlas)) {
+		return true; // Godot-Noa: the baked, already filtered data is in the atlas, nothing to render.
+	}
+
 	if (p_step == 0) {
 		static const Vector3 view_normals[6] = {
 			Vector3(+1, 0, 0),
@@ -4567,7 +4597,8 @@ void RendererSceneCull::render_probes() {
 			RID base = ref_probe->self()->owner->base;
 
 			switch (RSG::light_storage->reflection_probe_get_update_mode(base)) {
-				case RSE::REFLECTION_PROBE_UPDATE_ONCE: {
+				case RSE::REFLECTION_PROBE_UPDATE_ONCE:
+				case RSE::REFLECTION_PROBE_UPDATE_BAKED: { // A baked probe loads its data in step 0 (see _render_reflection_probe_step) and captures like ONCE if it cannot.
 					if (busy) { // Already rendering something.
 						break;
 					}

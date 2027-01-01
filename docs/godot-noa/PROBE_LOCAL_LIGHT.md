@@ -53,7 +53,7 @@ Realtime GI (`--sdfgi`, `--voxelgi`, `--toggle` run GI off, on, off again; linea
 * **The capture sees what a probe capture sees.** Light from SDFGI and VoxelGI is not part of a probe capture, and the capture of an *interior* probe has no sky ambient light. The reference is therefore the sky or lightmap ambient light of the surroundings; the local light at the surface should come from the same kind of source. Because of that, the renderer **skips the match automatically on every pixel that SDFGI, BBLight (which builds on SDFGI) or VoxelGI lights** (the shader sets a flag where it reads that light), and the surface keeps the old behaviour there. The switch is per pixel and per frame, so turning a GI on or off at runtime needs no restart and leaves no stale state (the probe's reference is measured without GI in any case). Lightmapped levels and ambient occlusion are what the match is built for.
 * A probe with no measurement (nothing but sky in view, or the probe is not captured yet) has reference 0 and behaves as before.
 * Transparent and unshaded surfaces do not count. Transparent ones with alpha below 1 blend into the alpha channel and can disturb the average slightly; they are rare in a probe capture.
-* Baked probes (item 2b) must store the reference in the file; not done yet.
+* Baked probes store the reference in the file (see [PROBE_BAKED.md](PROBE_BAKED.md)); bake again after turning the setting on.
 * Not measured: GPU cost (one 64 thread workgroup per capture, one tiny dispatch per frame, a few instructions per pixel).
 
 ## Checking

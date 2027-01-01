@@ -16,6 +16,8 @@ Output: `report/report.md` (seven regions in stops against Cycles, whole-picture
 
 Only CC0 content: three Poly Haven textures (ash veneer, beige wall, cotton jersey), downloaded by `fetch_assets.py` into `<work folder>/assets` together with a `LICENSES.md` (author and source of each). The checksums the API reports are verified. Nothing is stored in the repository. All other objects are boxes and a sphere with flat colors. Normal maps are left out on purpose: Cycles has no triplanar tangent space, so both sides use albedo and roughness only.
 
+Extra project settings for every run (to compare, for instance, 4 and 7 diffuse bounces in the `pt` run): `SETTINGS="rendering/pathtracing/max_diffuse_bounces=7" ./run_photo_room.sh ...`. The `pt` run takes samples and bounces from the photo look environment, like a new project; `--pt-samples=<n>` in `main.gd` overrides the samples.
+
 ## What the regions ask
 
 | Region | Question |

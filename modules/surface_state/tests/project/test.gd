@@ -934,6 +934,9 @@ func snow_pictures(out_dir: String) -> void:
 	print("SURFACE STATE SNOW PICTURES DONE, failures: ", failures)
 
 
+# Two pictures of the same scene can differ by a grey level or two between drivers (RADV on an AMD iGPU gives 2/255).
+const PICTURE_NOISE := 0.01
+
 func solid_texture(c: Color) -> ImageTexture:
 	var img := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
 	img.fill(c)
@@ -1025,7 +1028,7 @@ func terrain(out_dir: String, showcase := false) -> void:
 	for i in 4:
 		await get_tree().process_frame
 	var empty_map := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "empty_map.png"))
-	check(image_diff(no_map, empty_map) < 0.004, "an empty map changes nothing on the terrain and the plants (diff %f)" % image_diff(no_map, empty_map))
+	check(image_diff(no_map, empty_map) < PICTURE_NOISE, "an empty map changes nothing on the terrain and the plants (diff %f)" % image_diff(no_map, empty_map))
 	# Prints, a tyre track and a lane through the plants.
 	for i in 8:
 		var side := 1.0 if i % 2 == 0 else -1.0
@@ -1041,7 +1044,7 @@ func terrain(out_dir: String, showcase := false) -> void:
 	for i in 4:
 		await get_tree().process_frame
 	var off := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "off.png"))
-	check(image_diff(no_map, off) < 0.004, "use_surface_state off on both: the picture without a map (diff %f)" % image_diff(no_map, off))
+	check(image_diff(no_map, off) < PICTURE_NOISE, "use_surface_state off on both: the picture without a map (diff %f)" % image_diff(no_map, off))
 	# Plants alone: the ground stays plain, only the plants lie down.
 	fol.set("use_surface_state", true)
 	for i in 4:
@@ -1083,5 +1086,5 @@ func terrain(out_dir: String, showcase := false) -> void:
 	for i in 6:
 		await get_tree().process_frame
 	var gone := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "map_gone.png"))
-	check(image_diff(no_map, gone) < 0.004, "map removed: the picture without a map (diff %f)" % image_diff(no_map, gone))
+	check(image_diff(no_map, gone) < PICTURE_NOISE, "map removed: the picture without a map (diff %f)" % image_diff(no_map, gone))
 	print("SURFACE STATE TERRAIN TESTS DONE, failures: ", failures)

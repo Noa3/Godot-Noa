@@ -62,3 +62,18 @@ A visibility buffer (triangle id in a G-buffer, materials resolved in a later pa
 - Whether `drawIndirectCount` (Vulkan 1.2) is widely enough available to rely on; fallback is a fixed command count with zero-sized draws.
 - The size of the command buffer (cap per frame, setting) and what happens when it overflows (drop the finest clusters of the farthest instances).
 - Exact placement of the previous-frame depth pyramid so it works with the path tracer's and the upscalers' (DLSS/FSR) render scale.
+
+## Stage 2a status (frustum and normal cone culling, draw through the renderer)
+- `BBMeshInstance` with `rendering/bb_mesh/gpu` on (Forward+ only, **off by default** until measured on real GPUs) keeps
+  one surface with the indices of all clusters. `BBMeshGPU::select_view()` writes `DrawIndexedIndirectCommand`s every
+  frame; `RenderForwardClustered::_render_list_template` draws them with `draw_list_draw_indirect_count` (hook:
+  `MeshStorage::mesh_surface_set_cluster_draw`). The instance index comes from the push constant, so firstInstance is 0.
+- Two command sets per instance: color and depth passes use the culled set, shadow passes a set without view culling
+  (a caster outside the frustum or facing away from the camera still throws a shadow into view).
+- Culling in the compute shader: LOD error rule (as before), frustum (object-space planes; needs a uniform scale),
+  normal cones (`BBMeshData::get_cones()`, meshoptimizer-style axis and cutoff from the triangle normals, front faces
+  clockwise). Cones only when the material culls back faces (`cone_culling` Automatic/On/Off); mirrored transforms and
+  non-uniform scale disable view culling for that instance.
+- Tests: `tests/bb_mesh_gpu` (selection = CPU), `tests/bb_mesh_gpu_draw` (picture and shadow identical to the CPU path,
+  cone/frustum counts), `tests/bb_mesh_benchmark/run_gpu_compare.sh` (four configurations on a real GPU).
+- Next: two-pass Hi-Z occlusion (stage 2b).

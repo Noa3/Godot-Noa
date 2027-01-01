@@ -48,6 +48,10 @@ HashMap<String, Variant> ProjectPhotoLook::get_settings() {
 	// (docs/godot-noa/DEVICE_TIERS.md). With the GI ladder from High (new projects), Low and Medium draw no SDFGI.
 	settings["rendering/quality/auto_level"] = true;
 	settings["rendering/quality/auto_level_step_down"] = true;
+	// Used only where the developer or player switches path tracing on (the preset never does). The engine default of 2 diffuse
+	// bounces leaves indoor indirect light 1 to 1.5 stops too dark against Cycles; with 8 samples per pixel (below) 4 bounces
+	// bring it within about a quarter stop (measured in the Foto-Raum, docs/godot-noa/PHOTO_LOOK.md).
+	settings["rendering/pathtracing/max_diffuse_bounces"] = 4;
 	return settings;
 }
 
@@ -90,6 +94,8 @@ glow_enabled = true
 glow_intensity = 0.35
 glow_bloom = 0.02
 glow_hdr_threshold = 1.1
+pathtracing_samples_per_pixel = 8
+pathtracing_max_bounces = 6
 )ENV");
 	// PHOTO_LOOK_ENV_END
 }

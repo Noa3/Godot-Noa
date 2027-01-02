@@ -43,6 +43,9 @@ signal warning(text: String)
 ## The language group the vowels are tuned for: "japanese" (the original; its "e" is close-mid) or "european" (also finds the open "e"
 ## of German, English or French, as in "bed" or "Bett"). Only used with [member detect_vowels].
 @export_enum("japanese", "european") var vowel_profile := "japanese"
+## How long a found vowel is kept over a gap, in seconds. 0.06 since Puppeteer 0.28.6; set 0.12 for the steadier mouth of the older detector.
+## Only used with [member detect_vowels].
+@export_range(0.0, 0.5, 0.01) var vowel_hold := 0.06
 ## The mouth runs this many seconds ahead of the sound.
 @export_range(0.0, 0.2, 0.001) var lead := 0.02
 ## Width of the smoothing window in seconds.
@@ -134,8 +137,9 @@ func _start_vowel_task(sound: AudioStream) -> void:
 	_vowel_result = {}
 	var rate := float((sound as AudioStreamWAV).mix_rate)
 	var profile := vowel_profile
+	var hold := vowel_hold
 	_vowel_task = WorkerThreadPool.add_task(func() -> void:
-		_vowel_result = PuppeteerVowelDetector.analyze_pcm(pcm, rate, {"profile": profile, "progress": func(_p: float) -> bool: return _vowel_cancel}))
+		_vowel_result = PuppeteerVowelDetector.analyze_pcm(pcm, rate, {"profile": profile, "hold": hold, "progress": func(_p: float) -> bool: return _vowel_cancel}))
 
 
 func _cancel_vowel_task() -> void:

@@ -9,6 +9,10 @@ extends SceneTree
 const FORMANTS := {"a": [770.0, 1310.0, 2500.0], "i": [285.0, 2260.0, 3000.0], "u": [340.0, 1370.0, 2300.0], "e": [520.0, 1910.0, 2600.0], "o": [510.0, 900.0, 2400.0],
 		"E": [650.0, 1850.0, 2500.0]} # E: the open e of "bed" (only the european profile finds it)
 
+## Average formants of a male European voice as printed in phonetics textbooks (a, i, u, e as in "bed", o): not the ones of the
+## detector's own tests, to see that it does not only know them.
+const TEXTBOOK := {"a": [730.0, 1090.0, 2440.0], "i": [270.0, 2290.0, 3010.0], "u": [300.0, 870.0, 2240.0], "e": [530.0, 1840.0, 2480.0], "o": [570.0, 840.0, 2410.0]}
+
 var failures := 0
 var checks := 0
 var dir := ""
@@ -30,6 +34,8 @@ func _initialize() -> void:
 	test_vowels()
 	test_profiles()
 	test_rejects()
+	test_textbook()
+	test_hard_input()
 	test_whole_sound()
 	test_cli()
 	await test_speaker()
@@ -39,13 +45,13 @@ func _initialize() -> void:
 
 
 ## A voiced sound: an impulse train at [param f0] through resonators at the formants (peak 0.5) with a little noise.
-func voice(vowel: String, f0: float, rate: float, seconds: float, seed_ := 1, peak_level := 0.5) -> PackedFloat32Array:
+func voice(vowel: String, f0: float, rate: float, seconds: float, seed_ := 1, peak_level := 0.5, table := FORMANTS) -> PackedFloat32Array:
 	var n := int(seconds * rate)
 	var out := PackedFloat32Array()
 	out.resize(n)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_
-	var freqs: Array = (FORMANTS[vowel] as Array).duplicate()
+	var freqs: Array = (table[vowel] as Array).duplicate()
 	freqs.append(3600.0)
 	var bandwidths := [70.0, 90.0, 140.0, 200.0]
 	var y1 := [0.0, 0.0, 0.0, 0.0]
@@ -173,6 +179,70 @@ func test_rejects() -> void:
 	d2.reset()
 	var second := d2.analyze(pcm.slice(0, need), rate)
 	check(first == second, "after reset the same frame gives the same answer")
+
+
+func test_textbook() -> void:
+	var right := 0
+	var total := 0
+	for f0: float in [110.0, 180.0, 240.0]:
+		for v in "aiueo":
+			var counts := frames_of(voice(v, f0, 16000.0, 0.5, 1, 0.4, TEXTBOOK), 16000.0, PuppeteerVowelDetector.EUROPEAN)
+			for k in counts:
+				total += int(counts[k])
+			right += int(counts.get(v, 0))
+	check(total > 0 and float(right) / float(total) >= 0.75, "voices with textbook formants: %d of %d frames right" % [right, total])
+
+
+func test_hard_input() -> void:
+	var rate := 16000.0
+	var need := PuppeteerVowelDetector.window_size(rate)
+	var d := PuppeteerVowelDetector.new()
+	var bad := voice("a", 140.0, rate, 0.4).slice(0, need)
+	bad[100] = NAN
+	bad[200] = INF
+	var r := d.analyze(bad, rate)
+	check(r.has("vowel") and (r["vowel"] == "" or "aiueo".contains(r["vowel"])), "NAN and INF in a frame do not crash it")
+	var clipped := voice("o", 140.0, rate, 0.4, 1, 3.0).slice(0, need)
+	for i in clipped.size():
+		clipped[i] = clampf(clipped[i], -1.0, 1.0)
+	r = d.analyze(clipped, rate)
+	check(r["vowel"] == "o" or r["vowel"] == "", "a clipped voice is not taken for another vowel (%s)" % r["vowel"])
+	check(d.analyze(PackedFloat32Array(), rate)["vowel"] == "" and d.analyze(voice("a", 140.0, rate, 0.4), 0.0)["vowel"] == "" and d.analyze(voice("a", 140.0, rate, 0.4), NAN)["vowel"] == "", "no samples, rate 0 and rate NAN give no vowel")
+	# a long sound with a vowel after silence and a pause in the middle comes out in order, and the hold bridges only a short gap
+	var out := PackedFloat32Array()
+	out.append_array(voice("a", 150.0, rate, 0.3))
+	var pause := PackedFloat32Array()
+	pause.resize(int(0.04 * rate))
+	out.append_array(pause)
+	out.append_array(voice("a", 150.0, rate, 0.3, 2))
+	var t := PuppeteerVowelDetector.analyze_pcm(out, rate)
+	var gaps := 0
+	for row: Array in t["w"]:
+		if float(row[0]) == 0.0:
+			gaps += 1
+	check(gaps <= 3, "a short pause inside a vowel is bridged (%d frames without)" % gaps)
+	var long_pause := PackedFloat32Array()
+	long_pause.append_array(voice("a", 150.0, rate, 0.3))
+	var gap := PackedFloat32Array()
+	gap.resize(int(0.12 * rate))
+	long_pause.append_array(gap)
+	long_pause.append_array(voice("a", 150.0, rate, 0.3, 2))
+	var short_hold := _empty_rows(PuppeteerVowelDetector.analyze_pcm(long_pause, rate, {"hold": 0.0}))
+	var default_hold := _empty_rows(PuppeteerVowelDetector.analyze_pcm(long_pause, rate))
+	var old_hold := _empty_rows(PuppeteerVowelDetector.analyze_pcm(long_pause, rate, {"hold": PuppeteerVowelDetector.LEGACY_HOLD}))
+	check(short_hold > default_hold and default_hold > old_hold, "the hold option sets how long a vowel is kept (%d, %d, %d frames without)" % [short_hold, default_hold, old_hold])
+	check(PuppeteerVowelDetector.analyze_pcm(long_pause, rate, {"hold": NAN}).hash() == PuppeteerVowelDetector.analyze_pcm(long_pause, rate).hash() and PuppeteerVowelDetector.analyze_pcm(long_pause, rate, {"hold": "x"}).hash() == PuppeteerVowelDetector.analyze_pcm(long_pause, rate).hash(), "a hold that is not a number is ignored")
+	check(PuppeteerVowelDetector.analyze_pcm(PackedFloat32Array(), rate).is_empty() and PuppeteerVowelDetector.analyze_pcm(out, 4000.0).is_empty(), "no sound or a rate under 8 kHz gives an empty result")
+	var odd_fps := PuppeteerVowelDetector.analyze_pcm(out, rate, {"fps": 1.0e9})
+	check((odd_fps["w"] as Array).size() <= int(ceil(float(out.size()) / rate * 200.0)) , "an absurd fps is limited")
+
+
+func _empty_rows(timeline: Dictionary) -> int:
+	var n := 0
+	for row: Array in timeline["w"]:
+		if float(row[0]) + float(row[1]) + float(row[2]) + float(row[3]) + float(row[4]) == 0.0:
+			n += 1
+	return n
 
 
 func sequence(rate: float) -> PackedFloat32Array:

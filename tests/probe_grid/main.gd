@@ -8,6 +8,8 @@ extends Node3D
 # User arguments (after "--"):
 #   --cell=<m>   cell size of the probe grid in meters (default: the project setting)
 #   --out        save /tmp/probe_grid_<phase>.png
+# After the "on" phase it sets the graphics level to Low (expect the values of "off" and the setting false) and back to Custom (expect
+# the values of "on" and the setting true again).
 # Prints "PROBEGRID phase=<name> LEFT=(r g b) RIGHT=(r g b) CENTER=(r g b)" for the setting off, on, off again (and the time of the
 # first frame with the grid, which builds it) and "PROBEGRID done". The picture is sRGB encoded: values are linear.
 
@@ -81,6 +83,20 @@ func _ready() -> void:
 	await get_tree().process_frame
 	print("PROBEGRID first_frames_with_grid_ms=%.1f" % ((Time.get_ticks_usec() - t0) / 1000.0))
 	await _measure(args, "on")
+	ProjectSettings.set_setting("rendering/lightmapping/lightmap_gi/per_pixel_probes", true)
+	if Engine.has_singleton("RenderQuality"):
+		# The graphics level Low switches the per pixel light off at runtime, a higher level or Custom gives the setting back.
+		var quality = Engine.get_singleton("RenderQuality")
+		quality.level = 1 # LEVEL_LOW
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await _measure(args, "level_low")
+		print("PROBEGRID level_low setting=", ProjectSettings.get_setting("rendering/lightmapping/lightmap_gi/per_pixel_probes"))
+		quality.level = 0 # LEVEL_CUSTOM
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await _measure(args, "level_custom")
+		print("PROBEGRID level_custom setting=", ProjectSettings.get_setting("rendering/lightmapping/lightmap_gi/per_pixel_probes"))
 	ProjectSettings.set_setting("rendering/lightmapping/lightmap_gi/per_pixel_probes", false)
 	await _measure(args, "off_again")
 	print("PROBEGRID done")

@@ -5,18 +5,18 @@ extends RefCounted
 ##
 ## [codeblock]
 ## var detector := PuppeteerVowelDetector.new()
-## var result := detector.analyze(samples, 44100.0)     # samples: mono, -1..1, about 60 ms of the sound
+## var result := detector.analyze(samples, 44100.0)     # samples: mono, -1..1, about 64 ms of the sound
 ## print(result["vowel"], " ", result["confidence"], " ", result["level"])   # "a" 0.85 0.4  ("" = no vowel found)
 ##
 ## # a whole sound at once, as a vowel file for PuppeteerLipTrack
 ## var timeline := PuppeteerVowelDetector.analyze_pcm(pcm, 44100.0)
 ## [/codeblock]
 ##
-## The method is that of mesh-avatar-studio's vowel detector (MIT, Yuki Shindo; see THIRD_PARTY_NOTICES.md in this folder's
-## parent): the frame is reduced to about 8 kHz, a pitch is looked for (normalized autocorrelation, 55-425 Hz), a smooth
-## spectral envelope is made with linear prediction (order 10), and the peaks and the energy in a few bands, scaled to the
-## speaker's pitch, are compared with the thresholds that tell the five vowels apart. A frame that is not a voiced sound (noise,
-## a click, a hiss, silence) gives no vowel. The constants are those of the original; the code is written for GDScript.
+## Our own design from textbook phonetics. A vowel is told by its first two formants (the resonances of the mouth, F1 mostly
+## the opening and F2 mostly the position of the tongue). The frame is reduced to 8 kHz, a voiced sound is told from noise and from
+## a single tone by the periodicity of its waveform, a linear prediction model (order 10, Levinson-Durbin) gives a smooth spectral
+## envelope, the first two peaks of it are F1 and F2, and the vowel is the nearest of a few prototype vowels, measured on the Bark
+## scale. A frame that is not a voiced sound (noise, a click, a hiss, a tone, silence) gives no vowel.
 ##
 ## It is made for speech and is approximate: it separates the five vowels of the mouth shapes reasonably, it does not
 ## recognize words, and a sung, whispered or very noisy voice gives gaps. Where a frame gives no vowel the track keeps the
@@ -24,482 +24,382 @@ extends RefCounted
 
 const JAPANESE := "japanese"
 const EUROPEAN := "european"
+## Samples of the frame at 8 kHz (64 ms).
 const WINDOW := 512
+## Order of the linear prediction.
 const ORDER := 10
-const FIRST_BIN := 125
-const BIN_HZ := 25
-const BINS := 135
-## Vowel letters in the order of a vowel file's weights.
 const VOWELS := "aiueo"
-## Frames per second of [method analyze_pcm] when nothing else is given.
 const DEFAULT_FPS := 50.0
-## A frame without a vowel keeps the last vowel for this long (seconds), as long as it is not silent.
-const HOLD := 0.12
+## A vowel is kept this many seconds after the last frame that found it, so a short dropout does not close the mouth.
+const HOLD := 0.06
+## The hold of the detector before 0.28.6. Pass it as the [code]hold[/code] option (or set [member PuppeteerSpeaker.vowel_hold]) to get
+## the older, steadier mouth back.
+const LEGACY_HOLD := 0.12
 
-## What the thresholds are tuned for. [constant JAPANESE] is the original: its "e" is a close-mid vowel. [constant EUROPEAN] adds the
-## open "e" of German, English, French and others (as in "bed", "Bett"), which the original reads as "a".
+## Prototype formants F1, F2 in Hz of the five vowels: a few variants of each (voices differ), round numbers from the usual textbook
+## averages and from vowels of Japanese. The nearest variant counts for its vowel.
+const _PROTOTYPES := {
+	"a": [[740.0, 1300.0], [730.0, 1090.0]],
+	"i": [[290.0, 2250.0]],
+	"u": [[330.0, 1300.0], [330.0, 950.0]],
+	"e": [[500.0, 1900.0], [530.0, 1840.0]],
+	"o": [[510.0, 900.0], [570.0, 840.0]],
+}
+## A variant of "e" for the open "e" of German, English or French ("bed", "Bett"): only with the european profile.
+const _OPEN_E := [650.0, 1850.0]
+## A voiced sound must have at least this periodicity (1 = a perfectly repeating wave).
+const _MIN_PERIODICITY := 0.55
+## The second formant must stay within this many dB of the first in the model's envelope, or the frame is a tone or a hum.
+const _MAX_DROP_DB := 35.0
+## A frame whose best match is further than this from every prototype (Bark, F2 counted 0.7) gives no vowel.
+const _MAX_DISTANCE := 2.6
+const _RATE := 8000.0
+const _PITCH_RATE := 2000.0
+const _GRID_FIRST := 150.0
+const _GRID_STEP := 25.0
+const _GRID_COUNT := 148 # up to 3825 Hz
+
 var profile := JAPANESE
 var gain := 1.0
-## Keeps the measurements of the last frame in [member last_features] (for tuning; costs nothing noticeable).
+## True = keep the numbers of the last frame in [member last_features] (for tuning and for tests).
 var collect_features := false
-## The measurements the last [method analyze] decided with: first, second_low, front, shoulder, ... (only with [member collect_features]).
+## Periodicity, formants and distances of the last frame, when [member collect_features] is set.
 var last_features := {}
 
-var _signal := PackedFloat64Array()
+var _x := PackedFloat64Array() # the frame at 8 kHz
+var _y := PackedFloat64Array() # pre-emphasised and windowed
 var _hann := PackedFloat64Array()
-var _raw := PackedFloat64Array()
-var _emphasized := PackedFloat64Array()
-var _autocorrelation := PackedFloat64Array()
+var _kernel := PackedFloat64Array()
+var _kernel_start := PackedInt32Array()
+var _kernel_half := 1
+var _kernel_rate := 0.0
+var _pitch := PackedFloat64Array()
 var _lpc := PackedFloat64Array()
-var _real := PackedFloat64Array()
-var _imaginary := PackedFloat64Array()
-var _goertzel := PackedFloat64Array()
 var _envelope := PackedFloat64Array()
-var _power := PackedFloat64Array()
-var _fir := PackedFloat64Array()
-var _stride := 1
-var _rate := 0.0
-var _input_rate := 0.0
-var _window_length := 0
-var _speaker_scale := 0.0
-var _periodicity := 0.0
-var _clear_pitch := false
+var _cos_table := PackedFloat64Array() # cos(w k) for every grid frequency and order
+var _sin_table := PackedFloat64Array()
 
 
 func _init(p_gain := 1.0, p_profile := JAPANESE) -> void:
 	gain = p_gain
 	profile = p_profile
-	_signal.resize(WINDOW)
+	_x.resize(WINDOW)
+	_y.resize(WINDOW)
 	_hann.resize(WINDOW)
-	_raw.resize(WINDOW)
-	_emphasized.resize(WINDOW)
-	_autocorrelation.resize(ORDER + 1)
+	for i in WINDOW:
+		_hann[i] = 0.5 - 0.5 * cos(TAU * float(i) / float(WINDOW - 1))
+	_pitch.resize(WINDOW / 4)
 	_lpc.resize(ORDER + 1)
-	_real.resize(BINS * ORDER)
-	_imaginary.resize(BINS * ORDER)
-	_goertzel.resize(BINS)
-	_envelope.resize(BINS)
-	_power.resize(BINS + 1)
+	_envelope.resize(_GRID_COUNT)
+	_cos_table.resize(_GRID_COUNT * (ORDER + 1))
+	_sin_table.resize(_GRID_COUNT * (ORDER + 1))
+	for g in _GRID_COUNT:
+		var w := TAU * (_GRID_FIRST + _GRID_STEP * float(g)) / _RATE
+		for k in ORDER + 1:
+			_cos_table[g * (ORDER + 1) + k] = cos(w * float(k))
+			_sin_table[g * (ORDER + 1) + k] = sin(w * float(k))
 
 
-## Forgets the speaker (the pitch the thresholds were scaled to). Call it between two different voices.
+## Nothing is kept between frames; this is here so that code written for a detector with a memory keeps working.
 func reset() -> void:
-	_speaker_scale = 0.0
+	last_features = {}
 
 
-## Loudness the way the original measures it: the RMS minus a noise gate of 0.008, times [param gain] and 5, clamped to 0..1.
+## How loud a piece of sound is for the detector: (rms x gain - 0.008) x 5, from 0 to 1; below the noise floor of 0.008 it is 0.
 static func audio_level(samples: PackedFloat32Array, p_gain := 1.0) -> float:
 	if samples.is_empty():
 		return 0.0
 	var sum := 0.0
 	for v in samples:
 		sum += v * v
-	var level := (sqrt(sum / float(samples.size())) - 0.008) * clampf(p_gain, 0.0, 10.0) * 5.0
-	return clampf(level, 0.0, 1.0) if is_finite(level) else 0.0
+	var rms := sqrt(sum / float(samples.size())) * p_gain
+	return clampf((rms - 0.008) * 5.0, 0.0, 1.0) if rms > 0.008 else 0.0
 
 
-## How many samples [method analyze] looks at for a sound of [param sample_rate]: the last that many of the buffer are used
-## (a longer buffer is fine, a shorter one gives less or no result).
+## How many samples a frame needs at [param sample_rate]: 64 ms.
 static func window_size(sample_rate: float) -> int:
-	var stride := _stride_for(sample_rate)
-	return WINDOW * stride + 12 * stride + 1
+	if not (sample_rate > 0.0) or not is_finite(sample_rate):
+		return WINDOW
+	return maxi(WINDOW, int(ceil(sample_rate * float(WINDOW) / _RATE)))
 
 
-static func _stride_for(sample_rate: float) -> int:
-	return maxi(1, mini(int(round(sample_rate / 8000.0)), int(floor(sample_rate / 7200.0))))
-
-
-## Looks at the end of [param samples] (mono floats, -1..1). Returns [code]{level, vowel, confidence}[/code]: [code]level[/code]
-## 0..1, [code]vowel[/code] one of "a", "i", "u", "e", "o" or "" if the frame has no voiced vowel, [code]confidence[/code] 0..1.
+## The vowel of one frame: [code]{"vowel": "a".."o" or "", "confidence": 0..1, "level": 0..1}[/code]. [param samples] should be
+## [method window_size] long (the last ones count if there are more); a shorter piece or a rate under 8 kHz gives no vowel.
 func analyze(samples: PackedFloat32Array, sample_rate: float) -> Dictionary:
-	var level := audio_level(samples, gain)
-	if not (level > 0.025) or not is_finite(sample_rate) or sample_rate < 8000.0:
-		return _none(level)
-	if _input_rate != sample_rate:
-		_prepare(sample_rate)
-	var length := _decimate(samples)
-	if length == 0:
-		return _none(level)
-	var pitch := _voiced_pitch(length)
-	if pitch <= 0.0 or not _estimate_envelope(length) or not _has_voiced_harmonics(pitch, length):
-		return _none(level)
-	var scale := clampf(1.0 + (pitch - 145.0) * 0.00085, 0.93, 1.12)
-	_speaker_scale = _speaker_scale + 0.06 * (scale - _speaker_scale) if _speaker_scale != 0.0 else scale
-	_measure_bands(length)
-	return _classify(level)
+	var need := window_size(sample_rate)
+	if not (sample_rate >= _RATE) or not is_finite(sample_rate) or samples.size() < need:
+		return _none(0.0)
+	return _analyze_frame(samples, samples.size() - need, sample_rate)
 
 
-## Analyses a whole sound and returns a vowel file (version 1, see [PuppeteerLipTrack]): [code]{version, rate, vowels, w, vol}[/code].
-## [param options]: [code]fps[/code] (frames per second, default 50; the analysis costs about 10 ms of script time per frame),
-## [code]gain[/code], [code]profile[/code] ([constant JAPANESE] or [constant EUROPEAN]), [code]progress[/code] (a Callable that gets 0..1; return true from it to stop, the result is then empty).
-## [code]w[/code] has one entry per frame: the weights of a, i, u, e, o (0 everywhere where no vowel is sounding).
+## A whole sound as a vowel file (version 1, see [PuppeteerLipTrack]): [code]{version, rate, vowels, w, vol}[/code].
+## [param options]: [code]fps[/code] (frames per second, default 50), [code]gain[/code], [code]profile[/code]
+## ([constant JAPANESE] or [constant EUROPEAN]), [code]hold[/code] (seconds a vowel is kept over a gap, 0..1, default [constant HOLD]),
+## [code]progress[/code] (a Callable that gets 0..1; return true from it to stop,
+## the result is then empty). [code]w[/code] has one entry per frame: the weights of a, i, u, e, o (0 everywhere where no vowel
+## is sounding).
 static func analyze_pcm(pcm: PackedFloat32Array, mix_rate: float, options := {}) -> Dictionary:
-	var fps := clampf(float(options.get("fps", DEFAULT_FPS)), 10.0, 100.0)
+	if pcm.is_empty() or not (mix_rate >= _RATE) or not is_finite(mix_rate):
+		return {}
+	var fps := clampf(float(options.get("fps", DEFAULT_FPS)), 5.0, 200.0)
 	var detector := PuppeteerVowelDetector.new(float(options.get("gain", 1.0)), String(options.get("profile", JAPANESE)))
-	var progress: Callable = options.get("progress", Callable())
-	var frames := int(ceil(float(pcm.size()) / mix_rate * fps))
+	var hold := 0.06
+	var hold_option: Variant = options.get("hold", HOLD)
+	if (hold_option is float or hold_option is int) and is_finite(float(hold_option)):
+		hold = clampf(float(hold_option), 0.0, 1.0)
+	var progress: Variant = options.get("progress")
+	var frames := int(ceil(float(pcm.size()) / mix_rate * fps - 1.0e-9))
 	var need := window_size(mix_rate)
-	var vol := PuppeteerLipTrack.loudness(pcm, mix_rate)
-	var w: Array = []
-	w.resize(frames)
-	var vol_out: Array = []
-	vol_out.resize(frames)
-	var last := [0.0, 0.0, 0.0, 0.0, 0.0]
-	var last_at := -1000
-	var hold_frames := int(round(HOLD * fps))
-	var zeros := [0.0, 0.0, 0.0, 0.0, 0.0]
+	var padded := PackedFloat32Array()
+	padded.resize(pcm.size() + need) # silence on both sides, so that the first and last frames have a whole window
+	for i in pcm.size():
+		padded[need / 2 + i] = pcm[i]
+	var weights: Array = []
+	weights.resize(frames)
+	var loud := PuppeteerLipTrack.loudness(pcm, mix_rate)
+	var vol: Array = []
+	vol.resize(frames)
+	var held := -1
+	var held_until := -1.0
+	var held_weight := 0.0
 	for i in frames:
-		if progress.is_valid() and i % 8 == 0 and progress.call(float(i) / float(maxi(1, frames))):
+		if progress is Callable and i % 16 == 0 and bool((progress as Callable).call(float(i) / float(frames))):
 			return {}
-		var center := int(round((float(i) + 0.5) / fps * mix_rate))
-		var a := center - need / 2
-		var b := a + need
-		var chunk: PackedFloat32Array
-		if a >= 0 and b <= pcm.size():
-			chunk = pcm.slice(a, b)
-		else:
-			chunk = PackedFloat32Array()
-			chunk.resize(need)
-			var from := maxi(a, 0)
-			var to := mini(b, pcm.size())
-			if to > from:
-				var part := pcm.slice(from, to)
-				for k in part.size():
-					chunk[from - a + k] = part[k]
-		var r := detector.analyze(chunk, mix_rate)
-		var k := VOWELS.find(String(r["vowel"])) if String(r["vowel"]) != "" else -1
-		var row: Array
+		var centre := (float(i) + 0.5) / fps
+		var start := int(round(centre * mix_rate))
+		var result := detector._analyze_frame(padded, clampi(start, 0, padded.size() - need), mix_rate)
+		var row := [0.0, 0.0, 0.0, 0.0, 0.0]
+		var k := VOWELS.find(String(result["vowel"])) if result["vowel"] != "" else -1
 		if k >= 0:
-			row = [0.0, 0.0, 0.0, 0.0, 0.0]
-			row[k] = float(r["confidence"])
-			last = row
-			last_at = i
-		elif i - last_at <= hold_frames and float(r["level"]) > 0.0:
-			row = last
-		else:
-			row = zeros
-		w[i] = row
-		vol_out[i] = vol[mini(vol.size() - 1, int(float(i) / fps * PuppeteerLipTrack.LOUDNESS_RATE))] if not vol.is_empty() else 0.0
-	return {"version": 1, "rate": fps, "vowels": VOWELS, "w": w, "vol": vol_out}
+			held = k
+			held_until = centre + hold
+			held_weight = clampf(0.4 + 0.6 * float(result["confidence"]), 0.0, 1.0)
+			row[k] = held_weight
+		elif held >= 0 and centre <= held_until:
+			row[held] = held_weight
+		weights[i] = row
+		vol[i] = loud[mini(loud.size() - 1, int(centre * LOUDNESS))] if not loud.is_empty() else 0.0
+	return {"version": 1, "rate": int(fps) if is_equal_approx(fps, round(fps)) else fps, "vowels": VOWELS, "w": weights, "vol": vol}
 
 
-static func _none(level: float) -> Dictionary:
-	return {"level": level, "vowel": "", "confidence": 0.0}
+const LOUDNESS := PuppeteerLipTrack.LOUDNESS_RATE
 
 
-func _prepare(sample_rate: float) -> void:
-	_input_rate = sample_rate
-	_stride = _stride_for(sample_rate)
-	_rate = sample_rate / float(_stride)
-	# A Hann-windowed sinc removes the frequencies above the Nyquist limit of the reduced rate.
-	var half := 6 * _stride
-	_fir.resize(2 * half + 1)
-	var cutoff := 0.43 / float(_stride)
-	var weight := 0.0
-	for offset in range(-half, half + 1):
-		var sinc := 2.0 * cutoff if offset == 0 else sin(2.0 * PI * cutoff * offset) / (PI * offset)
-		var tap := sinc * (0.5 + 0.5 * cos(PI * offset / float(half)))
-		_fir[offset + half] = tap
-		weight += tap
-	for i in _fir.size():
-		_fir[i] /= weight
-	for bin in BINS:
-		var angle := 2.0 * PI * float(FIRST_BIN + bin * BIN_HZ) / _rate
-		_goertzel[bin] = 2.0 * cos(angle)
-		for i in ORDER:
-			_real[bin * ORDER + i] = cos(angle * float(i + 1))
-			_imaginary[bin * ORDER + i] = sin(angle * float(i + 1))
+func _none(level: float) -> Dictionary:
+	return {"vowel": "", "confidence": 0.0, "level": level}
 
 
-func _decimate(samples: PackedFloat32Array) -> int:
-	var taps := _fir.size()
-	var length := mini(WINDOW, (samples.size() - taps) / _stride + 1)
-	if length < 105:
-		return 0
+## One frame: [param count] = window_size samples of [param source] from [param first].
+func _analyze_frame(source: PackedFloat32Array, first: int, rate: float) -> Dictionary:
+	var need := window_size(rate)
+	var sum := 0.0
+	for i in range(first, first + need):
+		sum += source[i] * source[i]
+	var rms := sqrt(sum / float(need)) * gain
+	var level := clampf((rms - 0.008) * 5.0, 0.0, 1.0) if rms > 0.008 else 0.0
+	if level <= 0.0:
+		return _none(0.0)
+	_reduce(source, first, need, rate)
+	var periodicity := _periodicity()
+	if collect_features:
+		last_features = {"periodicity": periodicity}
+	if periodicity < _MIN_PERIODICITY:
+		return _none(level)
+	if not _model():
+		return _none(level)
+	var formants := _formants()
+	if formants.size() < 2:
+		return _none(level)
+	return _classify(float(formants[0]), float(formants[1]), periodicity, level)
+
+
+## Puts the frame at 8 kHz into [member _x]: a windowed-sinc low-pass at 3.6 kHz, read at every 1/8000 s. The weights depend only on
+## the sample rate and are made once per rate.
+func _reduce(source: PackedFloat32Array, first: int, count: int, rate: float) -> void:
+	if rate != _kernel_rate:
+		_make_kernel(rate)
+	var last := first + count - 1
+	var taps := _kernel_half * 2 + 1
 	var mean := 0.0
-	var start := samples.size() - taps - (length - 1) * _stride
-	for i in length:
-		var value := 0.0
-		var offset := start + i * _stride
-		for tap in taps:
-			value += samples[offset + tap] * _fir[tap]
-		_signal[i] = value
-		mean += value
-	mean /= float(length)
-	for i in length:
-		_signal[i] -= mean
-	return length
+	for k in WINDOW:
+		var centre := _kernel_start[k]
+		var total := 0.0
+		var base := k * taps
+		for j in taps:
+			total += _kernel[base + j] * source[clampi(first + centre - _kernel_half + j, first, last)]
+		_x[k] = total
+		mean += total
+	mean /= float(WINDOW)
+	for k in WINDOW:
+		_x[k] -= mean
 
 
-func _estimate_pitch(samples: PackedFloat64Array, length: int) -> float:
-	var min_lag := maxi(2, int(floor(_rate / 425.0)))
-	var max_lag := mini(int(floor(_rate / 55.0)), int(floor(float(length) * 0.52)))
-	var previous := 0.0
-	var previous_previous := 0.0
-	var strongest := 0.0
-	var lag_at_peak := 0.0
-	for lag in range(min_lag, max_lag + 1):
+func _make_kernel(rate: float) -> void:
+	_kernel_rate = rate
+	var ratio := rate / _RATE
+	_kernel_half = maxi(1, int(ceil(3.0 * ratio)))
+	var taps := _kernel_half * 2 + 1
+	_kernel.resize(WINDOW * taps)
+	_kernel_start.resize(WINDOW)
+	var cutoff := 3600.0 / rate # cycles per input sample
+	for k in WINDOW:
+		var position := float(k) * ratio
+		var centre := int(round(position))
+		_kernel_start[k] = centre
 		var sum := 0.0
-		var left := 0.0
-		var right := 0.0
-		for i in range(lag, length):
-			var x := samples[i]
-			var y := samples[i - lag]
-			sum += x * y
-			left += x * x
-			right += y * y
-		var norm := sqrt(left * right)
-		var correlation := sum / (norm if norm != 0.0 else 1.0)
-		if previous > previous_previous and previous >= correlation and previous > strongest:
-			strongest = previous
-			var fraction := 0.5 * (previous_previous - correlation) / (previous_previous - 2.0 * previous + correlation)
-			lag_at_peak = float(lag) - 1.0 + fraction
-			if strongest >= 0.84:
-				break
-		previous_previous = previous
-		previous = correlation
-	_periodicity = strongest
-	return lag_at_peak
+		for j in taps:
+			var t := float(centre - _kernel_half + j) - position
+			var arg := TAU * cutoff * t
+			var sinc := 1.0 if absf(arg) < 1.0e-9 else sin(arg) / arg
+			var window := 0.5 + 0.5 * cos(PI * t / (float(_kernel_half) + 1.0))
+			var weight := sinc * window
+			_kernel[k * taps + j] = weight
+			sum += weight
+		for j in taps:
+			_kernel[k * taps + j] /= sum
 
 
-func _voiced_pitch(length: int) -> float:
-	var lag := _estimate_pitch(_signal, length)
-	if _periodicity >= 0.48:
-		return _rate / lag if lag > 0.0 else 0.0
-	# High-frequency noise can dilute the periodicity of the full frame: look at the lower band, where the voice has most energy.
-	var lower := _signal[0]
-	var mix := 1.0 - exp(-2.0 * PI * 680.0 / _rate)
-	for i in length:
-		lower += mix * (_signal[i] - lower)
-		_raw[i] = lower
-	var low_lag := _estimate_pitch(_raw, length)
-	if _periodicity < 0.66 or low_lag <= 0.0:
-		return 0.0
-	return _rate / low_lag if _correlation_at(low_lag, length) >= 0.32 else 0.0
+## How well the wave repeats at the pitch of a voice (60 to 450 Hz): the best normalised autocorrelation, looked at on a
+## 2 kHz version of the frame, where the first harmonics of a voice are.
+func _periodicity() -> float:
+	var n := WINDOW / 4
+	var mean := 0.0
+	for i in n:
+		var total := _x[i * 4] + _x[i * 4 + 1] + _x[i * 4 + 2] + _x[i * 4 + 3]
+		_pitch[i] = total
+		mean += total
+	mean /= float(n)
+	for i in n:
+		_pitch[i] -= mean
+	var best := 0.0
+	var low := int(_PITCH_RATE / 450.0)
+	var high := int(_PITCH_RATE / 60.0)
+	for lag in range(low, high + 1):
+		var cross := 0.0
+		var a := 0.0
+		var b := 0.0
+		for i in n - lag:
+			var u := _pitch[i]
+			var v := _pitch[i + lag]
+			cross += u * v
+			a += u * u
+			b += v * v
+		if a > 1.0e-12 and b > 1.0e-12:
+			best = maxf(best, cross / sqrt(a * b))
+	return best
 
 
-func _correlation_at(lag: float, length: int) -> float:
-	var cross := 0.0
-	var left := 0.0
-	var right := 0.0
-	var offset := int(ceil(lag))
-	var fraction := float(offset) - lag
-	for i in range(offset, length):
-		var a := _signal[i - offset]
-		var b := _signal[i - offset + 1]
-		var x := _signal[i]
-		var y := a + (b - a) * fraction
-		cross += x * y
-		left += x * x
-		right += y * y
-	var norm := sqrt(left * right)
-	return cross / (norm if norm != 0.0 else 1.0)
-
-
-func _estimate_envelope(length: int) -> bool:
-	if _window_length != length:
-		_window_length = length
-		for i in length:
-			_hann[i] = 0.5 - 0.5 * cos(2.0 * PI * float(i) / float(length - 1))
-	var prior := _signal[0]
-	for i in length:
-		var value := _signal[i]
-		_raw[i] = value * _hann[i]
-		_emphasized[i] = (value - 0.7 * prior) * _hann[i]
-		prior = value
+## Linear prediction of the frame: fills [member _lpc] (a[0] = 1). false if the frame holds nothing.
+func _model() -> bool:
+	_y[0] = _x[0]
+	for k in range(1, WINDOW):
+		_y[k] = _x[k] - 0.95 * _x[k - 1]
+	for k in WINDOW:
+		_y[k] *= _hann[k]
+	var r := PackedFloat64Array()
+	r.resize(ORDER + 1)
 	for lag in ORDER + 1:
-		var sum := 0.0
-		for i in range(lag, length):
-			sum += _emphasized[i] * _emphasized[i - lag]
-		_autocorrelation[lag] = sum
-	_lpc.fill(0.0)
-	var residual := _autocorrelation[0] * 1.0001
-	if residual < 1e-9:
+		var total := 0.0
+		for k in range(lag, WINDOW):
+			total += _y[k] * _y[k - lag]
+		r[lag] = total
+	if r[0] < 1.0e-9:
 		return false
-	# The Levinson-Durbin recursion gives a smooth envelope above the pitch harmonics.
-	for order in range(1, ORDER + 1):
-		var cross := _autocorrelation[order]
-		for i in range(1, order):
-			cross += _lpc[i] * _autocorrelation[order - i]
-		var reflection := clampf(-cross / residual, -0.999, 0.999)
-		var i := 1
-		while i * 2 <= order:
-			var j := order - i
-			var left := _lpc[i]
-			var right := _lpc[j]
-			_lpc[i] = left + reflection * right
-			_lpc[j] = right + reflection * left
-			i += 1
-		_lpc[order] = reflection
-		residual *= 1.0 - reflection * reflection
-		if order == 2 and residual < 0.001 * _autocorrelation[0]:
+	r[0] *= 1.0001 # a little white noise keeps the recursion stable
+	var error := r[0]
+	_lpc.fill(0.0)
+	_lpc[0] = 1.0
+	var previous := PackedFloat64Array()
+	previous.resize(ORDER + 1)
+	for m in range(1, ORDER + 1):
+		var acc := r[m]
+		for k in range(1, m):
+			acc += _lpc[k] * r[m - k]
+		var reflection := -acc / error
+		for k in range(1, m):
+			previous[k] = _lpc[k]
+		for k in range(1, m):
+			_lpc[k] = previous[k] + reflection * previous[m - k]
+		_lpc[m] = reflection
+		error *= 1.0 - reflection * reflection
+		if error <= 0.0:
 			return false
-	for bin in BINS:
-		var x := 1.0
-		var y := 0.0
-		for i in ORDER:
-			x += _lpc[i + 1] * _real[bin * ORDER + i]
-			y += _lpc[i + 1] * _imaginary[bin * ORDER + i]
-		_envelope[bin] = -log(x * x + y * y + 1e-12)
 	return true
 
 
-## Power of the (un-emphasised, windowed) frame at the frequency a Goertzel [param multiplier] stands for.
-func _window_power(multiplier: float, length: int) -> float:
-	var previous := 0.0
-	var earlier := 0.0
-	for i in length:
-		var value := _raw[i] + multiplier * previous - earlier
-		earlier = previous
-		previous = value
-	return maxf(0.0, previous * previous + earlier * earlier - multiplier * previous * earlier)
+## The first two peaks of the envelope of the model, in Hz: [F1, F2]; shorter if they are not there.
+func _formants() -> Array:
+	for g in _GRID_COUNT:
+		var re := 0.0
+		var im := 0.0
+		var base := g * (ORDER + 1)
+		for k in ORDER + 1:
+			re += _lpc[k] * _cos_table[base + k]
+			im -= _lpc[k] * _sin_table[base + k]
+		_envelope[g] = -10.0 * log(maxf(re * re + im * im, 1.0e-30)) / log(10.0) # dB of 1 / |A|^2
+	var peaks := []
+	for g in range(1, _GRID_COUNT - 1):
+		if _envelope[g] > _envelope[g - 1] and _envelope[g] >= _envelope[g + 1]:
+			# a parabola through the three points places the peak between the grid values
+			var left := _envelope[g - 1]
+			var right := _envelope[g + 1]
+			var bend := left - 2.0 * _envelope[g] + right
+			var shift := 0.5 * (left - right) / bend if bend < -1.0e-9 else 0.0
+			peaks.append([_GRID_FIRST + _GRID_STEP * (float(g) + clampf(shift, -1.0, 1.0)), _envelope[g]])
+	var first := -1
+	for i in peaks.size():
+		var f: float = (peaks[i] as Array)[0]
+		if f >= 180.0 and f <= 1100.0:
+			first = i
+			break
+	if first < 0:
+		return []
+	var f1: float = (peaks[first] as Array)[0]
+	var level1: float = (peaks[first] as Array)[1]
+	for i in range(first + 1, peaks.size()):
+		var f2: float = (peaks[i] as Array)[0]
+		if f2 > f1 + 200.0 and f2 <= 3300.0:
+			if level1 - float((peaks[i] as Array)[1]) > _MAX_DROP_DB:
+				return []
+			return [f1, f2]
+	return []
 
 
-func _has_voiced_harmonics(pitch: float, length: int) -> bool:
-	var lag := _rate / pitch
-	var repeat := _correlation_at(lag, length)
-	var repeat_twice := _correlation_at(2.0 * lag, length)
-	var angle := 2.0 * PI * pitch / _rate
-	var on_total := 0.0
-	var off_total := 0.0
-	var strongest := 0.0
-	var runner_up := 0.0
-	var below := _window_power(2.0 * cos(angle * 0.5), length)
-	var multiple := 1
-	while float(multiple) * pitch < 2900.0:
-		var on := _window_power(2.0 * cos(angle * multiple), length)
-		var above := _window_power(2.0 * cos(angle * (multiple + 0.5)), length)
-		on_total += on
-		off_total += 0.5 * (below + above)
-		var supported := on - maxf(below, above)
-		if supported > strongest:
-			runner_up = strongest
-			strongest = supported
-		else:
-			runner_up = maxf(runner_up, supported)
-		below = above
-		multiple += 1
-	# A single tone has at most one supported partial. Broadband noise can have peaks, but their energy does not follow the pitch.
-	var repeats: bool
-	if repeat >= 0.65:
-		repeats = repeat >= 0.82 or repeat_twice >= 0.33
-	else:
-		repeats = repeat >= 0.52 and repeat_twice >= 0.75
-	_clear_pitch = on_total > 2.55 * off_total and repeats
-	return repeat >= 0.44 and on_total > 1.35 * off_total and runner_up > 0.004 * strongest
+## Distance in Bark between a measured pair of formants (already in Bark) and a prototype (in Hz); the second formant counts less.
+static func _distance(b1: float, b2: float, prototype: Array) -> float:
+	var d1 := b1 - _bark(float(prototype[0]))
+	var d2 := 0.7 * (b2 - _bark(float(prototype[1])))
+	return sqrt(d1 * d1 + d2 * d2)
 
 
-func _measure_bands(length: int) -> void:
-	_power[0] = 0.0
-	for bin in BINS:
-		# Power per bin compares densities without favoring the wider bands.
-		_power[bin + 1] = _power[bin] + _window_power(_goertzel[bin], length)
+static func _bark(hz: float) -> float:
+	return 26.81 * hz / (1960.0 + hz) - 0.53
 
 
-func _density(lo: float, hi: float) -> float:
-	var start := maxi(0, int(ceil((lo * _speaker_scale - FIRST_BIN) / BIN_HZ)))
-	var end := mini(BINS, int(ceil((hi * _speaker_scale - FIRST_BIN) / BIN_HZ)))
-	return 10.0 * log(maxf(0.0, _power[end] - _power[start]) / maxf(1.0, float(end - start)) + 1e-15) / log(10.0)
-
-
-func _resonance_power(lo: float, hi: float) -> float:
-	var peak := -INF
-	var hz := lo + 60.0
-	while hz <= hi - 60.0:
-		peak = maxf(peak, _density(hz - 60.0, hz + 60.0))
-		hz += 30.0
-	return peak
-
-
-func _vowel(level: float, letter: String, confidence: float) -> Dictionary:
-	return {"level": level, "vowel": letter, "confidence": confidence}
-
-
-func _classify(level: float) -> Dictionary:
-	var first := 0.0
-	var second_low := 0.0
-	var has_front_peak := false
-	for bin in range(1, BINS - 1):
-		var left := _envelope[bin - 1]
-		var center := _envelope[bin]
-		var right := _envelope[bin + 1]
-		if center <= left or center < right:
-			continue
-		var fraction := 0.5 * (left - right) / (left - 2.0 * center + right)
-		var hz := (FIRST_BIN + (bin + fraction) * BIN_HZ) / _speaker_scale
-		if first == 0.0 and hz >= 155.0 and hz <= 1080.0:
-			first = hz
-		elif second_low == 0.0 and hz >= maxf(680.0, first + 180.0) and hz <= 1810.0:
-			second_low = hz
-		if hz >= 1700.0 and hz <= 3300.0:
-			has_front_peak = true
-	var low := _density(0, 430)
-	var shoulder := _density(430, 700) - low
-	var low_mid := _density(700, 1050) - low
-	var middle := _density(1050, 1550) - low
-	var upper := _density(1550, 2150) - low
-	var high := _density(2150, 3300) - low
-	var front := _resonance_power(1850, 3130) - low
-	var back := _resonance_power(730, 1550) - low
-	var front_rise := front - (_density(1480, 1800) - low)
-	var back_lead := back - front
-
+func _classify(f1: float, f2: float, periodicity: float, level: float) -> Dictionary:
+	var b1 := _bark(f1)
+	var b2 := _bark(f2)
+	var best := ""
+	var best_d := INF
+	var second_d := INF
+	for letter: String in _PROTOTYPES:
+		var nearest := INF
+		for p: Array in _PROTOTYPES[letter]:
+			nearest = minf(nearest, _distance(b1, b2, p))
+		if letter == "e" and profile == EUROPEAN:
+			nearest = minf(nearest, _distance(b1, b2, _OPEN_E))
+		if nearest < best_d:
+			second_d = best_d
+			best_d = nearest
+			best = letter
+		elif nearest < second_d:
+			second_d = nearest
 	if collect_features:
-		last_features = {"first": first, "second_low": second_low, "has_front_peak": has_front_peak, "low": low, "shoulder": shoulder, "low_mid": low_mid,
-				"middle": middle, "upper": upper, "high": high, "front": front, "back": back, "front_rise": front_rise, "back_lead": back_lead,
-				"clear_pitch": _clear_pitch}
-
-	# Rough or noisy voiced frames can have a weaker repetition pattern: there, independent evidence of a vocal-tract pair is needed.
-	var open_pair := first >= 650.0 and first <= 1050.0 and second_low > 1130.0 and second_low < 1665.0 and low_mid > -12.0
-	var rounded_pair := first >= 390.0 and first < 630.0 and second_low >= 690.0 and second_low <= 1140.0 and back_lead > 7.0
-	var mid_pair := first >= 180.0 and first < 445.0 and second_low >= 1050.0 and \
-			((second_low < 1670.0 and middle > low_mid - 1.0) or (second_low >= 1600.0 and upper > low_mid + 3.0 and upper > high + 3.0))
-	var front_pair := has_front_peak and first <= 620.0 and front_rise > 8.0 and back_lead < 0.0
-	if not _clear_pitch and not open_pair and not rounded_pair and not mid_pair and not front_pair:
+		last_features["f1"] = f1
+		last_features["f2"] = f2
+		last_features["distance"] = best_d
+	if best_d > _MAX_DISTANCE:
 		return _none(level)
-
-	# The open "e" (as in "bed"): a high F1 like "a", but nothing leads in the back: in "a" the back resonance leads the front one by 18 dB or
-	# more (measured on made-up and formant-synthesised voices), here by less than 10; the second resonance is high or not seen.
-	if profile == EUROPEAN and has_front_peak and first >= 575.0 and first <= 860.0 and (second_low == 0.0 or second_low >= 1650.0) \
-			and low_mid > -5.0 and back_lead < 10.0:
-		return _vowel(level, "e", 0.74)
-
-	# An open vowel has a high F1 or a broad, strong low-mid resonance.
-	if (first >= 645.0 and low_mid > -15.0 and (second_low > 1075.0 or low_mid > 2.0 or (back_lead > 8.0 and low_mid > shoulder + 3.0))) \
-			or (low_mid > -12.0 and back_lead > 13.0 and low_mid > shoulder + 1.5 and (first >= 540.0 or (second_low > 680.0 and second_low < 885.0) or first == 0.0)):
-		return _vowel(level, "a", 0.85)
-
-	# A real second resonance in the mid band takes precedence over a high F3.
-	var central_peak := second_low >= 1050.0 and second_low < 1665.0 and \
-			((middle > maxf(shoulder - 4.0, upper + 2.0) and back_lead > -1.0) or (middle > low_mid - 3.0 and back_lead > 2.0 and front_rise < 7.0))
-	var raised_mid := second_low >= 1590.0 and first <= 407.0 and low_mid < -20.0 and upper > low_mid + 2.0 and upper > high + 2.0 and front_rise < 7.0
-	if (central_peak or raised_mid) and first > 0.0 and first < 445.0:
-		return _vowel(level, "u", 0.82)
-
-	# A high LPC peak must be backed by a rise in the actual, un-emphasised spectrum above the preceding valley: F3 alone cannot identify "i".
-	var rising_front := front_rise >= 5.2 and (front > -28.4 or front_rise > 7.5)
-	var close_front := front > -26.5 and front_rise >= 2.8 and back_lead < 2.4 and first > 0.0 and first <= 300.0
-	if has_front_peak and (rising_front or close_front) and back_lead < 5.0 and \
-			((first > 0.0 and first <= 333.0 and (shoulder < -8.5 or (back_lead < -13.0 and front_rise > 16.0))) \
-			or (first <= 385.0 and back_lead < -15.0 and front_rise > 13.0 and low_mid < -11.0)):
-		return _vowel(level, "i", 0.68 if (close_front and not rising_front) else 0.84)
-
-	if first >= 350.0 and first < 650.0 and second_low > 0.0 and second_low < 1150.0 and back_lead > 4.7 and (shoulder > -10.0 or low_mid - middle > 5.0):
-		return _vowel(level, "o", 0.82)
-	var dark_mid := first >= 315.0 and first <= 395.0 and low_mid < -22.0 and shoulder < -9.0 and front < -20.0 and front_rise < 9.5 and back_lead > -7.5
-	if dark_mid:
-		return _vowel(level, "u", 0.74)
-	if has_front_peak and first >= 325.0 and first < 640.0 and shoulder > -13.0 and low_mid < shoulder - 3.0 and back_lead < 10.5 and \
-			(front_rise > 5.0 or (shoulder - low_mid > 11.0 and front > -24.0) or (back_lead < -1.0 and front > -10.0)):
-		return _vowel(level, "e", 0.78)
-
-	# A pair of merged low formants still has a low shoulder and a steep drop after it, even when the next visible peak is far above.
-	var rounded_low := (first >= 340.0 and (second_low == 0.0 or second_low < 1060.0 or shoulder > -6.0)) \
-			or (first == 0.0 and shoulder > -15.0) or (second_low > 0.0 and second_low < 845.0) \
-			or (shoulder > -12.0 and low_mid - middle > 6.5 and low_mid > -23.0 and first >= 307.0)
-	if back_lead > 5.0 and (shoulder > -17.0 or low_mid > -18.0) and low_mid - middle > 3.7 and rounded_low:
-		return _vowel(level, "o", 0.74)
-	if first > 0.0 and first < 451.0 and shoulder > -17.0 and \
-			((back_lead > 4.9 and (back > -26.0 or second_low > 0.0)) or (second_low >= 1050.0 and front_rise < 6.0)):
-		return _vowel(level, "u", 0.7)
-	return _none(level)
+	var margin := 1.0 if second_d == INF else clampf((second_d - best_d) / maxf(second_d, 1.0e-6), 0.0, 1.0)
+	var closeness := clampf(1.0 - best_d / _MAX_DISTANCE, 0.0, 1.0)
+	return {"vowel": best, "confidence": clampf(0.5 * margin + 0.5 * closeness, 0.0, 1.0) * clampf(periodicity, 0.0, 1.0), "level": level}

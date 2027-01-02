@@ -43,6 +43,19 @@ Cloud (software Vulkan, bake quality 0, subdivision 16; file = the `.lmbake`, "p
 
 What to take from it: the placement has no probes inside or on surfaces, many more at doors, and the ambient light in open space is closer to the dense reference in both scenes (error roughly halved in the small scene, 43 % lower in the large one). The number of probes is 0.8x to 1.5x the classic count. The price is time and size in the larger scene: the placement itself takes about half a second instead of 17 ms (it casts rays on the CPU), the whole bake is about 3 to 4 seconds longer, and the file is 2.5 times bigger (the surface probes; 232 KB more). With the default limit of 10,000 probes this stays bounded.
 
+PC check (RTX 5090 machine, a larger level of 5 x 3 rooms with furniture; "figure error" is the error of a lit figure against a reference, with the per pixel light off):
+
+| Subdivision | Placement | Probes | Bake | File | Figure error |
+|---|---|---|---|---|---|
+| 8 | classic | 108 | 1.6 s | 42 KB | 0.041 |
+| 8 | adaptive | 451 | 1.9 s | 179 KB | 0.030 |
+| 16 | classic | 510 | 1.9 s | 164 KB | 0.034 |
+| 16 | adaptive | 1671 | 4.5 s | 797 KB | 0.039 |
+| 32 | classic | 2931 | 3.3 s | 992 KB | 0.031 |
+| 32 | adaptive | 3533 | 8.9 s | 1503 KB | 0.043 |
+
+With the per pixel light on, subdivision 16 and 32 are equal within noise. **Advice: with adaptive placement a subdivision of 8 is usually enough.** The gain is at the low subdivision (no probe in a wall, more at doors and corners); 16 and 32 cost more bake time and file size in such a level without a measured gain. The counts differ from the cloud table because the PC level is a different scene (furniture, 5 x 3 rooms), so compare within one scene only.
+
 Trade-off found while tuning: with the surface probes left out, the small scene was worse than the classic placement (error 0.176 against 0.139, because no probe lay near the floor), and with all of them kept the big level had 1.69 times the probes. Skipping surface probes that a kept probe already covers within 0.2 cell fixes both; at 0.25 cell the small scene got worse again (0.140, one spot of 108 %), so 0.2 is a tuned value, not a safe plateau: check the result on your own level (bake with the setting on and off and look at a moving object near walls). The quality is measured as ambient light against a reference bake, not as a rendered picture of a moving sphere.
 
 With `--max_probes=40` on the small scene (subdivision 8, 119 candidates) the bake keeps 40 placed probes plus the 8 corners, prints the warning, and does not crash.

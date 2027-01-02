@@ -42,10 +42,11 @@ const HELP := """Puppeteer command line (godot --headless --path <project> -s re
                                            --focus face (or a rectangle in figure units) draws a close-up, for judging eyes, mouth and nose;
                                            --same-frame uses one picture frame for all tiles (the box of all the poses together), so a
                                            wing that opens looks like a wing that opens, not like a head that moves (only for --pose tiles)
-  vowels <sound.wav> [out.json] [--fps 50] [--profile japanese|european]
+  vowels <sound.wav> [out.json] [--fps 50] [--profile japanese|european] [--hold 0.06]
                                            finds the vowels (a i u e o) in a voice and writes a vowel file for the speaker
                                            (default: beside the sound, name.vowels.json); approximate, about 10 ms of work per frame;
-                                           "european" also finds the open e of German and English (as in "bed")
+                                           "european" also finds the open e of German and English (as in "bed");
+                                           --hold is how many seconds a vowel is kept over a gap (0.12 = the steadier mouth before 0.28.6)
 """
 
 const _ALLOWED := ["add_", "set_", "remove_", "capture_", "apply_presets", "update_from_psd"]
@@ -185,7 +186,7 @@ func _validate(args: PackedStringArray) -> int:
 
 
 func _vowels(args: PackedStringArray) -> int:
-	var pos := _positional(args, ["--fps", "--profile"])
+	var pos := _positional(args, ["--fps", "--profile", "--hold"])
 	if pos.is_empty() or pos.size() > 2:
 		return _wrong("vowels needs a WAV file and, if you like, the file to write")
 	var bytes := FileAccess.get_file_as_bytes(pos[0])
@@ -201,6 +202,10 @@ func _vowels(args: PackedStringArray) -> int:
 	var options := {}
 	if _flag(args, "--fps") != "":
 		options["fps"] = float(_flag(args, "--fps"))
+	if _flag(args, "--hold") != "":
+		if not _flag(args, "--hold").is_valid_float():
+			return _wrong("--hold is a number of seconds")
+		options["hold"] = float(_flag(args, "--hold"))
 	if _flag(args, "--profile") != "":
 		if not [PuppeteerVowelDetector.JAPANESE, PuppeteerVowelDetector.EUROPEAN].has(_flag(args, "--profile")):
 			return _wrong("--profile is japanese or european")

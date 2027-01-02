@@ -173,8 +173,3 @@ Export the figure with the game; the `addons/puppeteer/editor`, `.../skills` and
 - Do not edit the `.puppet` JSON by hand when a `call` step does it (the steps keep sliders, bindings and chains consistent); if you do, run `validate` after.
 - Do not add an AI model to the game or the export. Everything here happens in the editor, at design time.
 - When a step is refused, read the message, run `info`, fix the id or value; do not retry the same call.
-
-## Credits
-
-The idea of an agent skill for building avatars follows mesh-avatar-studio's `create-avatar` skill (MIT, Yuki Shindo, see `THIRD_PARTY_NOTICES.md`); the text and
-the steps here are written for Puppeteer.

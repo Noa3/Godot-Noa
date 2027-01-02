@@ -439,22 +439,30 @@ What was taken over (in GDScript, tested):
   3 s frame does not throw the head. Off by default; existing figures are unchanged.
 - `PuppeteerFigure.random_seed`: 0 (default) = random as before; any other value makes blink times and calm idle repeatable.
 
-`THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of
-mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (the origin of the lip analysis).
+The package has no `THIRD_PARTY_NOTICES.md` any more: no code of mesh-avatar-studio or Keshin2D is left (the cue layout, the vowel file
+layout and the kinds of measurement of the rig check are interface facts and ideas, which need no credit).
 `tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
 need a vowel file with `vol` (only WAV can be measured).
 
 ### Vowel detector (0.21.0)
 
 A voice without a vowel file gets its vowels from the sound itself: `speech/puppeteer_vowel_detector.gd`
-(`PuppeteerVowelDetector`) is a GDScript port of the vowel detector of mesh-avatar-studio (MIT, Yuki Shindo; notice in
-`THIRD_PARTY_NOTICES.md`). It is plain signal processing, no model: the frame (about 64 ms) is reduced to ~8 kHz, a pitch is
-looked for (normalised autocorrelation, 55-425 Hz), a smooth envelope is made by linear prediction (order 10), and the formant
-peaks and the energy in a few bands, scaled to the speaker's pitch, are compared with the thresholds of the original. A frame that is
-not a voiced sound (silence, noise, a pure tone, a hiss) gives no vowel; where a frame gives none, the last vowel is kept for 0.12 s.
+(`PuppeteerVowelDetector`) is our own design (rebuilt in 0.28.6 from textbook phonetics; the former port and its notice are gone).
+It is plain signal processing, no model: the frame (about 64 ms) is reduced to 8 kHz with a windowed-sinc filter, a voiced sound is told
+from noise and from a single tone by the periodicity of the waveform (60-450 Hz), a linear prediction envelope (order 10) gives the
+first two formants, and the vowel is the nearest prototype on the Bark scale (a few prototypes per vowel; the European profile adds the
+open "e"). A frame that is not a voiced sound (silence, noise, a pure tone, a hiss) gives no vowel; where a frame gives none, the
+last vowel is kept for 0.06 s (the former detector kept it 0.12 s: set the `hold` option, `PuppeteerSpeaker.vowel_hold` or
+`puppet_cli vowels --hold 0.12` to get that steadier mouth back). It needs 3-4 times less time than the former detector.
+
+What was checked on real voices (0.28.7): five recordings of a single male speaker (the IPA cardinal vowels i, u, a, e, o of Wikimedia Commons,
+CC BY-SA 3.0, used only for the test and not part of the repository), the same run with the former detector: 3 of 5 clips right with both
+(a, i, u right; that speaker's [e] and [o] sound like "i" and "u" to both, so they say little about Japanese "e" and "o"). The new one finds more voiced
+frames of "a". **Voices of women and children are untested**: the synthetic tests showed "o" and "i" getting worse at a large vocal tract, and
+no real recording of such a voice was available. The kit `real_voices.gd` (clips named `<vowel>_<group>_<name>.wav`) runs the comparison on any set of clips.
 
 - `PuppeteerVowelDetector.new().analyze(samples, rate)` -> `{level, vowel ("a","i","u","e","o" or ""), confidence}`, for live use.
-- `PuppeteerVowelDetector.analyze_pcm(pcm, rate, {fps, gain, progress})` -> a vowel file (version 1) for a whole sound;
+- `PuppeteerVowelDetector.analyze_pcm(pcm, rate, {fps, gain, profile, hold, progress})` -> a vowel file (version 1) for a whole sound;
   `PuppeteerLipTrack.from_pcm_vowels(...)` makes the track from it.
 - `PuppeteerSpeaker.detect_vowels` (off by default): without a vowel file, the analysis runs on a worker thread while the sound
   plays; the mouth follows the loudness until it is ready, then takes the vowel shapes.
@@ -537,7 +545,6 @@ key shapes that fight). A whole layer squashed to a line (an eye shutting) is no
   prints one line per finding and exits with 0 (no errors), 1 (errors) or 2 (file cannot be read). Open the project once with
   `godot --headless --editor --quit --path <project>` first.
 
-The kinds of measurement follow mesh-avatar-studio's `docs/quality.md` (MIT, see `THIRD_PARTY_NOTICES.md`).
 
 ## Building figures with an AI agent (0.17.0)
 

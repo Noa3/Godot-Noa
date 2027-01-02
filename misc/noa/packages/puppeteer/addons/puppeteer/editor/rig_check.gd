@@ -7,9 +7,6 @@ extends RefCounted
 ## findings ("lock_l turns 12 triangles inside out at head_angle_x=30"), for the person at the Studio and for an AI agent that
 ## builds figures (it reads the text and fixes the rig).
 ##
-## The idea and the kinds of measurement follow the quality report of the MIT-licensed mesh-avatar-studio by Yuki Shindo (see
-## THIRD_PARTY_NOTICES.md); the code is written for Puppeteer's own figures.
-##
 ## Editor code: it is not part of an exported game.
 
 ## Limits used for the findings. Pass a dictionary with some of these keys as [code]options["limits"][/code] to change them.

@@ -729,6 +729,12 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 - **BBMesh GPU path merges neighbouring clusters** (option `rendering/bb_mesh/gpu`, still off by default). Neighbouring selected clusters are drawn by one indirect draw instead of one each, which lowers the draw count; the CPU path stays the advice for strong GPUs and the GPU path for weak ones (measurements in BBMESH.md).
 - **Cheaper sun rays** (**option**, off by default). The sun ray effect costs less per frame; see GOD_RAYS.md for the measured timings.
 
+## Merged on 2027-01-02 (test bundle 104)
+
+- **Puppeteer 0.28.7: own vowel detection** (**package**). The lip-sync vowel detector of the Puppeteer package was rewritten and is checked against the official test set; the docs say what it was checked on (one male voice, 3 of 5 vowels) and that women and children are untested. Older package versions stay in the catalog.
+- **YAML parser fixes** (module `yaml`). The YAML reader follows the official YAML test suite more closely (tab rules, edge cases); the only known deviations are the cases Y79Y/000 and 565N.
+- **Graphics level Low turns the per-pixel probe light off** (`rendering/lightmapping/lightmap_gi/per_pixel_probes`). With the level Low the option is skipped, so weak devices do not pay for it; a custom level keeps the project setting.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

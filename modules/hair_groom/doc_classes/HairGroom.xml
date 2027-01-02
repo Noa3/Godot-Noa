@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HairGroom" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A hair groom: many strands from root to tip, read from an Alembic or USD file, ready to become a ribbon mesh for [StrandHairMaterial].
+	</brief_description>
+	<description>
+		A groom is what a hair tool (Blender, Maya, Houdini, XGen, Ornatrix, ...) makes: strands, each a line of points from the root to the tip. [HairGroom] holds them in three arrays and turns them into the mesh that [StrandHairMaterial] draws.
+		[b]Reading.[/b] [method load_from_file] reads Alembic ([code].abc[/code], the Ogawa form every tool writes today) and USD in its text form ([code].usda[/code]). Both give the curves with the transforms above them applied, the up axis turned to y up and the units to meters. In the editor, files with these extensions are imported as [HairGroom] resources. Binary USD ([code].usdc[/code]) is not read; convert it with [code]usdcat in.usdc -o out.usda[/code]. Only the first sample of an animated file is read. The control points of a curve become the strand's points, which is exact for Catmull-Rom and linear curves.
+		[b]Editing.[/b] [method get_thinned], [method get_resampled] and [method get_transformed] return a changed copy.
+		[b]Mesh.[/b] [method build_ribbon_mesh] makes one thin ribbon per strand with what [StrandHairMaterial] needs: the strand direction as tangent, the side of the ribbon in [code]UV2.x[/code], a random number per strand and the position along the strand in [code]UV[/code], and in [code]COLOR.a[/code] how deep the vertex lies inside the hair (1 is open), so that the material can darken the inside of the hair, where strand shadows are far too fine for a shadow map. A groom of a few hundred thousand strands is better thinned first.
+		[codeblock]
+		var groom := HairGroom.load_from_file("res://hair/head.abc")
+		var hair := MeshInstance3D.new()
+		hair.mesh = groom.build_ribbon_mesh({"width": 0.0003})
+		hair.material_override = StrandHairMaterial.new()
+		add_child(hair)
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="build_ribbon_mesh" qualifiers="const">
+			<return type="ArrayMesh" />
+			<param index="0" name="options" type="Dictionary" default="{}" />
+			<description>
+				Returns a mesh with one ribbon per strand, drawn with [StrandHairMaterial]. [param options] may hold:
+				[code]width[/code]: the ribbon width in meters at the root. 0 (default) takes the widths of the groom, or [code]0.00028[/code] (the default of the [code]strand_width[/code] parameter of [StrandHairMaterial]) when it has none.
+				[code]width_scale[/code]: multiplies the width (default 1).
+				[code]tip_width_scale[/code]: width at the tip relative to the root (default 0.1). Used with a fixed or default width only; widths that come from the file already have their own taper.
+				[code]center[/code]: the point the ribbons face away from, normally the middle of the head. By default the mean of the root points.
+				[code]occlusion[/code]: bake how deep each vertex lies in the hair into [code]COLOR.a[/code] (default [code]true[/code]).
+				[code]occlusion_cell_size[/code]: the grid cell of that bake in meters (default 0.003).
+				Set the [code]strand_width[/code] parameter of [StrandHairMaterial] to the width used here, and use it with [code]occlusion_strength[/code] above 0 to see the baked occlusion. Returns [code]null[/code] and prints an error when the groom is not valid or too big for one mesh.
+			</description>
+		</method>
+		<method name="get_aabb" qualifiers="const">
+			<return type="AABB" />
+			<description>
+				Returns the box around all points of the groom.
+			</description>
+		</method>
+		<method name="get_average_strand_length" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the mean length of the strands in meters.
+			</description>
+		</method>
+		<method name="get_average_width" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the mean width in meters, or [code]0.00028[/code] when the groom has no widths. Use it for the [code]strand_width[/code] parameter of [StrandHairMaterial] when the mesh is built with the widths of the groom.
+			</description>
+		</method>
+		<method name="get_point_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of points of all strands together.
+			</description>
+		</method>
+		<method name="get_resampled" qualifiers="const">
+			<return type="HairGroom" />
+			<param index="0" name="points_per_strand" type="int" />
+			<description>
+				Returns a copy in which every strand has exactly [param points_per_strand] points (at least 2), evenly spaced along the strand and smoothed with a Catmull-Rom curve. Root and tip stay where they are.
+			</description>
+		</method>
+		<method name="get_strand_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of strands.
+			</description>
+		</method>
+		<method name="get_strand_length" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="strand" type="int" />
+			<description>
+				Returns the length of one strand in meters.
+			</description>
+		</method>
+		<method name="get_strand_point_count" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="strand" type="int" />
+			<description>
+				Returns the number of points of one strand.
+			</description>
+		</method>
+		<method name="get_strand_points" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<param index="0" name="strand" type="int" />
+			<description>
+				Returns the points of one strand, from the root to the tip.
+			</description>
+		</method>
+		<method name="get_supported_extensions" qualifiers="static">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the file extensions [method load_from_file] reads: [code]abc[/code], [code]usda[/code] and [code]usd[/code] (when it is a text file).
+			</description>
+		</method>
+		<method name="get_thinned" qualifiers="const">
+			<return type="HairGroom" />
+			<param index="0" name="max_strands" type="int" />
+			<description>
+				Returns a copy with at most [param max_strands] strands. The strands that stay are spread at an even stride over the whole groom, so the choice is the same every time.
+			</description>
+		</method>
+		<method name="get_transformed" qualifiers="const">
+			<return type="HairGroom" />
+			<param index="0" name="transform" type="Transform3D" />
+			<description>
+				Returns a copy with the points moved by [param transform]. The widths follow its mean scale.
+			</description>
+		</method>
+		<method name="is_valid" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the arrays agree: [member strand_offsets] grows from 0 to the number of points, and [member widths] is empty or has one entry per point.
+			</description>
+		</method>
+		<method name="load_from_file" qualifiers="static">
+			<return type="HairGroom" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Reads a groom from an Alembic or USD text file. Returns [code]null[/code] and prints an error when the file cannot be read or holds no curves with two or more points. [param options] may hold:
+				[code]scale[/code]: multiplies all sizes (default 1).
+				[code]up_axis[/code]: [constant UP_AXIS_AUTO] (default), [constant UP_AXIS_Y] or [constant UP_AXIS_Z], or the strings [code]"auto"[/code], [code]"y"[/code], [code]"z"[/code]. Auto takes the axis a USD file declares and y for Alembic, which has no such setting.
+				[code]apply_units[/code]: multiply by the file's meters per unit (default [code]true[/code]).
+				Works on any path [FileAccess] can open, so also at run time on files that were not imported.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="points" type="PackedVector3Array" setter="set_points" getter="get_points" default="PackedVector3Array()">
+			The points of all strands one after the other, in meters. Strand [code]i[/code] uses the points from [code]strand_offsets[i][/code] up to, but not including, [code]strand_offsets[i + 1][/code].
+		</member>
+		<member name="strand_offsets" type="PackedInt32Array" setter="set_strand_offsets" getter="get_strand_offsets" default="PackedInt32Array()">
+			Where each strand starts in [member points]. It has one entry more than there are strands: the first is 0, the last is the number of points.
+		</member>
+		<member name="widths" type="PackedFloat32Array" setter="set_widths" getter="get_widths" default="PackedFloat32Array()">
+			The width of the strand at each point in meters (the full width of the ribbon), or empty when the file has none. A width of 0 means "not given" and gets the default in [method build_ribbon_mesh].
+		</member>
+	</members>
+	<constants>
+		<constant name="UP_AXIS_AUTO" value="0" enum="UpAxis">
+			Take the axis the file declares, y when it declares none.
+		</constant>
+		<constant name="UP_AXIS_Y" value="1" enum="UpAxis">
+			The file is y up, as the engine is. Nothing is turned.
+		</constant>
+		<constant name="UP_AXIS_Z" value="2" enum="UpAxis">
+			The file is z up (Blender, 3ds Max). Points are turned to y up.
+		</constant>
+	</constants>
+</class>

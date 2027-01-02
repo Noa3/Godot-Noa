@@ -37,7 +37,7 @@ So the error against the reference falls by about a third to 40 %, and the pictu
 Window 1280x720, scale 1.5 (internal 1920x1080), thin-wire scene:
 
 - Value 0 matches master on both GPUs and all renderers.
-- Value 1 roughly halves the shimmer on thin wires (2.9 % to 1.6 % of pixels flickering between frames).
+- Value 1 lowers the shimmer on thin wires: the relative standard deviation of the summed wire darkness over 12 panning frames goes from 2.9 % to 1.6 % (for a single row 4.0 % to 1.7 to 2.0 %). The wires also come out about 48 % darker.
 - Cost of value 1 over value 0: **AMD iGPU +0.71 ms in Forward+ (1.52 to 2.23 ms), +0.48 ms in Mobile (1.00 to 1.48 ms)**. The RTX 5090 showed about +0.01 ms, but the PC was busy, so that number is not a valid timing; treat it as "too small to see", not as a measurement.
 - The extra pass reads the whole internal picture, so the cost grows with the internal size and is mostly bandwidth: it matters on integrated GPUs and phones, not on a desktop card.
 

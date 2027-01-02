@@ -735,6 +735,10 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 - **YAML parser fixes** (module `yaml`). The YAML reader follows the official YAML test suite more closely (tab rules, edge cases); the only known deviations are the cases Y79Y/000 and 565N.
 - **Graphics level Low turns the per-pixel probe light off** (`rendering/lightmapping/lightmap_gi/per_pixel_probes`). With the level Low the option is skipped, so weak devices do not pay for it; a custom level keeps the project setting.
 
+## Merged on 2027-01-02 (test bundle 105)
+
+- **Supersample filter** (**option**). `rendering/scaling_3d/supersample_filter` replaces the bilinear downscale of a 3D scale above 1.0 with a four-tap rotated grid. Off by default. Measured on the test PC at scale 1.5: thin-wire shimmer (relative standard deviation of the summed wire darkness over 12 panning frames) 2.9 % to 1.6 %, wires about 48 % darker, cost +0.7 ms (Forward+) and +0.5 ms (Mobile) on an AMD iGPU at 1280x720 window. See [SUPERSAMPLE.md](SUPERSAMPLE.md).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).
@@ -770,7 +774,6 @@ Open pull requests that are not in the bundle above, for example hair multiple s
 
 - **Ubershaders off on Adreno 6xx phones** (**new projects**, Mobile renderer). Upstream turns ubershaders off for one Adreno compiler version; new GodotN projects (setting `rendering/rendering_device/driver_quirks/ubershaders` = Auto) do it for the whole Adreno 6xx family (Galaxy A52 class), existing projects keep upstream's rule. For all projects: after 8 failed ubershader builds, or three starts in a row that ended during one (Qualcomm only), they are turned off for that GPU, driver and engine build, for 14 days. Their shader variants are then not compiled either. In a cloud test (lavapipe, 12 new materials) a 3D scene appeared in 8.0 s instead of 35.6 s, but changes of light or fog during play hitched longer (7 s instead of 0.5 s). Not measured on a phone. [ADRENO.md](ADRENO.md)
 - **Camera background** (in testing; not merged yet). Unity's camera *Clear Flags* / URP *Background Type* as one setting on `Camera3D` and `Camera2D`: `background_mode` (Inherit, Sky, Color, Keep) and `background_color`. The default `Inherit` is the old behaviour. The Unity import sets it from `m_ClearFlags` and `m_BackGroundColor`. [CAMERA_BACKGROUND.md](CAMERA_BACKGROUND.md)
-- **Supersample filter** (**option**; not merged yet). `rendering/scaling_3d/supersample_filter` replaces the bilinear downscale of a 3D scale above 1.0 with a four-tap rotated grid. Off by default. Measured on the test PC at scale 1.5: thin-wire shimmer 2.9 % to 1.6 %, cost +0.7 ms (Forward+) and +0.5 ms (Mobile) on an AMD iGPU at 1280x720 window. See [SUPERSAMPLE.md](SUPERSAMPLE.md).
 
 ## How to keep this file current
 

@@ -505,7 +505,14 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 	bool use_fxaa = rb->get_screen_space_aa() == RSE::VIEWPORT_SCREEN_SPACE_AA_FXAA;
 	bool use_smaa = smaa && rb->get_screen_space_aa() == RSE::VIEWPORT_SCREEN_SPACE_AA_SMAA && !temporal_upscaler_active;
 	// If doing bilinear or nearest scaling + FXAA / SMAA, the framebuffer must be scaled in a framebuffer copy after AA is applied.
-	bool using_scaling_pass = spatial_upscaler || ((use_fxaa || use_smaa) && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_NEAREST));
+	// Supersampling (scale above 1.0 with the bilinear mode): an optional multi-tap filter replaces the plain bilinear downscale.
+	// The tonemapped picture is then written at the internal size first and downscaled in its own pass.
+	int supersample_filter = GLOBAL_GET_CACHED(int, "rendering/scaling_3d/supersample_filter");
+	RendererRD::CopyEffects::CopyToFbFlagMode supersample_mode = RendererRD::CopyEffects::COPY_TO_FB_FLAG_MODE_NONE;
+	if (can_use_effects && scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR && supersample_filter > 0 && rb->get_internal_size().x > target_size.x && rb->get_internal_size().y > target_size.y) {
+		supersample_mode = RendererRD::CopyEffects::COPY_TO_FB_FLAG_MODE_SUPERSAMPLE_GRID;
+	}
+	bool using_scaling_pass = spatial_upscaler || supersample_mode != RendererRD::CopyEffects::COPY_TO_FB_FLAG_MODE_NONE || ((use_fxaa || use_smaa) && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_NEAREST));
 
 	RID render_target = rb->get_render_target();
 	RID color_texture = use_upscaled_texture ? rb->get_upscaled_texture() : rb->get_internal_texture();
@@ -939,7 +946,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 			pass.color_attachments.push_back(0);
 
 			RID dest_fb = FramebufferCacheRD::get_singleton()->get_cache_multipass(Vector<RID>{ dest_texture }, Vector<RD::FramebufferPass>{ pass }, rb->get_view_count());
-			copy_effects->copy_to_fb_rect(source_texture, dest_fb, Rect2i(Point2i(), rb->get_target_size()), false, false, false, false, RID(), rb->get_view_count() > 1, false, false, false, Rect2(), 1.0, scale_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST);
+			copy_effects->copy_to_fb_rect(source_texture, dest_fb, Rect2i(Point2i(), rb->get_target_size()), false, false, false, false, RID(), rb->get_view_count() > 1, false, false, false, Rect2(), 1.0, scale_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST, supersample_mode);
 		}
 
 		if (dest_is_msaa_2d) {

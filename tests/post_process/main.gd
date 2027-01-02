@@ -10,7 +10,8 @@ extends Node3D
 #   --edge=<0..1>         edge preservation (default 0.6)
 #   --ramp                the dark panel shows a smooth gradient instead of stripes (to look for banding)
 #   --disabled            turn the PostProcess singleton off
-#   --scale=<0.5..1>      render scale of the 3D view (default 1)
+#   --scale=<0.5..2>      render scale of the 3D view (default 1); above 1 the supersample filter
+#                         (project setting rendering/scaling_3d/supersample_filter) has an effect, at 1 or below it changes nothing
 #   --pan=<n>             move a small, very bright quad across the view in n frames and print the mean of a fixed patch
 #                         every frame (PAN <frame> <value>), to look for flicker
 #   --out=<file.png>      where to save the screenshot

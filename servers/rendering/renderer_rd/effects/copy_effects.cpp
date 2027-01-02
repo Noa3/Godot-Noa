@@ -681,6 +681,11 @@ void CopyEffects::copy_to_fb_rect(RID p_source_rd_texture, RID p_dest_framebuffe
 		copy_to_fb.push_constant.flags |= COPY_TO_FB_FLAG_NORMAL;
 	}
 	copy_to_fb.push_constant.flags |= (uint32_t(p_flag_mode) & COPY_TO_FB_FLAG_MODE_MASK) << COPY_TO_FB_FLAG_MODE_SHIFT;
+	if (p_flag_mode == COPY_TO_FB_FLAG_MODE_SUPERSAMPLE_GRID) {
+		// One destination pixel in source uv units (the source covers the whole destination rect).
+		copy_to_fb.push_constant.pixel_size[0] = 1.0f / MAX(p_rect.size.x, 1);
+		copy_to_fb.push_constant.pixel_size[1] = 1.0f / MAX(p_rect.size.y, 1);
+	}
 
 	if (p_src_rect != Rect2()) {
 		copy_to_fb.push_constant.section[0] = p_src_rect.position.x;

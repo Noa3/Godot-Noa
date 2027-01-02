@@ -3855,6 +3855,10 @@
 		<member name="rendering/scaling_3d/fsr_sharpness" type="float" setter="" getter="" default="0.2">
 			Determines how sharp the upscaled image will be when using the FSR upscaling mode. Sharpness halves with every whole number. Values go from 0.0 (sharpest) to 2.0. Values above 2.0 won't make a visible difference.
 		</member>
+		<member name="rendering/scaling_3d/supersample_filter" type="int" setter="" getter="" default="0">
+			Chooses how the 3D picture is shrunk back to the window size when [member rendering/scaling_3d/scale] is above [code]1.0[/code] (supersampling). [code]0[/code] is the plain bilinear filter of the engine. [code]1[/code] (Rotated Grid) averages four taps per window pixel, which reduces flicker and moire on thin lines at scales that are not a whole number, for a small extra cost.
+			The filter works on the tonemapped picture. It only applies when [member rendering/scaling_3d/mode] is Bilinear, with the Forward+ and Mobile renderers. Anything else, including a scale of [code]1.0[/code] or lower, keeps the bilinear filter.
+		</member>
 		<member name="rendering/scaling_3d/mode" type="int" setter="" getter="" default="0">
 			Sets the scaling 3D mode. Bilinear scaling renders at different resolution to either undersample or supersample the viewport. FidelityFX Super Resolution 1.0, abbreviated to FSR, is an upscaling technology that produces high quality images at fast framerates by using a spatially-aware upscaling algorithm. FSR is slightly more expensive than bilinear, but it produces significantly higher image quality. On particularly low-end GPUs, the added cost of FSR may not be worth it (compared to using bilinear scaling with a slightly higher resolution scale to match performance).
 			[b]Note:[/b] FSR is only effective when using the Forward+ rendering method, not Mobile or Compatibility. If using an incompatible rendering method, FSR will fall back to bilinear scaling.

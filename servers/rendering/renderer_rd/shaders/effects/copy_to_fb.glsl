@@ -75,6 +75,7 @@ void main() {
 #define FLAG_MODE_MASK 0xF
 #define FLAG_MODE_LOG_LUMINANCE 1
 #define FLAG_MODE_ALPHA_TO_LUMINANCE 2
+#define FLAG_MODE_SUPERSAMPLE_GRID 3
 
 layout(push_constant, std430) uniform Params {
 	vec4 section;
@@ -192,6 +193,24 @@ void main() {
 #endif /* USE_MULTIVIEW */
 
 	uint flag_mode = (params.flags >> FLAG_MODE_SHIFT) & FLAG_MODE_MASK;
+
+#if !defined(MODE_TWO_SOURCES)
+	// Supersample downscale: the source is larger than the destination, and params.pixel_size is
+	// one destination pixel in source uv units. Taps are averaged in the (already tonemapped) image.
+	if (flag_mode == FLAG_MODE_SUPERSAMPLE_GRID) {
+		// Rotated grid: four taps on a rhombus, each column and row of the destination pixel hit once.
+		const vec2 grid[4] = vec2[](vec2(-3.0, 1.0), vec2(1.0, 3.0), vec2(3.0, -1.0), vec2(-1.0, -3.0));
+		color = vec4(0.0);
+		for (int i = 0; i < 4; i++) {
+#ifdef USE_MULTIVIEW
+			color += textureLod(source_color, vec3(uv.xy + grid[i] * (0.125) * params.pixel_size, uv.z), 0.0);
+#else
+			color += textureLod(source_color, uv + grid[i] * (0.125) * params.pixel_size, 0.0);
+#endif
+		}
+		color *= 0.25;
+	}
+#endif // !MODE_TWO_SOURCES
 
 	if (flag_mode == FLAG_MODE_ALPHA_TO_LUMINANCE) {
 		color.rgb = vec3(color.a);

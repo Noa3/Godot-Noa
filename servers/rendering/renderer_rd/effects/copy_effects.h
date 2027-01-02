@@ -367,6 +367,7 @@ public:
 		COPY_TO_FB_FLAG_MODE_NONE = 0,
 		COPY_TO_FB_FLAG_MODE_LOG_LUMINANCE = 1,
 		COPY_TO_FB_FLAG_MODE_ALPHA_TO_LUMINANCE = 2,
+		COPY_TO_FB_FLAG_MODE_SUPERSAMPLE_GRID = 3, // Downscale with 4 taps on a rotated grid (rect size = destination size).
 	};
 
 	static CopyEffects *get_singleton();
